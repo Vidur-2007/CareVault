@@ -131,7 +131,8 @@ export function carryDecisions(earlier: FieldEvidence[], fresh: FieldEvidence[])
 }
 
 /** Interim rule until contract request v2-3: a record of kind "other" with one medicine line is a pack. */
-export const isPack = (kind: DocumentKind, lines: ExtractedLine[]) => kind === 'other' && lines.length === 1;
+/** The reader names pack photos (contract request UI v2-3); the UI no longer guesses. */
+export const isPack = (kind: DocumentKind, lines: ExtractedLine[]) => kind === 'medicine_pack' && lines.length === 1;
 
 const nameWords = (name: string) => name.toLowerCase().replace(/^dr\.?\s+/, '').replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean);
 

@@ -103,6 +103,7 @@ const KINDS: [RegExp, T.DocumentKind[], string][] = [
   [/x-?ray|\bmri\b|\bct\b|ultrasound|scan|imaging/, ['imaging'], 'imaging report'],
   [/discharge/, ['discharge_summary'], 'discharge summary'],
   [/certificate/, ['certificate'], 'certificate'],
+  [/\b(?:medicine )?(?:packs?|strips?)\b/, ['medicine_pack'], 'medicine pack'],
   [/consultation/, ['consultation'], 'consultation note'],
   [/\breports?\b|\btests?\b|results?/, ['lab_report', 'test', 'imaging', 'discharge_summary'], 'report'],
 ];

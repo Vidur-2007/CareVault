@@ -248,7 +248,7 @@ export interface HealthEntry {
 
 export type DocumentKind =
   | 'prescription' | 'lab_report' | 'imaging' | 'test' | 'discharge_summary'
-  | 'consultation' | 'certificate' | 'other';
+  | 'consultation' | 'certificate' | 'medicine_pack' | 'other';  // medicine_pack: a photo of a strip, box or bottle
 
 export type DateSource = 'document' | 'email_received' | 'user' | 'unknown';
 

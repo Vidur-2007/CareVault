@@ -9,6 +9,7 @@ export const KIND_LABEL: Record<DocumentKind, string> = {
   discharge_summary: 'Discharge summary',
   consultation: 'Consultation',
   certificate: 'Certificate',
+  medicine_pack: 'Medicine pack',
   other: 'Other',
 };
 
@@ -21,6 +22,7 @@ export const KIND_PLURAL: Record<DocumentKind, string> = {
   discharge_summary: 'Discharge summaries',
   consultation: 'Consultations',
   certificate: 'Certificates',
+  medicine_pack: 'Medicine packs',
   other: 'Other',
 };
 

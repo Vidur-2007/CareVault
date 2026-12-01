@@ -359,7 +359,8 @@ describe('reading through the services', () => {
     ocrText = ocrPage('DOLO 650\nParacetamol Tablets IP 650 mg\nEach uncoated tablet contains:\nParacetamol IP 650 mg', 0.93);
     const { record } = await reader.documents.add(IDS.ramesh, await fixture('blurry-photo.png', 'image/png'), { source: 'camera' });
     const candidate = await reader.reading.read(record.id, { allowCloud: false });
-    expect(candidate).toMatchObject({ engine: 'on_device', kind: 'other', pageCount: 1, pagesRead: 1 });
+    // A pack is named as one (contract request UI v2-3), with the product as its suggested title.
+    expect(candidate).toMatchObject({ engine: 'on_device', kind: 'medicine_pack', title: 'Dolo 650 pack', pageCount: 1, pagesRead: 1 });
     expect(candidate.fields.find((f) => f.field === 'strength')).toMatchObject({ value: '650', status: 'needs_verification', reasons: [REASONS.fromPhoto], source: 'ocr' });
     expect(candidate.fields.find((f) => f.field === 'medicine_name')).toMatchObject({ value: 'Dolo 650', status: 'extracted' });
   });

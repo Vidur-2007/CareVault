@@ -818,3 +818,15 @@ The v2 app and server no longer load any v1 code. An import trace from `src/main
   - They also use two files exported once by the real v1 code before it was deleted: a v1 app backup, `src/core/v2/backup/fixtures/v1-app-backup.cvbackup`, and a v1 mock backup, `src/ui/mock/v2/fixtures/v1-mock-backup.json`.
   - "Nothing lost from v1" (acceptance test 4) is still proven against real v1 output.
 - **Tests that guarded surviving helpers moved to their own files:** `drugref/lookup.test.ts`, `reading/parse.test.ts`, `reading/cloud.test.ts`, `rules/normalize.test.ts`, `rules/diff.test.ts` (new) and `db/events.test.ts`. Branch coverage of `src/core/rules` stays at 100%.
+
+### After the merge checkpoint: `medicine_pack` (contract request UI v2-3)
+
+- **Contract:** `DocumentKind` gains `'medicine_pack'` (overview 8.1 updated).
+- **Core:**
+  - `reading.read` names a pack photo `medicine_pack`: one medicine line read from a document that is neither a prescription nor a report. Its suggested title is "<product> pack".
+  - Ask understands "medicine packs", "packs" and "strips".
+- **UI and mock** (agreed with the human, applied together):
+  - the kind's label, plural and icon;
+  - the add flow's "Add it to the routine?" step, and the passport's "reports to share" filter, read the kind instead of guessing from `'other'`;
+  - the mock reads pack photos as `medicine_pack` and its search understands the same words.
+- `npm run check`: 45 files, 613 tests. Branch coverage of the rules, sharing, Gmail, parse and benchmark: 100% (1217 of 1217).
