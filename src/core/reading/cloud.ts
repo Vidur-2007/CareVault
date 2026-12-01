@@ -1,19 +1,29 @@
 // Client for POST /api/extract. Called only after the caregiver has agreed to send this
 // one image. The answer is checked field by field before any of it is used.
 import { z } from 'zod';
-import {
-  ServiceError,
-  type DocumentType,
-  type ExtractedLine,
-  type ExtractionCandidate,
-  type Ingredient,
-  type MedicineForm,
-} from '../../contract/legacy/types';
+import { ServiceError, type ExtractedLine, type Ingredient, type ISODate, type MedicineForm } from '../../contract/types';
 import { normalizeIngredientName } from '../rules/normalize';
 
 export const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 
-const DOCUMENT_TYPES: readonly DocumentType[] = ['prescription', 'lab_report', 'test', 'discharge_summary', 'other'];
+/** The document types the cloud reader can name (server/extract.ts RESPONSE_SCHEMA). */
+export type CloudDocumentType = 'prescription' | 'lab_report' | 'test' | 'discharge_summary' | 'other';
+
+/** One medicine line as the cloud reader returns it; the reader gives it its line number. */
+export type CloudLine = Omit<ExtractedLine, 'lineIndex'>;
+
+/** The cloud reader's answer, checked field by field. Every value in it is then verified by the user. */
+export interface CloudCandidate {
+  documentType: CloudDocumentType;
+  documentDate: ISODate | null;
+  prescriberName: string | null;
+  lines: CloudLine[];
+  engine: 'cloud';
+  rawText: string;
+  needsCloud: false;
+}
+
+const DOCUMENT_TYPES: readonly CloudDocumentType[] = ['prescription', 'lab_report', 'test', 'discharge_summary', 'other'];
 const FORMS: readonly MedicineForm[] = ['tablet', 'capsule', 'syrup', 'other'];
 
 const ingredientSchema = z.object({
@@ -40,7 +50,7 @@ async function toBase64(blob: Blob): Promise<string> {
 const WARNING_DROPPED = 'Part of what the cloud reader returned could not be used and was left out. Please check every field.';
 
 /** One line, keeping the fields that are valid and warning about the ones that are not. */
-function cleanLine(value: unknown): ExtractedLine | null {
+function cleanLine(value: unknown): CloudLine | null {
   if (typeof value !== 'object' || value === null) return null;
   const raw = value as Record<string, unknown>;
   const productName = typeof raw.productName === 'string' ? raw.productName.trim() : '';
@@ -76,12 +86,12 @@ function cleanLine(value: unknown): ExtractedLine | null {
 }
 
 /** Turns the server's answer into a candidate. Anything invalid is dropped and reported. */
-export function candidateFromCloud(body: unknown): ExtractionCandidate {
+export function candidateFromCloud(body: unknown): CloudCandidate {
   const parsed = responseSchema.safeParse(body);
   if (!parsed.success) throw new ServiceError('unknown', 'The cloud reader returned something unreadable.');
   const data = parsed.data;
 
-  const lines: ExtractedLine[] = [];
+  const lines: CloudLine[] = [];
   let droppedLines = 0;
   for (const value of data.lines ?? []) {
     const line = cleanLine(value);
@@ -94,7 +104,7 @@ export function candidateFromCloud(body: unknown): ExtractionCandidate {
 
   const date = typeof data.documentDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.documentDate) ? data.documentDate : null;
   return {
-    documentType: DOCUMENT_TYPES.includes(data.documentType as DocumentType) ? (data.documentType as DocumentType) : 'other',
+    documentType: DOCUMENT_TYPES.includes(data.documentType as CloudDocumentType) ? (data.documentType as CloudDocumentType) : 'other',
     documentDate: date !== null && !Number.isNaN(Date.parse(date)) ? date : null,
     prescriberName: typeof data.prescriberName === 'string' && data.prescriberName.trim() ? data.prescriberName.trim() : null,
     lines,
@@ -105,7 +115,7 @@ export function candidateFromCloud(body: unknown): ExtractionCandidate {
 }
 
 /** Sends one image to the server's cloud reader, with the page of the document it shows when known. */
-export async function extractInCloud(image: Blob, fetcher: typeof fetch = fetch, page?: number): Promise<ExtractionCandidate> {
+export async function extractInCloud(image: Blob, fetcher: typeof fetch = fetch, page?: number): Promise<CloudCandidate> {
   if (image.size > MAX_IMAGE_BYTES) {
     throw new ServiceError('unsupported_file', 'This photo is too large for the cloud reader (over 6 MB).');
   }
@@ -119,9 +129,9 @@ export async function extractInCloud(image: Blob, fetcher: typeof fetch = fetch,
   } catch {
     throw new ServiceError('network', 'The cloud reader could not be reached. Check the connection and try again.');
   }
-  if (!response.ok) {
-    throw new ServiceError('network', `The cloud reader did not answer (${response.status}). Please try again.`);
-  }
+  // Messages are for the caregiver: no status codes in the text.
+  if (response.status === 503) throw new ServiceError('not_configured', 'Cloud reading is not set up on this server yet.');
+  if (!response.ok) throw new ServiceError('network', 'The cloud reader did not answer. Please try again.');
   let body: unknown;
   try {
     body = await response.json();

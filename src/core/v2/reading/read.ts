@@ -2,10 +2,9 @@
 // photo → OCR. The cloud reader is used only when on-device reading was not good enough
 // AND the caller allows it; otherwise the read is refused with cloud_consent_required and
 // nothing leaves the device.
-import { ServiceError as V1ServiceError, type ExtractionCandidate as V1Candidate } from '../../../contract/legacy/types';
 import { ServiceError } from '../../../contract/types';
 import { lookupProduct } from '../../drugref/lookup';
-import { extractInCloud } from '../../reading/cloud';
+import { extractInCloud, type CloudCandidate } from '../../reading/cloud';
 import { normalizeIngredientName } from '../../rules/normalize';
 import type { OcrLineInfo } from '../rules/verify';
 import { createPaddleEngineV2, createTesseractEngineV2, type OcrEngineV2, type OcrPage } from './ocr';
@@ -22,7 +21,7 @@ export interface ReadingDepsV2 {
   /** Engines in order of preference; the next one is tried when one fails. */
   engines(): Promise<OcrEngineV2[]>;
   /** One image to the cloud reader, with its page when it came from a PDF. Only called with consent. */
-  cloud(image: Blob, page?: number): Promise<V1Candidate>;
+  cloud(image: Blob, page?: number): Promise<CloudCandidate>;
 }
 
 export function defaultReadingDepsV2(fetcher?: typeof fetch): ReadingDepsV2 {
@@ -32,25 +31,8 @@ export function defaultReadingDepsV2(fetcher?: typeof fetch): ReadingDepsV2 {
     renderPdfPage: (file, page) => renderPdfPage(file, page),
     // Tesseract.js first until the phone benchmark (step 10) has been run.
     engines: () => (engines ??= Promise.resolve([createTesseractEngineV2(), createPaddleEngineV2()])),
-    cloud: async (image, page) => {
-      try {
-        return await extractInCloud(image, fetcher, page);
-      } catch (error) {
-        throw toV2Error(error);
-      }
-    },
+    cloud: (image, page) => extractInCloud(image, fetcher, page),
   };
-}
-
-/** The cloud client is shared with v1 and throws v1 errors; the v2 services need v2 ones. */
-export function toV2Error(error: unknown): unknown {
-  if (!(error instanceof V1ServiceError)) return error;
-  // A 503 from the server means cloud reading is not set up on this copy.
-  if (error.code === 'network' && /\(503\)/.test(error.message)) {
-    return new ServiceError('not_configured', 'Cloud reading is not set up on this server yet.');
-  }
-  // v2 messages are for the caregiver: no status codes in the text.
-  return new ServiceError(error.code, error.message.replace(/\s*\(\d{3}\)/, ''));
 }
 
 export interface ReadResult {
@@ -97,7 +79,7 @@ export function needsCloud(parsed: ParsedDocument, confidence: number): boolean 
 }
 
 /** The cloud reader's answer, as parsed lines. Every value from it is checked by the user. */
-export function parsedFromCloud(candidate: V1Candidate): ParsedDocument {
+export function parsedFromCloud(candidate: CloudCandidate): ParsedDocument {
   const lines: ParsedLine[] = candidate.lines.map((line) => ({
     page: 1,
     sourceText: line.productName,

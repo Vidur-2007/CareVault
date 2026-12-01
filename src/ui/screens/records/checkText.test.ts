@@ -64,7 +64,9 @@ describe('check helpers', () => {
     expect(groupFields(fields).map((g) => g.lineIndex)).toEqual([null, 1]);
     expect(needsCheck(fields)).toBe(true);
     expect(needsCheck([ev('unit', 'extracted', 'mg')])).toBe(false);
-    expect(isPack('other', [aspirin])).toBe(true);
+    expect(isPack('medicine_pack', [aspirin])).toBe(true);
+    // An 'other' record is no longer guessed to be a pack.
+    expect(isPack('other', [aspirin])).toBe(false);
     expect(isPack('prescription', [aspirin])).toBe(false);
   });
 

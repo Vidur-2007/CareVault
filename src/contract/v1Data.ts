@@ -1,3 +1,7 @@
+// The data shapes CareVault v1 stored. Read only: v2 uses them to upgrade a v1 database in
+// place, to restore a v1 backup and to open a share link made by v1. Nothing writes them.
+// (Contract v1 itself was removed at the merge checkpoint; this is all that remains of it.)
+
 export type ID = string;            // crypto.randomUUID()
 export type ISODate = string;       // 'YYYY-MM-DD'
 export type ISODateTime = string;   // full ISO 8601
@@ -215,13 +219,4 @@ export interface GmailCandidate {
   from: string;
   date: ISODate;
   attachmentName: string;
-}
-
-export class ServiceError extends Error {
-  constructor(
-    public code:
-      | 'not_found' | 'cloud_consent_required' | 'network' | 'expired'
-      | 'revoked' | 'bad_passphrase' | 'unsupported_file' | 'unknown',
-    message: string,
-  ) { super(message); }
 }

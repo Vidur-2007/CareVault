@@ -88,7 +88,7 @@ The UI never imports from `src/core`; the core never imports from `src/ui`. Both
 | Path | Owner |
 | --- | --- |
 | `src/contract/**` (types, services, fixtures, today helper) | Written once in Phase 0 by laptop A; frozen afterwards |
-| `src/contract/legacy/**` (the v1 contract) | Frozen; deleted at the merge checkpoint |
+| `src/contract/v1Data.ts` (the shapes v1 stored, read only by migration) | Frozen. The v1 contract itself was deleted after the merge checkpoint |
 | `src/core/**` (including `src/core/v2/createRealServicesV2.ts`), `server/**`, `public/sample-docs/**`, `.github/workflows/**` | Laptop A |
 | `src/ui/**` (including `src/ui/mock/v2/createMockServicesV2.ts`), `src/main.tsx`, `index.html`, `public/*` except `sample-docs` | Laptop B |
 | `package.json`, `tsconfig*.json`, `vite.config.ts`, `.env.example`, `.gitignore`, `src/services/index.ts` | Frozen; change only through a contract request |
@@ -102,6 +102,8 @@ Workflow:
 3. **Each step** ends with `npm run check` (typecheck, tests, build), an entry in the side's progress file, a commit and a push of the branch.
 4. **Neither side edits the other's files**, or the other side's tests and fixtures, to make a failure pass. A needed contract change stops work on that point: write it in `docs/contract-requests-<side>.md`, tell the human, and the human applies the agreed change on `main`; both branches then merge `main`.
 5. **The merge checkpoint** (section 13) happens once both sides have finished their last step.
+
+**Done after the merge checkpoint:** the v1 contract, the v1 mock and the v1 core are deleted, and `src/services/index.ts` exports only v2. What v2 still needs from v1 is its stored data shapes, to upgrade a v1 database, restore a v1 backup and open a v1 share link; they live in `src/contract/v1Data.ts`. The rest of this section is kept as a record of how the build ran.
 
 **v1 and v2 side by side until the merge.** The current app keeps running on contract v1 during the whole build, so nothing that works today breaks:
 
@@ -246,7 +248,7 @@ export interface HealthEntry {
 
 export type DocumentKind =
   | 'prescription' | 'lab_report' | 'imaging' | 'test' | 'discharge_summary'
-  | 'consultation' | 'certificate' | 'other';
+  | 'consultation' | 'certificate' | 'medicine_pack' | 'other';  // medicine_pack: a photo of a strip, box or bottle
 
 export type DateSource = 'document' | 'email_received' | 'user' | 'unknown';
 

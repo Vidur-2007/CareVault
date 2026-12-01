@@ -6,6 +6,7 @@ import { SAMPLE_DOCUMENT_FILES } from '../../contract/fixtures/sampleCase';
 import {
   ServiceError,
   type CriticalField,
+  type DocumentKind,
   type DocumentRecord,
   type ExtractionCandidate,
   type FieldEvidence,
@@ -24,7 +25,6 @@ import {
   type ShareLink,
   type Visit,
 } from '../../contract/types';
-import type { Medicine as LegacyMedicine } from '../../contract/legacy/types';
 import { todayFor } from '../../contract/today';
 import { ingredientTotals } from '../rules/totals';
 import { normalizeIngredients } from '../rules/normalize';
@@ -576,10 +576,14 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           return merged.sort(evidenceOrder);
         });
 
+        // A pack photo is one medicine read from a label that is neither a prescription nor a report
+        // (contract request UI v2-3): the parser reads it as one line from an 'other' document.
+        const isPack = result.parsed.kind === 'other' && classification.kind === 'other' && result.parsed.lines.length === 1;
+        const candidateKind: DocumentKind = result.parsed.kind === 'prescription' ? 'prescription' : isPack ? 'medicine_pack' : classification.kind;
         return {
           documentId,
-          kind: result.parsed.kind === 'prescription' ? 'prescription' : classification.kind,
-          title: classification.title,
+          kind: candidateKind,
+          title: candidateKind === 'medicine_pack' ? `${result.parsed.lines[0].productName} pack` : classification.title,
           clinicalDate: result.parsed.clinicalDate,
           prescriberName: result.parsed.prescriberName,
           facility: classification.facility,
@@ -805,13 +809,10 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         }),
       ),
 
-      // The v1 totals, over the entries that may be taken: 'taking' and 'uncertain'.
+      // Over the entries that may be taken: 'taking' and 'uncertain' (overview 9.5).
       ingredientTotals: guarded(async (profileId) => {
         await need(repos.profiles.get(profileId), 'profile');
-        const counted = (await repos.routine.byProfile(profileId))
-          .filter((m) => m.status === 'taking' || m.status === 'uncertain')
-          .map((m) => ({ ...m, status: 'confirmed_current' }) as unknown as LegacyMedicine);
-        return ingredientTotals(counted);
+        return ingredientTotals(await repos.routine.byProfile(profileId));
       }),
     },
 

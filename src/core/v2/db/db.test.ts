@@ -3,11 +3,9 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expected, IDS, sampleCase } from '../../../contract/fixtures/sampleCase';
-import { IDS as V1_IDS, sampleMedicines as v1Medicines } from '../../../contract/legacy/fixtures/sampleCase';
+import { IDS as V1_IDS, sampleMedicines as v1Medicines } from './v1SampleCase';
 import { createChangeNotifier, type ChangeNotifier } from '../../db/events';
-import { createRepos } from '../../db/repos';
-import { CareVaultDb } from '../../db/schema';
-import { loadSampleProfile as loadV1Sample } from '../../db/seed';
+import { openV1Database, seedV1Sample } from './v1Fixture';
 import { createReposV2, type ReposV2 } from './repos';
 import { CareVaultDbV2, TABLE_NAMES_V2 } from './schema';
 import { loadSampleProfiles } from './seed';
@@ -235,18 +233,16 @@ describe('loadSampleProfiles', () => {
 
 describe('upgrading a populated v1 database in place', () => {
   async function buildV1(name: string) {
-    const v1 = new CareVaultDb(name);
-    const v1Repos = createRepos(v1, createChangeNotifier());
-    await loadV1Sample(v1Repos);
+    const v1 = openV1Database(name);
+    await seedV1Sample(v1);
     // Cases the v1 sample does not cover.
-    await v1Repos.files.put(V1_IDS.documents.ecg, new Blob(['%PDF-1.4 ecg'], { type: 'application/pdf' }));
-    await v1Repos.shares.put({ id: 'v1-share', url: 'https://x/share/v1-share#key', expiresAt: '2026-11-20T00:00:00.000Z', revoked: false, revokeToken: 'v1-token' });
-    await v1Repos.settings.set('cloudReadingAllowed', true);
-    await v1Repos.settings.set('gmailImportedMessageIds', ['msg-1']);
+    await v1.files.put({ id: V1_IDS.documents.ecg, blob: new Blob(['%PDF-1.4 ecg'], { type: 'application/pdf' }) });
+    await v1.shares.put({ id: 'v1-share', url: 'https://x/share/v1-share#key', expiresAt: '2026-11-20T00:00:00.000Z', revoked: false, revokeToken: 'v1-token' });
+    await v1.settings.bulkPut([{ key: 'cloudReadingAllowed', value: true }, { key: 'gmailImportedMessageIds', value: ['msg-1'] }]);
     // Dolo confirmed by the caregiver in v1.
-    const dolo = (await v1Repos.medicines.get(V1_IDS.medicines.dolo650))!;
-    await v1Repos.medicines.put({ ...dolo, status: 'confirmed_current' });
-    await v1Repos.events.put({ id: 'v1-dolo-confirmed', profileId: dolo.profileId, medicineId: dolo.id, type: 'confirmed', at: '2026-11-11T09:00:00+05:30', documentId: null, detail: 'Confirmed by the caregiver' });
+    const dolo = (await v1.medicines.get(V1_IDS.medicines.dolo650))!;
+    await v1.medicines.put({ ...dolo, status: 'confirmed_current' });
+    await v1.events.put({ id: 'v1-dolo-confirmed', profileId: dolo.profileId, medicineId: dolo.id, type: 'confirmed', at: '2026-11-11T09:00:00+05:30', documentId: null, detail: 'Confirmed by the caregiver' });
     const snapshot = Object.fromEntries(await Promise.all(v1.tables.map(async (t) => [t.name, await t.toArray()]))) as Record<string, { id?: string }[]>;
     v1.close();
     return snapshot;
@@ -312,7 +308,7 @@ describe('upgrading a populated v1 database in place', () => {
 
   it('an empty v1 database upgrades to an empty v2 database', async () => {
     const name = nextName();
-    const v1 = new CareVaultDb(name);
+    const v1 = openV1Database(name);
     await v1.open();
     v1.close();
     const upgraded = new CareVaultDbV2(name);

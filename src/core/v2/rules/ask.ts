@@ -46,6 +46,7 @@ const KINDS: readonly [RegExp, DocumentKind][] = [
   [/\b(?:scans?|imaging)\b/, 'imaging'],
   [/\bconsultations?\b|\bconsult notes?\b/, 'consultation'],
   [/\bcertificates?\b/, 'certificate'],
+  [/\b(?:medicine )?(?:packs?|strips?)\b/, 'medicine_pack'],
 ];
 
 const KIND_NOUN: Record<DocumentKind, [string, string]> = {
@@ -56,6 +57,7 @@ const KIND_NOUN: Record<DocumentKind, [string, string]> = {
   discharge_summary: ['discharge summary', 'discharge summaries'],
   consultation: ['consultation', 'consultations'],
   certificate: ['certificate', 'certificates'],
+  medicine_pack: ['medicine pack', 'medicine packs'],
   other: ['record', 'records'],
 };
 

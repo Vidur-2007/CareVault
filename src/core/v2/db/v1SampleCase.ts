@@ -1,6 +1,5 @@
-// FROZEN after Phase 0. The sample case from overview spec section 10.
-// The mock serves this data; the core seeds it and must reproduce `expected` in its golden test.
-// All data is synthetic. Ids and timestamps are fixed so tests are deterministic.
+// Test data: the v1 sample case, as a v1 database held it. The v2 migration and backup tests
+// upgrade it. All data is synthetic. Ids and timestamps are fixed so tests are deterministic.
 // Timestamps use India Standard Time (+05:30), the assumed demo locale.
 
 import type {
@@ -16,7 +15,7 @@ import type {
   Profile,
   ReviewItem,
   Visit,
-} from '../types';
+} from '../../../contract/v1Data';
 
 export const SAMPLE_TODAY = '2026-11-14';
 

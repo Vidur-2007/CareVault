@@ -11,6 +11,7 @@ import { getConnInfo } from '@hono/node-server/conninfo';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context } from 'hono';
 import { extractRoutes, geminiExtractorFromEnv, type Extractor } from './extract.ts';
+import { createLocalShareStore, DEFAULT_LOCAL_SHARE_PATH } from './localShareStore.ts';
 import { shareRoutes, supabaseShareStoreFromEnv, type ShareStore } from './share.ts';
 
 export interface AppOptions {
@@ -83,15 +84,24 @@ export function createApp(options: AppOptions): Hono {
   return app;
 }
 
+/** Supabase when it is set up; otherwise the local file store if SHARE_STORE=local; otherwise none. */
+export function shareStoreFromEnv(env: NodeJS.ProcessEnv): { store: ShareStore | null; kind: 'supabase' | 'local' | null } {
+  const supabase = supabaseShareStoreFromEnv(env);
+  if (supabase) return { store: supabase, kind: 'supabase' };
+  if (env.SHARE_STORE === 'local') return { store: createLocalShareStore(env.SHARE_STORE_PATH || DEFAULT_LOCAL_SHARE_PATH), kind: 'local' };
+  return { store: null, kind: null };
+}
+
 function start() {
   const extractor = geminiExtractorFromEnv(process.env);
-  const shareStore = supabaseShareStoreFromEnv(process.env);
+  const { store: shareStore, kind } = shareStoreFromEnv(process.env);
   const app = createApp({ extractor, shareStore, staticRoot: './dist' });
   const port = Number(process.env.PORT ?? 8787);
   serve({ fetch: app.fetch, port }, (info) => {
     console.log(`CareVault server listening on http://localhost:${info.port}`);
     if (!extractor) console.log('Cloud reading is off: set GEMINI_API_KEY and GEMINI_MODEL.');
-    if (!shareStore) console.log('Sharing is off: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.');
+    if (kind === 'local') console.log(`Sharing uses the local file store (${process.env.SHARE_STORE_PATH || DEFAULT_LOCAL_SHARE_PATH}): for this machine only.`);
+    if (!shareStore) console.log('Sharing is off: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY, or SHARE_STORE=local on your own machine.');
   });
 }
 

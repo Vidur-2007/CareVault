@@ -1,6 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { ing, med } from './testkit';
+import type { Ingredient, RoutineMedicine } from '../../contract/types';
 import { duplicateGroups, ingredientTotals } from './totals';
+
+const ing = (name: string, strength: number, unit: Ingredient['unit'] = 'mg'): Ingredient => ({ name, strength, unit });
+
+let medCounter = 0;
+function med(overrides: Partial<RoutineMedicine> & { ingredients: Ingredient[] }): RoutineMedicine {
+  medCounter += 1;
+  const at = `2026-02-01T10:${String(Math.floor(medCounter / 60) % 60).padStart(2, '0')}:${String(medCounter % 60).padStart(2, '0')}+05:30`;
+  return {
+    id: `med-${medCounter}`,
+    profileId: 'p1',
+    productName: overrides.ingredients.map((i) => `${i.name} ${i.strength} ${i.unit}`).join(' + '),
+    form: 'tablet',
+    dosesPerDay: 1,
+    instruction: '1 tablet, morning',
+    status: 'taking',
+    source: 'from_pack',
+    prescriberId: null,
+    sourceDocumentId: null,
+    replacedByMedicineId: null,
+    lastConfirmedAt: null,
+    legacyStatus: null,
+    legacyReviewPending: false,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  };
+}
 
 describe('ingredientTotals', () => {
   it('reports only ingredients found in two or more active medicines', () => {

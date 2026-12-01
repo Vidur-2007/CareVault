@@ -2,23 +2,18 @@
 // derived from what causes it, so it stays the same while the condition lasts.
 // Reviews of prescriptions are never listed: a skipped or dismissed review stays on its document.
 import type { AttentionItem, DocumentRecord, FieldEvidence, RoutineMedicine } from '../../../contract/types';
-import type { Medicine as LegacyMedicine } from '../../../contract/legacy/types';
 import { duplicateGroups } from '../../rules/totals';
 
 export const DUPLICATE_WORDING = 'These medicines may contain the same active ingredient. Please verify them with a pharmacist or prescriber.';
 
 /** Entries that may be taken: the ones totals and duplicate checks look at. */
-export const mayBeTaken = (m: RoutineMedicine) => m.status === 'taking' || m.status === 'uncertain';
+export { isActive as mayBeTaken } from '../../rules/totals';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** The v1 duplicate groups, over v2 entries that may be taken. */
-export function duplicateIngredientGroups(routine: readonly RoutineMedicine[]) {
-  const asLegacy = routine.filter(mayBeTaken).map((m) => ({ ...m, status: 'confirmed_current' }) as unknown as LegacyMedicine);
-  const byId = new Map(routine.map((m) => [m.id, m]));
-  return duplicateGroups(asLegacy).map((g) => ({ ingredient: g.ingredient, medicines: g.medicines.map((m) => byId.get(m.id)!) }));
-}
+/** Ingredients in two or more entries that may be taken. */
+export const duplicateIngredientGroups = (routine: readonly RoutineMedicine[]) => duplicateGroups(routine);
 
 /** 'Paracetamol in Dolo 650 and Crocin Advance 500'. */
 export function duplicateTitle(group: { ingredient: string; medicines: readonly RoutineMedicine[] }): string {

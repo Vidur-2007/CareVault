@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type * as L from '../../../contract/legacy/types';
+import type * as L from '../../../contract/v1Data';
 import {
   migrateDocument,
   migrateEvent,

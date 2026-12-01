@@ -4,11 +4,10 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { IDS } from '../src/contract/fixtures/sampleCase.ts';
-import type { Passport as PassportV1 } from '../src/contract/legacy/types.ts';
+import type { Passport as PassportV1 } from '../src/contract/v1Data.ts';
 import type { CareVaultServices } from '../src/contract/services.ts';
 import type { PassportSnapshot, ServiceError } from '../src/contract/types.ts';
-import { uploadPassport } from '../src/core/share/client.ts';
-import { decryptJson } from '../src/core/share/crypto.ts';
+import { decryptJson, encryptJson } from '../src/core/share/crypto.ts';
 import { createRealServicesV2 } from '../src/core/v2/createRealServicesV2.ts';
 import { CareVaultDbV2 } from '../src/core/v2/db/schema.ts';
 import { MESSAGES } from '../src/core/v2/share/client.ts';
@@ -42,6 +41,14 @@ let phoneDb: CareVaultDbV2;
 let otherDb: CareVaultDbV2;
 let phone: CareVaultServices;
 let doctor: CareVaultServices;
+
+/** Makes a link exactly as the v1 app did: a bare v1 passport, encrypted on the device, posted as ciphertext. */
+async function uploadAsV1(payload: unknown, expiresAt: string, fetcher: typeof fetch): Promise<{ id: string; key: string }> {
+  const { key, ...sealed } = await encryptJson(payload);
+  const response = await fetcher('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...sealed, expiresAt }) });
+  const { id } = (await response.json()) as { id: string };
+  return { id, key };
+}
 
 const codeOf = (promise: Promise<unknown>) => promise.then(() => 'resolved', (e: ServiceError) => e.code);
 const linkParts = (url: string) => {
@@ -152,7 +159,7 @@ describe('sharing a snapshot, end to end', () => {
       documents: [{ title: 'Lipid profile', documentDate: '2026-11-12' }],
       questions: ['Does Rosuvastatin replace Atorvastatin?'],
     };
-    const made = await uploadPassport(v1, '2026-11-15T10:00:00.000Z', fetchVia);
+    const made = await uploadAsV1(v1, '2026-11-15T10:00:00.000Z', fetchVia);
     const opened: PassportSnapshot = await doctor.sharing.open(made.id, made.key);
     expect(opened).toMatchObject({ id: made.id, profileId: '', reason: 'share', revision: 0 });
     expect(opened.passport).toMatchObject({
@@ -168,7 +175,7 @@ describe('sharing a snapshot, end to end', () => {
   });
 
   it('a payload that is neither v2 nor v1 is refused', async () => {
-    const made = await uploadPassport({ hello: 'world' } as unknown as PassportV1, '2026-11-15T10:00:00.000Z', fetchVia);
+    const made = await uploadAsV1({ hello: 'world' }, '2026-11-15T10:00:00.000Z', fetchVia);
     const error = await doctor.sharing.open(made.id, made.key).catch((e: ServiceError) => e);
     expect(error).toMatchObject({ code: 'unknown', message: MESSAGES.notPassport });
   });

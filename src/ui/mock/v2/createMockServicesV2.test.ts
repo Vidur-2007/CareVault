@@ -1,3 +1,4 @@
+import v1MockBackup from './fixtures/v1-mock-backup.json';
 import { describe, expect, it } from 'vitest';
 import { expected, IDS, SAMPLE_TODAY } from '../../../contract/fixtures/sampleCase';
 import type { CareVaultServices } from '../../../contract/services';
@@ -477,9 +478,8 @@ describe('mock services v2: Gmail and backup', () => {
   });
 
   it('maps a v1 mock backup as the migration does', async () => {
-    const { createMockServices } = await import('../createMockServices');
-    const v1 = createMockServices({ delayMs: 0, fail: () => null });
-    const blob = await v1.backup.export('correct horse');
+    // Exported by the v1 mock itself, with the passphrase 'correct horse'.
+    const blob = new Blob([JSON.stringify(v1MockBackup)], { type: 'application/json' });
     const s = make({ seeded: false });
     await s.backup.import(blob, 'correct horse');
     const [profile] = await s.profiles.list();
