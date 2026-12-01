@@ -5,13 +5,13 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { Button } from './Button';
 import { Pill } from './Pill';
-import { medicineStatusPill, reviewKindPill } from './pills';
+import { CHECK_THIS, POSSIBLE_DUPLICATE } from './pills';
 
 describe('Pill', () => {
   it('renders its words from a spec or children', () => {
     render(
       <>
-        <Pill spec={medicineStatusPill('needs_confirmation')} />
+        <Pill spec={{ tone: 'amber', label: 'Needs confirmation' }} />
         <Pill tone="blue">+ Added</Pill>
       </>,
     );
@@ -19,10 +19,9 @@ describe('Pill', () => {
     expect(screen.getByText('+ Added')).toBeInTheDocument();
   });
 
-  it('maps a replaced medicine to "Replaced" and a stopped one to "Stopped"', () => {
-    expect(medicineStatusPill({ status: 'stopped', replacedByMedicineId: 'x' }).label).toBe('Replaced');
-    expect(medicineStatusPill({ status: 'stopped', replacedByMedicineId: null }).label).toBe('Stopped');
-    expect(reviewKindPill('possible_duplicate')).toEqual({ tone: 'red', label: 'Possible duplicate ingredient' });
+  it('the shared pills say what they mean in words', () => {
+    expect(POSSIBLE_DUPLICATE).toEqual({ tone: 'red', label: 'Possible duplicate ingredient' });
+    expect(CHECK_THIS).toEqual({ tone: 'check', label: 'Check this' });
   });
 });
 

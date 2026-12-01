@@ -7,7 +7,7 @@ import { expected, IDS } from '../../contract/fixtures/sampleCase';
 import type { CareVaultServices } from '../../contract/services';
 import { App } from '../app/App';
 import { routes } from '../app/routes';
-import { createMockServices } from '../mock/createMockServices';
+import v1MockBackup from '../mock/v2/fixtures/v1-mock-backup.json';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
 
 const M = IDS.medicines;
@@ -120,9 +120,9 @@ describe('Passport: the reported routine', () => {
   });
 
   it('settles earlier (v1) medicines in one batch, and never blocks a snapshot', async () => {
-    const v1 = createMockServices({ delayMs: 0, fail: () => null });
+
     const services = createMockServicesV2({ delayMs: 0, seeded: false, fail: () => null });
-    await services.backup.import(await v1.backup.export('correct horse'), 'correct horse');
+    await services.backup.import(new Blob([JSON.stringify(v1MockBackup)], { type: 'application/json' }), 'correct horse');
     const [profile] = await services.profiles.list();
     const pending = (await services.routine.list(profile.id)).filter((m) => m.legacyReviewPending);
     expect(pending.length).toBeGreaterThan(1);

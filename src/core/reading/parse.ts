@@ -1,21 +1,12 @@
-// Raw text -> ExtractionCandidate. Deterministic: regular expressions and the drug
-// reference only. It reports what is printed and never fills a gap with a guess.
-import type {
-  DocumentType,
-  DoseUnit,
-  ExtractedLine,
-  ExtractionCandidate,
-  Ingredient,
-  ISODate,
-  MedicineForm,
-} from '../../contract/legacy/types';
-import { findProductsInText, isKnownIngredient, lookupProduct } from '../drugref/lookup';
+// Text helpers the v2 reader builds on (src/core/v2/reading/parse.ts): strengths, ingredients,
+// forms, doses, dates, the prescriber and the document type. Deterministic: regular
+// expressions and the drug reference only. They report what is printed and never guess.
+import type { DoseUnit, Ingredient, ISODate, MedicineForm } from '../../contract/types';
 import { normalizeIngredientName } from '../rules/normalize';
 
-export const WARNING_NO_FREQUENCY = 'How often it is taken was not found.';
-export const WARNING_NO_COMPOSITION = 'The composition was not read. Please enter the ingredients from the pack.';
-export const WARNING_FROM_REFERENCE = (product: string) =>
-  `The ingredients were not printed. They were filled in from the drug reference for ${product}. Please check.`;
+/** The document types the text alone can tell apart. */
+export type DocumentType = 'prescription' | 'lab_report' | 'test' | 'discharge_summary' | 'other';
+
 
 // ---------- strengths ----------
 
@@ -144,14 +135,6 @@ export function findDose(text: string): Dose {
   return { dosesPerDay: null, when: withMeal('') };
 }
 
-function instructionFor(form: MedicineForm, dose: Dose, perDose: number | null): string {
-  if (!dose.when) return '';
-  // Mixed amounts ('2 morning, 1 night') already carry their own counts.
-  if (/^\d/.test(dose.when)) return dose.when;
-  const unit = form === 'other' || form === 'syrup' ? 'dose' : form;
-  return `${perDose ?? 1} ${unit}, ${dose.when}`;
-}
-
 // ---------- header fields ----------
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -230,125 +213,10 @@ export function findDocumentType(text: string): DocumentType {
 
 // ---------- lines ----------
 
-const KEEP_CASE: Record<string, string> = { mg: 'mg', mcg: 'mcg', ml: 'ml', g: 'g', gm: 'g', iu: 'IU', ip: 'IP', bp: 'BP', usp: 'USP' };
-
-/** 'ZYLORIC 100' -> 'Zyloric 100'. Units and pharmacopoeia marks keep their usual case. */
-const titleCase = (text: string) =>
-  text
-    .replace(/\s+/g, ' ')
-    .trim()
-    .split(' ')
-    .map((word) => KEEP_CASE[word.toLowerCase().replace(/\./g, '')] ?? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-    .join(' ');
-
-/** One line per medicine on a prescription: a product or ingredient we know, or 'Tab.' and a strength. */
-function prescriptionLines(text: string): ExtractedLine[] {
-  const lines: ExtractedLine[] = [];
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line) continue;
-    const form = findForm(line);
-    const product = findProductsInText(line)[0];
-    const strengths = findStrengths(line);
-    const printed = findIngredients(line).filter((i) => isKnownIngredient(i.name));
-    const prefixed = /^\s*(\d+[.)]\s*)?(tab|cap|syp|syr|inj)\b\.?/i.test(line);
-    if (!product && printed.length === 0 && !(prefixed && strengths.length > 0)) continue;
-
-    const dose = findDose(line);
-    const warnings: string[] = [];
-    let productName: string;
-    let ingredients: Ingredient[];
-
-    if (printed.length > 0) {
-      ingredients = printed;
-      productName = product?.entry.productName ?? titleCase(printed.map((i) => `${i.name} ${i.strength} ${i.unit}`).join(' + '));
-    } else if (product) {
-      productName = product.entry.productName;
-      ingredients = product.entry.ingredients.map((i) => ({ ...i }));
-      warnings.push(WARNING_FROM_REFERENCE(product.entry.productName));
-    } else {
-      // 'Tab. Something 10 mg' with a name the reference does not know.
-      const unknown = findIngredients(line);
-      const rest = line.replace(/^\s*(\d+[.)]\s*)?(tab|cap|syp|syr|inj)\b\.?\s*/i, '');
-      const name = rest.slice(0, findStrengths(rest)[0]?.end ?? rest.length).trim();
-      productName = name || line;
-      ingredients = unknown;
-    }
-
-    if (dose.dosesPerDay === null) warnings.push(WARNING_NO_FREQUENCY);
-    const lineForm = form ?? product?.entry.form ?? 'tablet';
-    lines.push({
-      productName,
-      ingredients,
-      form: lineForm,
-      dosesPerDay: dose.dosesPerDay,
-      instruction: instructionFor(lineForm, dose, null),
-      warnings,
-    });
-  }
-  return lines;
-}
-
-/** A pack label describes one product: its name, and a composition line. */
-function packLine(text: string): ExtractedLine[] {
-  const product = findProductsInText(text)[0];
-  const compositionAt = text.search(/\b(contains?|composition)\b/i);
-  const composition = compositionAt >= 0 ? findIngredients(text.slice(compositionAt)) : [];
-  const printed = composition.length > 0 ? composition : findIngredients(text).filter((i) => isKnownIngredient(i.name));
-  if (!product && printed.length === 0) return [];
-
-  const warnings: string[] = [];
-  let ingredients = printed;
-  if (printed.length === 0 && product) {
-    ingredients = product.entry.ingredients.map((i) => ({ ...i }));
-    warnings.push(WARNING_FROM_REFERENCE(product.entry.productName));
-  }
-  const firstLine = text.split(/\r?\n/).map((l) => l.trim()).find((l) => /[A-Za-z]{3}/.test(l)) ?? '';
-  const productName = product?.entry.productName ?? titleCase(firstLine).slice(0, 60);
-  const dose = findDose(text);
-  if (dose.dosesPerDay === null) warnings.push(WARNING_NO_FREQUENCY);
-  const form = findForm(text) ?? product?.entry.form ?? 'other';
-  return [
-    {
-      productName,
-      ingredients,
-      form,
-      dosesPerDay: dose.dosesPerDay,
-      instruction: instructionFor(form, dose, null),
-      warnings,
-    },
-  ];
-}
-
-/** True when a product name from the reference, or a known ingredient, was recognised. */
-export function recognisedSomething(lines: readonly ExtractedLine[]): boolean {
-  return lines.some(
-    (line) => lookupProduct(line.productName) !== null || line.ingredients.some((i) => isKnownIngredient(i.name)),
-  );
-}
-
 /**
  * Undoes the commonest OCR confusion before parsing: a capital I or a lowercase l read as
  * a vertical bar ('|.P.' for 'I.P.'). A bar has no meaning on a pack or a prescription.
  */
 export function cleanOcrText(text: string): string {
   return text.replace(/\|/g, 'I');
-}
-
-export function parseText(rawText: string): ExtractionCandidate {
-  const text = cleanOcrText(rawText);
-  const documentType = findDocumentType(text);
-  let lines: ExtractedLine[] = [];
-  if (documentType === 'prescription') lines = prescriptionLines(text);
-  else if (documentType === 'other') lines = packLine(text);
-
-  return {
-    documentType,
-    documentDate: findDate(text),
-    prescriberName: findPrescriber(text),
-    lines,
-    engine: 'on_device',
-    rawText,
-    needsCloud: false,
-  };
 }

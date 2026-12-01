@@ -1,6 +1,6 @@
 // The v2 share client against a faked server: every status it can meet.
 import { describe, expect, it } from 'vitest';
-import type { Passport as PassportV1 } from '../../../contract/legacy/types';
+import type { Passport as PassportV1 } from '../../../contract/v1Data';
 import type { PassportSnapshot, ServiceError } from '../../../contract/types';
 import { encryptJson } from '../../share/crypto';
 import { downloadSnapshot, MESSAGES, revokeLink, uploadSnapshot, wrapV1Passport } from './client';

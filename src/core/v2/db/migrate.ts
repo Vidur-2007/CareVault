@@ -4,7 +4,7 @@
 // silently: every v1 row has a v2 counterpart, except v1 review items, whose effects are
 // already in the medicine statuses, and the v1 global Gmail import list, which cannot be
 // tied to a profile or an attachment.
-import type * as L from '../../../contract/legacy/types';
+import type * as L from '../../../contract/v1Data';
 import type * as T from '../../../contract/types';
 import type { SettingRow, StoredShareV2 } from './schema';
 

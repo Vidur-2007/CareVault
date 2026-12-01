@@ -1,6 +1,6 @@
 // Duplicate ingredients and daily totals. CareVault adds up what was entered. It never
 // compares a total with any limit.
-import type { DoseUnit, IngredientTotal, Medicine } from '../../contract/legacy/types';
+import type { DoseUnit, IngredientTotal, RoutineMedicine } from '../../contract/types';
 import {
   fromBaseUnit,
   isMassUnit,
@@ -9,11 +9,15 @@ import {
   toBaseUnit,
   type BaseUnit,
 } from './normalize';
-import { isActive } from './status';
+
+type Medicine = RoutineMedicine;
+
+/** Entries that may be taken: confirmed, or not confirmed yet (overview 9.5). Stopped and not-started ones never count. */
+export const isActive = (m: Pick<RoutineMedicine, 'status'>) => m.status === 'taking' || m.status === 'uncertain';
 
 export interface DuplicateGroup {
   ingredient: string;
-  /** Two or more active medicines that contain it, oldest first. */
+  /** Two or more medicines that may be taken and contain it, oldest first. */
   medicines: Medicine[];
 }
 

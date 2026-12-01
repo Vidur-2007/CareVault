@@ -1,12 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { ServiceError as V1ServiceError } from '../../../contract/legacy/types';
-import { ServiceError, type ExtractionCandidate } from '../../../contract/types';
+import type { ExtractionCandidate } from '../../../contract/types';
 import type { PdfLoader } from '../../reading/pdfText';
 import { linesFromPaddle, linesFromTesseract, type OcrEngineV2, type OcrPage } from './ocr';
 import { findIngredients, findStrengths, parsePages, recognisedSomething, titleCase, WARNING_FROM_REFERENCE, WARNING_NO_FREQUENCY } from './parse';
 import { readPdfPages, textItemsToLines } from './pdf';
-import { MAX_OCR_PAGES, needsCloud, parsedFromCloud, readFile, toV2Error, type ReadingDepsV2 } from './read';
+import { MAX_OCR_PAGES, needsCloud, parsedFromCloud, readFile, type ReadingDepsV2 } from './read';
 
 const legacyPdf: PdfLoader = () => import('pdfjs-dist/legacy/build/pdf.mjs') as unknown as ReturnType<PdfLoader>;
 async function fixture(name: string, type: string): Promise<Blob> {
@@ -287,20 +286,5 @@ describe('readFile', () => {
     for (const kind of ['prescription', 'lab_report', 'test', 'discharge_summary', 'other'] as const) {
       expect(parsedFromCloud({ ...(cloudAnswer as unknown as Record<string, unknown>), documentType: kind, documentDate: '2026-11-12' } as never).kind).toBe(kind);
     }
-  });
-
-  it('cloud errors become v2 errors; a 503 means the cloud reader is not set up', () => {
-    expect(toV2Error(new V1ServiceError('network', 'The cloud reader did not answer (503). Please try again.'))).toMatchObject({
-      code: 'not_configured', message: 'Cloud reading is not set up on this server yet.',
-    });
-    // No status code reaches the caregiver.
-    expect(toV2Error(new V1ServiceError('network', 'The cloud reader did not answer (500). Please try again.'))).toMatchObject({
-      code: 'network', message: 'The cloud reader did not answer. Please try again.',
-    });
-    const network = toV2Error(new V1ServiceError('network', 'offline'));
-    expect(network).toBeInstanceOf(ServiceError);
-    expect(network).toMatchObject({ code: 'network' });
-    const other = new Error('x');
-    expect(toV2Error(other)).toBe(other);
   });
 });

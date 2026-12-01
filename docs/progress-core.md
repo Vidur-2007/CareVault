@@ -798,3 +798,23 @@ No real key goes in the repository. Values go into the hosting dashboard, and in
    - **Removing the v1 side** (section 6). Tracing imports from `src/main.tsx` shows the v2 app still loads v1 types through `src/services/index.ts` and through shared UI components (`lineForm/*`, `MedicineRow`, `pills`, `lineText`); laptop B's v2 mock also imports v1 types for its migration. v2 itself needs the v1 data shapes to upgrade a v1 database, to restore a v1 backup and to open v1 share links. So this is a refactor, mostly of laptop B's files, not a deletion: move the v1 data shapes into a small module the migration owns, retype the shared core rules to v2, and switch the shared UI components to v2 types.
    - **Contract request UI v2-3** (`medicine_pack`), for laptop B.
    - **Deploying** (step 4), which needs the accounts from step 11.
+
+### After the merge checkpoint: the v1 code removed
+
+The v2 app and server no longer load any v1 code. An import trace from `src/main.tsx` and `server/index.ts` was run before and after.
+
+- **Deleted:**
+  - v1 core: `createRealServices`, `state`, the v1 Dexie schema, repos and seed, v1 backup;
+  - v1 rules: prescriptions, review, status, passport, visits, text, types and the test kit;
+  - the v1 reader, quality check and OCR engines, the v1 Gmail API and share client;
+  - the v1 contract services and fixture;
+  - the v1 mock;
+  - UI components that no v2 screen used (`MedicineRow`, the v1 line form) and the dev components screen;
+  - the v1 tests and the v1 end-to-end test.
+- **Kept, retyped to contract v2:** the helpers v2 builds on: `rules/normalize`, `rules/diff` (comparison only), `rules/totals` (now over v2 routine entries, so the type casts in two v2 files are gone), the drug lookup, the parser's text helpers (v1's `parseText` removed), the PDF loader, crypto, the change notifier and the Gmail token.
+- **The cloud client** now has its own `CloudCandidate` type (the shape `/api/extract` returns) and throws v2 errors itself: a 503 is `not_configured`, and no message carries a status code. The reader's v1-to-v2 error converter is gone.
+- **What v2 still needs from v1 is data, not code.** `src/contract/v1Data.ts` holds the shapes v1 stored, read only to upgrade a v1 database, restore a v1 backup and open a v1 share link.
+  - Its tests use `src/core/v2/db/v1Fixture.ts`, which opens a database at v1's schema with plain Dexie and fills it with the v1 sample (`v1SampleCase.ts`).
+  - They also use two files exported once by the real v1 code before it was deleted: a v1 app backup, `src/core/v2/backup/fixtures/v1-app-backup.cvbackup`, and a v1 mock backup, `src/ui/mock/v2/fixtures/v1-mock-backup.json`.
+  - "Nothing lost from v1" (acceptance test 4) is still proven against real v1 output.
+- **Tests that guarded surviving helpers moved to their own files:** `drugref/lookup.test.ts`, `reading/parse.test.ts`, `reading/cloud.test.ts`, `rules/normalize.test.ts`, `rules/diff.test.ts` (new) and `db/events.test.ts`. Branch coverage of `src/core/rules` stays at 100%.

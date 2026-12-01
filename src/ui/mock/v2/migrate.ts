@@ -1,6 +1,6 @@
 // Maps a v1 mock backup into the v2 mock tables, following overview 9.9 in a simple form.
 // Only the v1 mock's own backup format can be read here; real v1 backups are the core's.
-import type * as L from '../../../contract/legacy/types';
+import type * as L from '../../../contract/v1Data';
 import type * as T from '../../../contract/types';
 import type { MockState } from './state';
 
