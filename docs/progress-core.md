@@ -712,7 +712,7 @@ Wrong and not flagged:
 
 No real key goes in the repository. Values go into the hosting dashboard, and into a local `.env` (git-ignored) for local use.
 
-1. **Supabase (share store).**
+1. **Supabase (share store).** For running on your own machine only, `SHARE_STORE=local` in `.env` is enough instead: no account needed (see "A local share store" below).
    1. Create a free project at supabase.com. A region near the users (Mumbai) keeps links fast.
    2. In the SQL editor, run `server/schema.sql` once. It creates the `shares` table with row level security on and no policies, so only the server's service role can use it.
    3. In Project Settings > API, copy the **Project URL** to `SUPABASE_URL` and the **service_role** key to `SUPABASE_SERVICE_ROLE_KEY`. The service role key is a server secret: never put it in a `VITE_` variable.
@@ -830,3 +830,13 @@ The v2 app and server no longer load any v1 code. An import trace from `src/main
   - the add flow's "Add it to the routine?" step, and the passport's "reports to share" filter, read the kind instead of guessing from `'other'`;
   - the mock reads pack photos as `medicine_pack` and its search understands the same words.
 - `npm run check`: 45 files, 613 tests. Branch coverage of the rules, sharing, Gmail, parse and benchmark: 100% (1217 of 1217).
+
+### After the merge checkpoint: a local share store
+
+- **`server/localShareStore.ts`:** with `SHARE_STORE=local` and no Supabase set up, share links are kept in one git-ignored file, `.carevault-local/shares.json` (or `SHARE_STORE_PATH`).
+  - It stores the same rows as Supabase: ciphertext, IV, expiry and the hash of the revoke token. A passport cannot be read from it.
+  - The file is written atomically, readable only by its owner (mode 600), and drops expired links as new ones are made.
+  - Links survive a server restart.
+- **Which store the server uses:** Supabase when it is set up; otherwise the local file when `SHARE_STORE=local`; otherwise sharing is off and the server says how to turn it on. This is for one machine only, not for a deployment.
+- **Tests:** `server/localShareStore.test.ts`, 6 tests: the store, its file contents and mode, the store selection, and the real share routes (create, open, wrong token, revoke, health) running on it. The real server was also started with it, and `/api/health` reports `shareStore: true`.
+- `.env.example` documents `SHARE_STORE`; `.gitignore` ignores `.carevault-local/`.
