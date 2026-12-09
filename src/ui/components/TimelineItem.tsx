@@ -1,4 +1,4 @@
-import { Activity, Award, ClipboardList, FileText, FlaskConical, Hospital, ScanLine, Stethoscope } from 'lucide-react';
+import { Activity, Award, ClipboardList, FileText, FlaskConical, Hospital, Pill as PillIcon, ScanLine, Stethoscope } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { DocumentKind } from '../../contract/types';
@@ -12,6 +12,7 @@ const TYPE_ICON: Record<DocumentKind, ReactNode> = {
   discharge_summary: <Hospital aria-hidden className="size-5" />,
   consultation: <Stethoscope aria-hidden className="size-5" />,
   certificate: <Award aria-hidden className="size-5" />,
+  medicine_pack: <PillIcon aria-hidden className="size-5" />,
   other: <FileText aria-hidden className="size-5" />,
 };
 

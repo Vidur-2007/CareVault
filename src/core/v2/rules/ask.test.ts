@@ -46,6 +46,8 @@ const TABLE: Row[] = [
   ['discharge summary', 'documents', { sort: 'newest', kinds: ['discharge_summary'] }],
   ['my certificates', 'documents', { sort: 'newest', kinds: ['certificate'] }],
   ['consultation notes', 'documents', { sort: 'newest', kinds: ['consultation'] }],
+  ['my medicine packs', 'documents', { sort: 'newest', kinds: ['medicine_pack'] }],
+  ['latest strip', 'documents', { sort: 'newest', limit: 1, kinds: ['medicine_pack'] }],
   ['thyroid profile', 'documents', { sort: 'newest', testName: 'Thyroid profile' }],
   ['cholesterol report', 'documents', { sort: 'newest', testName: 'Lipid profile' }],
   ['CBC results', 'documents', { sort: 'newest', testName: 'Complete blood count' }],

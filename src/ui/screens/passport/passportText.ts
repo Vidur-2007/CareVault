@@ -142,7 +142,7 @@ export function undoable(events: RoutineEvent[]): RoutineEvent | null {
 
 /** Filed records that can go with the passport: starred first, then newest. Pack photos are left out (request v2-3). */
 export function shareableReports(docs: DocumentRecord[]): DocumentRecord[] {
-  const isPackPhoto = (d: DocumentRecord) => d.kind === 'other' && d.mimeType.startsWith('image/');
+  const isPackPhoto = (d: DocumentRecord) => d.kind === 'medicine_pack';
   return docs
     .filter((d) => d.state === 'filed' && !isPackPhoto(d))
     .sort((a, b) => Number(b.starred) - Number(a.starred) || (b.clinicalDate ?? '').localeCompare(a.clinicalDate ?? '') || b.addedAt.localeCompare(a.addedAt));

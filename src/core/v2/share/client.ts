@@ -3,7 +3,7 @@
 // fragment. Links made by v1 hold a bare v1 passport; they still open, wrapped as a snapshot.
 // Error messages are written for the caregiver: no status codes in the text.
 import { z } from 'zod';
-import type * as L from '../../../contract/legacy/types';
+import type * as L from '../../../contract/v1Data';
 import { ServiceError, type ISODateTime, type Passport, type PassportSnapshot } from '../../../contract/types';
 import { decryptJson, encryptJson, type Sealed } from '../../share/crypto';
 

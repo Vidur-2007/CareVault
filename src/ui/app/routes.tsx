@@ -59,5 +59,4 @@ export const routes: RouteObject[] = [
   { path: '/share/:id', element: screen(() => import('../screens/ShareScreen'), (m) => m.ShareScreen) },
   ...PLANNED_ROUTES.filter((r) => r.bare).map(placeholder),
   // Private: not linked from navigation. Kept for design review.
-  { path: '/dev/components', element: screen(() => import('../screens/DevComponentsScreen'), (m) => m.DevComponentsScreen) },
 ];

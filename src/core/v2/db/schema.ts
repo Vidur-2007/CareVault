@@ -7,7 +7,7 @@
 // During the v2 build the v1 app still opens 'carevault' at version 1. Never point the v1 app
 // and real v2 services at the same browser profile: once upgraded, v1 cannot open it again.
 import Dexie, { type Table, type Transaction } from 'dexie';
-import type * as L from '../../../contract/legacy/types';
+import type * as L from '../../../contract/v1Data';
 import type {
   DocumentRecord,
   FieldEvidence,

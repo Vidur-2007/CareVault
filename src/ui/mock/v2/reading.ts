@@ -109,7 +109,7 @@ function packPhoto(source: 'ocr' | 'cloud'): Scenario {
   const look = 'Read from a photo: strengths and units always need a look';
   const base = { lineIndex: 0, status: 'extracted' as const, reasons: [] as string[], source };
   return {
-    kind: 'other', title: 'Dolo 650 pack', clinicalDate: null, prescriberName: null, facility: null, patientNameRead: null,
+    kind: 'medicine_pack', title: 'Dolo 650 pack', clinicalDate: null, prescriberName: null, facility: null, patientNameRead: null,
     tags: [], testNames: [], lines: [l],
     fields: [
       { ...base, field: 'medicine_name', ingredientIndex: null, raw: 'DOLO 650', value: 'Dolo 650', confidence: 0.93 },

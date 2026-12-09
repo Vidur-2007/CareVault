@@ -3,13 +3,9 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { IDS, sampleCase } from '../../../contract/fixtures/sampleCase';
-import { IDS as V1_IDS, sampleMedicines as v1Medicines } from '../../../contract/legacy/fixtures/sampleCase';
+import { IDS as V1_IDS, sampleDocuments as v1Documents, sampleMedicines as v1Medicines } from '../db/v1SampleCase';
 import type { ServiceError } from '../../../contract/types';
-import { exportBackup as exportBackupV1 } from '../../backup/backup';
 import { createChangeNotifier } from '../../db/events';
-import { createRepos } from '../../db/repos';
-import { CareVaultDb } from '../../db/schema';
-import { loadSampleProfile as loadV1Sample } from '../../db/seed';
 import { createReposV2, type ReposV2 } from '../db/repos';
 import { CareVaultDbV2 } from '../db/schema';
 import { loadSampleProfiles } from '../db/seed';
@@ -95,13 +91,10 @@ describe('backup v2', () => {
 
 describe('restoring a v1 backup', () => {
   it('a backup made by the v1 app restores into a clean v2 database, migrated, with nothing lost', async () => {
-    const v1db = new CareVaultDb(`backup-v1-source-${(counter += 1)}`);
-    open.push(v1db);
-    const v1 = createRepos(v1db, createChangeNotifier());
-    await loadV1Sample(v1);
-    await v1.files.put(V1_IDS.documents.ecg, new Blob(['%PDF-1.4 v1 ecg'], { type: 'application/pdf' }));
-    await v1.shares.put({ id: 'v1-share', url: 'https://x/share/v1-share#k', expiresAt: '2026-11-20T00:00:00.000Z', revoked: false, revokeToken: 'v1-token' });
-    const backup = await exportBackupV1(v1, 'old passphrase', FAST);
+    // Exported by the v1 app itself (its sample profile, plus an ECG file and a share link), with
+    // the passphrase 'old passphrase'. The v1 code is gone; its backups must still restore.
+    const fs = (globalThis as unknown as { process: { getBuiltinModule(m: string): { readFileSync(p: string): Uint8Array } } }).process.getBuiltinModule('node:fs');
+    const backup = new Blob([fs.readFileSync('src/core/v2/backup/fixtures/v1-app-backup.cvbackup') as BlobPart]);
     expect(JSON.parse((await backup.text()).split('\n')[0]).version).toBe(1);
 
     const target = freshV2();
@@ -112,7 +105,7 @@ describe('restoring a v1 backup', () => {
     expect(await target.routine.get(V1_IDS.medicines.atorvastatin10)).toMatchObject({ status: 'uncertain', source: 'legacy', legacyReviewPending: true });
     expect(await target.routine.get(V1_IDS.medicines.pantoprazole40)).toMatchObject({ status: 'stopped', source: 'caregiver_reported' });
     expect((await target.routineEvents.all()).filter((e) => e.type === 'migrated')).toHaveLength(v1Medicines.length);
-    expect((await target.documents.all()).length).toBe((await v1.documents.all()).length);
+    expect((await target.documents.all()).map((d) => d.id).sort()).toEqual(v1Documents.map((d) => d.id).sort());
     expect(await (await target.files.get(V1_IDS.documents.ecg))!.text()).toBe('%PDF-1.4 v1 ecg');
     expect(await target.shares.get('v1-share')).toMatchObject({ profileId: null, revokeToken: 'v1-token' });
     expect((await target.visits.get(V1_IDS.visit))!.questions).toHaveLength(2);
