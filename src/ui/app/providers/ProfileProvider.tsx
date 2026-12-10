@@ -6,6 +6,27 @@ import { useServiceQuery } from '../../hooks/useServiceQuery';
 import { todayForProfile } from '../../lib/today';
 
 const STORAGE_KEY = 'cv.profileId';
+/**
+ * Set once a profile is chosen in this tab. sessionStorage lasts while the tab is open (a reload keeps
+ * it), so each new visit starts on the profile chooser (/profiles).
+ */
+const SESSION_KEY = 'cv.session';
+
+function readSession(): boolean {
+  try {
+    return globalThis.sessionStorage?.getItem(SESSION_KEY) === 'open';
+  } catch {
+    return false;
+  }
+}
+
+function storeSession() {
+  try {
+    globalThis.sessionStorage?.setItem(SESSION_KEY, 'open');
+  } catch {
+    // storage unavailable: the choice lasts until the page is reloaded
+  }
+}
 
 function readStoredId(): string | null {
   try {
@@ -25,6 +46,7 @@ function storeId(id: string) {
 
 export function ProfileProvider({ children }: { children: ReactNode }) {
   const [selectedId, setSelectedId] = useState<string | null>(readStoredId);
+  const [sessionOpen, setSessionOpen] = useState(readSession);
   const profilesQuery = useServiceQuery((s) => s.profiles.list(), []);
   const profiles = useMemo(() => profilesQuery.data ?? [], [profilesQuery.data]);
   const profile = profiles.find((p) => p.id === selectedId) ?? profiles[0] ?? null;
@@ -36,6 +58,8 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const setProfileId = useCallback((id: string) => {
     setSelectedId(id);
     storeId(id);
+    setSessionOpen(true);
+    storeSession();
   }, []);
 
   const value = useMemo<ProfileContextValue>(
@@ -47,10 +71,11 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       today: todayForProfile(profile?.id ?? null),
       loading: profilesQuery.loading,
       error: profilesQuery.error,
+      sessionOpen,
       setProfileId,
       reload: profilesQuery.reload,
     }),
-    [profile, profiles, prescribersQuery.data, profilesQuery.loading, profilesQuery.error, profilesQuery.reload, setProfileId],
+    [profile, profiles, prescribersQuery.data, profilesQuery.loading, profilesQuery.error, profilesQuery.reload, sessionOpen, setProfileId],
   );
 
   return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>;

@@ -13,6 +13,9 @@ export interface ProfileContextValue {
   today: ISODate;
   loading: boolean;
   error: Error | null;
+  /** True once a profile was chosen in this tab; until then the shell sends the user to /profiles. */
+  sessionOpen: boolean;
+  /** Opens the profile, and the session. */
   setProfileId: (id: string) => void;
   reload: () => void;
 }

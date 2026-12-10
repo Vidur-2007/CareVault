@@ -13,13 +13,17 @@ import { NAV_ITEMS, sectionAfterSwitch } from './navItems';
 
 /** Layout for every signed-in screen: top bar (desktop) or compact bar plus bottom tabs (phone). */
 export function AppShell() {
-  const { profile, profiles, setProfileId, loading, error, reload } = useProfile();
+  const { profile, profiles, setProfileId, loading, error, reload, sessionOpen } = useProfile();
   const cloud = useCloudNotice();
   const presets = useMotionPresets();
   const location = useLocation();
   const navigate = useNavigate();
 
   if (!loading && !error && !profile) return <Navigate to="/welcome" replace />;
+  // Each visit starts on the profile chooser; it returns here once a profile is chosen.
+  if (!loading && !error && !sessionOpen) {
+    return <Navigate to="/profiles" replace state={{ from: `${location.pathname}${location.search}` }} />;
+  }
 
   const switchProfile = (id: string) => {
     if (id === profile?.id) return;

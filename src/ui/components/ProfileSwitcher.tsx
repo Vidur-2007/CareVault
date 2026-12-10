@@ -1,10 +1,10 @@
-import { Check, ChevronDown, Plus, Settings } from 'lucide-react';
+import { Check, ChevronDown, Plus, Settings, Users } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { Profile } from '../../contract/types';
 import { cx } from '../lib/cx';
-import { ageFrom, initials } from '../lib/format';
-import { todayForProfile } from '../lib/today';
+import { initials } from '../lib/format';
+import { profileSubtitle as subtitle } from '../lib/profileText';
 
 export interface ProfileSwitcherProps {
   profiles: Profile[];
@@ -12,12 +12,6 @@ export interface ProfileSwitcherProps {
   onSelect: (id: string) => void;
   /** Phone: avatar and relation only. */
   compact?: boolean;
-}
-
-/** The age uses each profile's own "today" (todayFor): the sample profiles keep their calendar. */
-function subtitle(p: Profile) {
-  const age = ageFrom(p.birthYear, todayForProfile(p.id));
-  return age === null ? p.relation : `${p.relation}, ${age}`;
 }
 
 /** The profile menu (UI spec section 3): whose records are open, switch profile, add a profile, Settings. */
@@ -102,6 +96,14 @@ export function ProfileSwitcher({ profiles, current, onSelect, compact = false }
             ))}
           </ul>
           <div className="mt-1 border-t border-line pt-1">
+            <Link
+              to="/profiles"
+              onClick={() => setOpen(false)}
+              className="flex min-h-12 items-center gap-2 rounded-button px-3 font-semibold text-ink-2 hover:bg-surface-muted"
+            >
+              <Users aria-hidden className="size-5" />
+              All profiles
+            </Link>
             <Link
               to="/welcome?new=profile"
               onClick={() => setOpen(false)}

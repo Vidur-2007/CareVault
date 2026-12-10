@@ -51,6 +51,7 @@ const ROUTE_CASES = [
   { path: '/passport/medicines/x', heading: 'Medicine not found', title: 'Medicine · CareVault', bare: false },
   { path: `/records/${IDS.documents.lipidProfile}`, heading: 'Lipid profile', title: 'Lipid profile · CareVault', bare: false },
   { path: '/welcome', heading: 'Welcome to CareVault', title: 'Welcome · CareVault', bare: true },
+  { path: '/profiles', heading: 'Who are you looking after today?', title: 'Choose a profile · CareVault', bare: true },
   { path: '/no-such-page', heading: 'This page does not exist', title: 'Page not found · CareVault', bare: false },
 ];
 
@@ -96,7 +97,7 @@ describe('v2 shell and navigation', () => {
     expect(ROUTE_CASES.map((c) => c.path)).toEqual(expect.arrayContaining([
       '/', '/records', '/records/add', '/records/x', '/records/x/verify', '/records/x/review', '/passport',
       '/passport/medicines/x', '/passport/snapshots/x', '/passport/print/x', '/ask', '/settings', '/welcome', '/share/x',
-      '/passport/results', '/passport/visit-brief', '/passport/emergency',
+      '/passport/results', '/passport/visit-brief', '/passport/emergency', '/profiles',
     ]));
   });
 

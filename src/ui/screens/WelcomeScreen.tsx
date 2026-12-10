@@ -18,7 +18,7 @@ export function WelcomeScreen() {
   const navigate = useNavigate();
   const presets = useMotionPresets();
   const toast = useToast();
-  const { profiles, setProfileId } = useProfile();
+  const { profiles, setProfileId, sessionOpen } = useProfile();
   const [params] = useSearchParams();
   const [creating, setCreating] = useState(params.get('new') === 'profile');
   const loadSample = useServiceAction((s) => s.profiles.loadSampleProfile(), {
@@ -37,8 +37,8 @@ export function WelcomeScreen() {
         <div className="flex items-center justify-between gap-4">
           <Logo />
           {profiles.length > 0 && (
-            <Button to="/" variant="quiet">
-              Back to Home
+            <Button to={sessionOpen ? '/' : '/profiles'} variant="quiet">
+              {sessionOpen ? 'Back to Home' : 'All profiles'}
             </Button>
           )}
         </div>

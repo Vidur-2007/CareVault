@@ -64,6 +64,7 @@ export const routes: RouteObject[] = [
   },
   // Without the navigation:
   { path: '/welcome', element: screen(() => import('../screens/WelcomeScreen'), (m) => m.WelcomeScreen) },
+  { path: '/profiles', element: screen(() => import('../screens/ProfilesScreen'), (m) => m.ProfilesScreen) },
   { path: '/share/:id', element: screen(() => import('../screens/ShareScreen'), (m) => m.ShareScreen) },
   ...PLANNED_ROUTES.filter((r) => r.bare).map(placeholder),
   // Private: not linked from navigation. Kept for design review.
