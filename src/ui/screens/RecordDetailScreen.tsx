@@ -23,6 +23,9 @@ import { DeleteRecordDialog } from './records/DeleteRecordDialog';
 import { DocumentPreview } from './records/DocumentPreview';
 import { EditDetailsDialog } from './records/EditDetailsDialog';
 import { LabResultsSection } from './records/LabResultsSection';
+import { GlossaryList } from './GlossaryScreen';
+import { previousPrescription } from './insights/compare';
+import { termsIn } from './insights/glossary';
 import { offeredRows } from './review/reviewText';
 
 function patientText(doc: DocumentRecord, profile: Profile, confirmed: boolean): string {
@@ -53,6 +56,7 @@ export function RecordDetailScreen() {
   const file = useOriginal(id, mine !== null);
   const isPrescription = mine?.kind === 'prescription';
   const lines = useServiceQuery((s) => s.prescriptions.lines(id), [id, isPrescription], { enabled: isPrescription });
+  const allDocs = useServiceQuery((s) => s.documents.list(profile!.id), [profile!.id, isPrescription], { enabled: isPrescription });
   const review = useServiceQuery((s) => s.routine.proposalFor(id), [id, isPrescription], { enabled: isPrescription });
   const fields = useServiceQuery((s) => s.documents.fields(id), [id], { enabled: mine !== null });
   const toCheck = (fields.data ?? []).filter((e) => e.status === 'needs_verification' || e.status === 'extracted');
@@ -245,6 +249,23 @@ export function RecordDetailScreen() {
               )}
             </section>
           )}
+
+          {isPrescription && (allDocs.data ?? []).some((x) => x.kind === 'prescription' && x.id !== d.id) && (
+            <Button variant="secondary" className="self-start" to={`/records/${d.id}/compare`}>
+              {previousPrescription(d, allDocs.data ?? []) ? 'Compare with the previous prescription' : 'Compare with another prescription'}
+            </Button>
+          )}
+
+          {(() => {
+            const terms = termsIn([d.title, ...d.testNames, ...d.tags, ...(lines.data ?? []).flatMap((l) => [l.productName, l.instruction])]);
+            return terms.length > 0 && (
+              <details className="rounded-panel border border-line bg-surface px-4 py-3">
+                <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-ink">{`Terms on this record (${terms.length})`}</summary>
+                <GlossaryList entries={terms} />
+                <Link to="/records/glossary" className="mt-2 inline-flex min-h-11 items-center font-semibold text-teal underline underline-offset-4">The full glossary</Link>
+              </details>
+            );
+          })()}
 
           <div className="border-t border-line pt-6">
             <Button

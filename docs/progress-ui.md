@@ -1243,3 +1243,51 @@ Branch `feature/lab-results-visit-prep`. The first batch from a list of suggeste
   - axe found no issues on the new pages at 1280 and 390 px, with no horizontal scroll and one h1 per page;
   - two tap targets were fixed: the completeness "Fix" links were 21 px wide, and the desktop logo link was 40 px tall (an older one);
   - the chart labels now show the real highest and lowest values, not the padded axis.
+
+## Record intelligence (2026-12-10)
+
+Branch `feature/record-intelligence`. The second batch from the suggested feature list, chosen with the user: items 1, 2, 3, 5 (as a fixed glossary), 8 and 15. Everything is computed on the device from data the app already stores, with deterministic rules; no contract, core or database change was needed.
+
+**What was built** (logic in `src/ui/screens/insights/` and `results/baseline.ts`, all pure and unit-tested):
+- **Compare prescriptions** (`/records/:id/compare?with=<id>`):
+  - by default the same doctor's previous prescription; any other can be chosen, and the choice stays in the address;
+  - lines are matched by their set of active ingredients (never by brand alone) and shown as changed (with exactly what changed: strength, how often, form, instruction), added, no longer listed, or the same;
+  - it says that it shows what was printed and does not change the routine;
+  - linked from each prescription's page.
+- **Medical journey** (`/passport/journey`):
+  - records, medicine changes (started, changed, stopped, replaced…), results typed from paper reports, saved passports and the next visit, by month, newest first;
+  - filters by kind;
+  - records without a date are listed apart with the reason ("no date on the document; added 12 Nov 2026 from email").
+- **Possible conflicts** (`/passport/conflicts`), four rules:
+  - the same medicine (same ingredients and name) listed twice as current with different strengths;
+  - two doctors' latest prescriptions writing the same medicine differently;
+  - two different checked values for one test on one day;
+  - two records of the same kind, date and title or tests with different files.
+  - Each shows both sources as links. "Looked at" is remembered on this device only and can be undone; nothing in the record changes.
+  - With nothing found, it says what it checked for. Two brands of one ingredient are not a conflict: that is the existing possible-duplicate-ingredient check.
+- **Own-baseline comparison** (on each Test results card): the latest result against the patient's own earlier results (count, average, range, sample standard deviation), described as "0.45 % lower, 2.1 times their usual spread". It needs at least two earlier results and says so otherwise. Descriptive only: no alerts, no "significant".
+- **Second-opinion package** (`/passport/second-opinion`, printable):
+  - an optional question for the doctor, the essentials, medicines now, test results, every prescription with what it listed, and the reports chosen (all filed reports by default, untick any);
+  - each chosen report's original downloads on its own.
+- **Glossary:** about 45 fixed entries (how often, units, common tests, report terms), each saying what a term means, never what a value means. A searchable page (`/records/glossary`, linked from Records) and "Terms on this record" on each record page; short abbreviations match their case only.
+- **Smaller changes:**
+  - the Passport tools row adds Medical journey, Possible conflicts and Second opinion;
+  - `EmptyState` takes a heading level, so an empty state right under a page's h1 is an h2 (an axe heading-order finding on the conflicts page).
+- **Sample data:** one more typed-in HbA1c result (7.9 % on 14 Oct 2025), so the baseline comparison has something to show; three tests were updated for it.
+
+**Left out of the second list, on purpose:**
+- the AI discharge interpreter, document question-answering, embedding similarity, and a multi-agent LLM system: model output presented as fact. The safe parts are here as deterministic features: the glossary, conflicts and prescription comparison;
+- translation into other languages: it needs reviewed translations;
+- predictive analytics and correlation, utilization and complexity analytics: the next "data-science views" batch, if chosen;
+- vaccinations, equipment, expenses and claims, expiring documents, the consultation journal and the admission checklist: the "new record types" batch;
+- the tamper-evident audit log: the "privacy hardening" batch.
+- Zero-knowledge sharing already exists: passports are encrypted on the device and the key never reaches the server.
+
+**Tests**
+- `src/ui/screens/insights/insights.test.ts` (9 tests): comparison, journey, each conflict rule (and the sample case producing none), baseline wording, glossary matching.
+- `src/ui/screens/RecordIntelligence.test.tsx` (8 tests): each new screen against the mock.
+- The route test covers the five new routes.
+- `npm run check` passes: 53 test files, 699 tests, build OK. Lint is clean.
+- **Browser check against the real services** (`VITE_USE_MOCK=false`, headless Edge, 1280 and 390 px): compare, journey, conflicts, second opinion, glossary, results and a lab report page.
+  - No serious or critical axe findings; one moderate heading-order finding was fixed.
+  - No horizontal scroll, no tap target under 44 px, one h1 per page, no page errors.

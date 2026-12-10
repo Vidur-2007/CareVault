@@ -10,7 +10,7 @@ describe('buildSeries', () => {
   it('builds one series per test from checked, dated results only, oldest point first', () => {
     const series = buildSeries(ramesh);
     expect(series.map((s) => `${s.analyte} ${s.points.map((p) => p.value).join('→')}`)).toEqual([
-      'HbA1c 7.6→7.3',
+      'HbA1c 7.9→7.6→7.3',
       'HDL cholesterol 44→46',
       'LDL cholesterol 128→112',
       'Total cholesterol 205→186',

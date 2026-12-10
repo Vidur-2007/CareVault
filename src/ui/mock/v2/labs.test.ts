@@ -14,7 +14,7 @@ describe('mock lab results', () => {
   it('lists the sample results as the core does', async () => {
     const s = make();
     const ramesh = await s.labs.list(IDS.ramesh);
-    expect(ramesh).toHaveLength(11);
+    expect(ramesh).toHaveLength(12);
     expect(ramesh.slice(0, 4).map(line)).toEqual([
       '2026-11-12 HDL cholesterol 46 mg/dL checked',
       '2026-11-12 LDL cholesterol 112 mg/dL checked',

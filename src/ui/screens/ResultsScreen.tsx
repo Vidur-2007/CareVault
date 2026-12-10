@@ -18,6 +18,7 @@ import { formatDate } from '../lib/format';
 import { AddResultDialog } from './results/AddResultDialog';
 import { againstPrintedRange, buildSeries, changeText, formatValue, lastMeasured, RESULTS_NOTE, waitingForCheck, type Series } from './results/resultsText';
 import { TrendChart } from './results/TrendChart';
+import { baselineText } from './results/baseline';
 
 export function ResultsScreen() {
   useDocumentTitle('Test results');
@@ -68,7 +69,7 @@ export function ResultsScreen() {
         ) : labs.error ? (
           <ErrorPanel title="The results could not be loaded" message={labs.error.message} onRetry={labs.reload} />
         ) : series.length === 0 ? (
-          <EmptyState icon={<FileText aria-hidden />} title="No checked results yet" action={<Button onClick={() => setAdding(true)}>Add a result</Button>}>
+          <EmptyState level={2} icon={<FileText aria-hidden />} title="No checked results yet" action={<Button onClick={() => setAdding(true)}>Add a result</Button>}>
             Open a lab report in Records and read its values, or add a result from a paper report.
           </EmptyState>
         ) : (
@@ -101,6 +102,7 @@ function SeriesCard({ series: s, today, titleOf }: { series: Series; today: stri
       </p>
       <p className="text-ink-2">{lastMeasured(s.latest.date, today)}</p>
       {change && <p className="text-ink-2">{change}</p>}
+      <p className="mt-1 text-secondary text-ink-2">{baselineText(s)}</p>
       {s.latest.referenceText && <p className="mt-1 text-secondary text-ink-3">Range printed on the report: {s.latest.referenceText}</p>}
       {s.otherUnits.length > 0 && <p className="mt-1 text-secondary text-ink-3">Also recorded in {s.otherUnits.join(', ')}: shown separately, never mixed.</p>}
 
