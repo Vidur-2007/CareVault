@@ -62,8 +62,21 @@ export function SecondOpinionScreen() {
   );
   const loading = live.loading || routine.loading || labs.loading || documents.loading || lines.loading;
   const error = live.error ?? routine.error ?? labs.error ?? documents.error ?? lines.error;
-  if (loading) return <div className="page-gutter py-6 md:py-12">{back}<h1 className="mt-2 text-page-sm md:text-page">Second-opinion package</h1><div className="mt-8"><SkeletonList count={3} label="Preparing the package" /></div></div>;
-  if (error || !live.data) return <div className="page-gutter py-6 md:py-12">{back}<h1 className="mt-2 text-page-sm md:text-page">Second-opinion package</h1><ErrorPanel className="mt-6" title="The package could not be prepared" message={error?.message} onRetry={live.reload} /></div>;
+  // While loading, the page keeps the same frame as the package (the back link, then the
+  // article with its h1), so the heading stays the same element when the data arrives.
+  if (loading || error || !live.data) {
+    return (
+      <div className="page-gutter py-6 md:py-12 print:p-0">
+        <div data-print-hide className="flex flex-col gap-4 print:hidden">{back}</div>
+        <article aria-labelledby="so-title" className="mx-auto mt-6 max-w-[900px] rounded-card bg-surface px-5 py-8 shadow-card md:px-12 md:py-10">
+          <h1 id="so-title" className="text-page-sm md:text-[32px]">Second-opinion package</h1>
+          {loading
+            ? <div className="mt-6"><SkeletonList count={3} label="Preparing the package" /></div>
+            : <ErrorPanel className="mt-6" title="The package could not be prepared" message={error?.message} onRetry={live.reload} />}
+        </article>
+      </div>
+    );
+  }
 
   const passport = live.data;
   const reports = (documents.data ?? []).filter((d) => d.kind !== 'prescription' && d.state === 'filed');

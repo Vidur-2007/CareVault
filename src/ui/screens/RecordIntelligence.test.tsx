@@ -99,8 +99,8 @@ describe('Second-opinion package', () => {
     const revoked = vi.fn();
     Object.assign(URL, { createObjectURL: created, revokeObjectURL: revoked });
     renderAt('/passport/second-opinion', s);
-    const pack = await screen.findByRole('article', { name: 'Second-opinion package' });
-    expect(within(pack).getByRole('region', { name: 'Essentials' })).toHaveTextContent('AllergiesSulfa drugs: rash');
+    expect(await screen.findByRole('region', { name: 'Essentials' })).toHaveTextContent('AllergiesSulfa drugs: rash');
+    const pack = screen.getByRole('article', { name: 'Second-opinion package' });
     expect(within(pack).getByRole('region', { name: 'Medicines now' })).toHaveTextContent('Telmisartan 40 mg: 1 tablet, morning · Dr. Kavita Rao');
     expect(within(pack).getByRole('region', { name: 'Test results' })).toHaveTextContent('HbA1c: 7.9 (14 Oct 2025), 7.6 (10 Feb 2026), 7.3 (5 Jun 2026) %');
     expect(within(pack).getByRole('region', { name: 'Prescriptions' })).toHaveTextContent(/28 Oct 2026 · Dr\. Kavita Rao/);

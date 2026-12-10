@@ -67,11 +67,20 @@ export function VisitBriefScreen() {
       Passport
     </Link>
   );
-  if (loading) {
-    return <div className="page-gutter py-6 md:py-12">{back}<h1 className="mt-2 text-page-sm md:text-page">Visit brief</h1><div className="mt-8"><SkeletonList count={3} label="Preparing the brief" /></div></div>;
-  }
-  if (error) {
-    return <div className="page-gutter py-6 md:py-12">{back}<h1 className="mt-2 text-page-sm md:text-page">Visit brief</h1><ErrorPanel className="mt-6" title="The brief could not be prepared" message={error.message} onRetry={() => { visit.reload(); live.reload(); }} /></div>;
+  // While loading, the page keeps the same frame as the brief (the back link, then the article
+  // with its h1), so the heading stays the same element when the data arrives.
+  if (loading || error) {
+    return (
+      <div className="page-gutter py-6 md:py-12 print:p-0">
+        <div data-print-hide className="flex flex-col gap-3 print:hidden sm:flex-row sm:items-center sm:justify-between">{back}</div>
+        <article aria-labelledby="brief-title" className="mx-auto mt-4 max-w-[900px] rounded-card bg-surface px-5 py-8 shadow-card md:px-12 md:py-10">
+          <h1 id="brief-title" className="text-page-sm md:text-[34px]">Visit brief</h1>
+          {loading
+            ? <div className="mt-6"><SkeletonList count={3} label="Preparing the brief" /></div>
+            : <ErrorPanel className="mt-6" title="The brief could not be prepared" message={error?.message} onRetry={() => { visit.reload(); live.reload(); }} />}
+        </article>
+      </div>
+    );
   }
 
   const v = visit.data ?? null;

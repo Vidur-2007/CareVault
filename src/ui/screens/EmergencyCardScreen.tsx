@@ -32,16 +32,15 @@ export function EmergencyCardScreen() {
       Passport
     </Link>
   );
-  if (live.loading) return <div className="page-gutter py-6 md:py-12">{back}<h1 className="mt-2 text-page-sm md:text-page">Emergency card</h1><div className="mt-8"><SkeletonList count={2} label="Preparing the card" /></div></div>;
-  if (live.error || !live.data) return <div className="page-gutter py-6 md:py-12">{back}<h1 className="mt-2 text-page-sm md:text-page">Emergency card</h1><ErrorPanel className="mt-6" title="The card could not be prepared" message={live.error?.message} onRetry={live.reload} /></div>;
-
   const passport = live.data;
+  const ready = !live.loading && !live.error && !!passport;
   const latest = snapshots.data?.[0] ?? null;
   const qr = latest && links.data ? qrLinkFor(links.data, latest.id, null) : null;
   const age = ageFrom(p.birthYear, today);
-  const allergies = passport.allergies.state === 'listed' ? passport.allergies.items.join('; ')
+  const allergies = !passport ? '' : passport.allergies.state === 'listed' ? passport.allergies.items.join('; ')
     : passport.allergies.state === 'none_known' ? 'No known allergies' : 'Not recorded';
 
+  // The heading stays the same element while the card loads, so it is never swapped out.
   return (
     <div className="page-gutter py-6 md:py-12 print:p-0">
       <div data-print-hide className="flex flex-col gap-4 print:hidden">
@@ -49,18 +48,25 @@ export function EmergencyCardScreen() {
         <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
           <div className="max-w-2xl">
             <h1 className="text-page-sm md:text-page">Emergency card</h1>
-            <p className="mt-2 flex items-start gap-2 text-ink-2">
-              <WifiOff aria-hidden className="mt-1 size-5 shrink-0 text-ink-3" />
-              Built on this device from the passport as it is now, so it also opens without a connection. Print it, or keep it open on the phone.
-            </p>
+            {ready && (
+              <p className="mt-2 flex items-start gap-2 text-ink-2">
+                <WifiOff aria-hidden className="mt-1 size-5 shrink-0 text-ink-3" />
+                Built on this device from the passport as it is now, so it also opens without a connection. Print it, or keep it open on the phone.
+              </p>
+            )}
           </div>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Button icon={<Printer aria-hidden className="size-5" />} onClick={() => window.print()}>Print the card</Button>
-            {!qr && <Button variant="secondary" icon={<QrIcon aria-hidden className="size-5" />} onClick={() => void outputs.share()}>Add a QR code</Button>}
-          </div>
+          {ready && (
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button icon={<Printer aria-hidden className="size-5" />} onClick={() => window.print()}>Print the card</Button>
+              {!qr && <Button variant="secondary" icon={<QrIcon aria-hidden className="size-5" />} onClick={() => void outputs.share()}>Add a QR code</Button>}
+            </div>
+          )}
         </div>
       </div>
 
+      {live.loading ? <div className="mt-4"><SkeletonList count={2} label="Preparing the card" /></div>
+        : !passport || live.error ? <ErrorPanel className="mt-6" title="The card could not be prepared" message={live.error?.message} onRetry={live.reload} />
+        : (
       <article aria-label={`Emergency card for ${p.name}`} className="mx-auto mt-6 max-w-[560px] rounded-card border-2 border-red-line bg-surface p-5 shadow-card print:mt-0 print:max-w-[120mm] print:rounded-[4mm] print:p-[5mm] print:text-[8.5pt] print:shadow-none">
         <header className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -120,6 +126,7 @@ export function EmergencyCardScreen() {
           Prepared {formatDate(today)} from what was entered and confirmed. Not a clinical record.
         </footer>
       </article>
+        )}
       {outputs.dialog}
     </div>
   );
