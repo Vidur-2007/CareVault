@@ -20,6 +20,7 @@ export async function loadSampleProfiles(repos: ReposV2): Promise<Profile> {
       routineEvents: sampleCase.routineEvents,
       healthEntries: sampleCase.healthEntries,
       visits: sampleCase.visits,
+      labResults: sampleCase.labResults,
     });
 
     for (const profile of c.profiles) {
@@ -36,6 +37,7 @@ export async function loadSampleProfiles(repos: ReposV2): Promise<Profile> {
       await repos.routineEvents.bulkPut(mine(c.routineEvents));
       await repos.healthEntries.bulkPut(mine(c.healthEntries));
       await repos.visits.bulkPut(mine(c.visits));
+      await repos.labResults.bulkPut(mine(c.labResults));
     }
     return (await repos.profiles.get(c.profiles[0].id))!;
   });

@@ -48,7 +48,7 @@ describe('profiles and doctors', () => {
     });
     expect(created).toEqual({
       id: 'id-1', name: 'Meera Nair', relation: 'Myself', birthYear: null, caregiverName: '', caregiverRelation: '',
-      emergencyContact: null, createdAt: clock.toISOString(),
+      emergencyContact: null, bloodGroup: null, createdAt: clock.toISOString(),
     });
     const updated = await services.profiles.update(created.id, { emergencyContact: ' Ravi, +91 90000 11111 ', name: 'Meera N.' });
     expect(updated).toMatchObject({ name: 'Meera N.', emergencyContact: 'Ravi, +91 90000 11111', createdAt: created.createdAt, id: created.id });

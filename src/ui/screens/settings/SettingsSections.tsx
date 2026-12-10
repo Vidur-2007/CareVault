@@ -46,7 +46,7 @@ export function ProfilesSection({ startAdding = false }: { startAdding?: boolean
                 <p className="text-secondary text-ink-3">
                   {[self ? 'Own records' : p.relation, age !== null ? `${age} years` : null, !self && p.caregiverName ? `cared for by ${p.caregiverName}` : null].filter(Boolean).join(' · ')}
                 </p>
-                <p className="text-secondary text-ink-3">Emergency contact: {p.emergencyContact ?? 'not added'}</p>
+                <p className="text-secondary text-ink-3">Emergency contact: {p.emergencyContact ?? 'not added'} · Blood group: {p.bloodGroup || 'not recorded'}</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="secondary" icon={<Pencil aria-hidden className="size-4" />} aria-label={`Edit ${p.name}`} onClick={() => setSheet({ mode: 'edit', profile: p })}>

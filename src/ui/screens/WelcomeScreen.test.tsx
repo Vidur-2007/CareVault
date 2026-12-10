@@ -32,6 +32,7 @@ describe('validateProfile', () => {
       profile: {
         name: 'Lakshmi Iyer', relation: 'Mother', birthYear: 1958, caregiverName: 'Anjali Iyer', caregiverRelation: 'daughter',
         emergencyContact: 'Anjali Iyer, +91 90000 00000',
+        bloodGroup: null,
       },
     });
     expect(validateProfile({ ...valid, emergencyContact: '  ' }, 2026).profile?.emergencyContact).toBeNull();
@@ -40,7 +41,7 @@ describe('validateProfile', () => {
   it('"I manage my own records" needs only a name and sets relation Myself, with no caregiver', () => {
     const { errors, profile } = validateProfile({ ...EMPTY_PROFILE_FORM, selfManaged: true, name: 'Meera Nair', relation: 'ignored', caregiverName: 'ignored' }, 2026);
     expect(errors).toEqual({});
-    expect(profile).toEqual({ name: 'Meera Nair', relation: 'Myself', birthYear: null, caregiverName: '', caregiverRelation: '', emergencyContact: null });
+    expect(profile).toEqual({ name: 'Meera Nair', relation: 'Myself', birthYear: null, caregiverName: '', caregiverRelation: '', emergencyContact: null, bloodGroup: null });
     expect(validateProfile({ ...EMPTY_PROFILE_FORM, selfManaged: true }, 2026).errors).toEqual({ name: 'Please enter your name.' });
   });
 

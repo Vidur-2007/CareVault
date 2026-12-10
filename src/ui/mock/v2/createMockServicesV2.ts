@@ -15,6 +15,8 @@
 import type { CareVaultServices } from '../../../contract/services';
 import { SAMPLE_DOCUMENT_FILES, SAMPLE_TODAY } from '../../../contract/fixtures/sampleCase';
 import { todayFor } from '../../../contract/today';
+import { applyLabDecision, labFromInput, labOrder, mergeReadResults, parseLabLines } from '../../../contract/labs';
+import { mockLabText } from './labText';
 import * as T from '../../../contract/types';
 import { placeholderPdf } from '../placeholderPdf';
 import { migrateV1, type V1MockData } from './migrate';
@@ -39,7 +41,7 @@ export interface MockV2Options {
 
 type Group =
   | 'profiles' | 'documents' | 'reading' | 'prescriptions' | 'routine' | 'health' | 'attention' | 'records'
-  | 'visits' | 'passport' | 'sharing' | 'gmail' | 'backup' | 'settings';
+  | 'visits' | 'passport' | 'sharing' | 'gmail' | 'backup' | 'settings' | 'labs';
 
 type Special = 'stale' | 'locked' | 'cloud_consent' | 'verification';
 
@@ -140,6 +142,15 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
   const proposalsOf = (documentId: T.ID) => state.proposals.filter((p) => p.proposal.documentId === documentId);
   const storedProposal = (id: T.ID) => state.proposals.find((p) => p.proposal.id === id) ?? notFound('review');
 
+  /** A result on a stored report carries the report's clinical date, which the user may change later. */
+  const withReportDates = (rows: T.LabResult[]): T.LabResult[] =>
+    clone(rows)
+      .map((r) => {
+        const d = r.documentId ? state.documents.find((x) => x.id === r.documentId) : undefined;
+        return d ? { ...r, takenOn: d.clinicalDate } : r;
+      })
+      .sort(labOrder);
+
   /** Stores the original first, as pending_review, with its hash (9.1). */
   async function addDocument(
     profileId: T.ID, file: Blob, meta: { source: T.DocumentRecord['source']; title?: string; fileName?: string },
@@ -200,12 +211,16 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
       list: () => read('profiles', () => state.profiles),
       create: (input) => write('profiles', () => {
         if (!input.name.trim()) throw new T.ServiceError('unknown', 'Please enter a name.');
-        const profile: T.Profile = { ...input, name: input.name.trim(), id: ctx.newId(), createdAt: ctx.now() };
+        const profile: T.Profile = { ...input, name: input.name.trim(), bloodGroup: input.bloodGroup?.trim() || null, id: ctx.newId(), createdAt: ctx.now() };
         state.profiles.push(profile);
         state.revisions.set(profile.id, 0);
         return profile;
       }),
-      update: (id, patch) => write('profiles', () => Object.assign(getProfile(ctx, id), patch)),
+      update: (id, patch) => write('profiles', () => {
+        const p = Object.assign(getProfile(ctx, id), patch);
+        if ('bloodGroup' in patch) p.bloodGroup = patch.bloodGroup?.trim() || null;
+        return p;
+      }),
       loadSampleProfile: () => write('profiles', () => seedSample(state)),
       prescribers: (profileId) => read('profiles', () => state.prescribers.filter((p) => p.profileId === profileId)),
       addPrescriber: (profileId, input) => write('profiles', () => {
@@ -265,6 +280,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         state.savedInput.delete(id);
         state.lines = state.lines.filter((l) => l.documentId !== id);
         state.evidence = state.evidence.filter((e) => e.documentId !== id);
+        state.labResults = state.labResults.filter((r) => r.documentId !== id);
         state.proposals = state.proposals.filter((p) => p.proposal.documentId !== id);
         for (const v of state.visits) v.sharedDocumentIds = v.sharedDocumentIds.filter((x) => x !== id);
         return { snapshotsMentioning: mentioning.map((s) => s.id), activeShares };
@@ -276,6 +292,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
           d.profileId = profileId;
           d.prescriberId = null;
           for (const e of evidenceOf(ctx, id)) e.profileId = profileId;
+          for (const r of state.labResults.filter((x) => x.documentId === id)) r.profileId = profileId;
         }
         // The user said whose record it is, so it no longer counts as a mismatch. Contract request
         // v2-4 (provisional): this also settles the patient name evidence.
@@ -483,6 +500,55 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
       }),
     },
 
+    labs: {
+      list: (profileId) => read('labs', () => withReportDates(state.labResults.filter((r) => r.profileId === profileId))),
+      forDocument: (documentId) => read('labs', () => {
+        getDoc(documentId);
+        return withReportDates(state.labResults.filter((r) => r.documentId === documentId));
+      }),
+      read: (documentId) => write('labs', () => {
+        const d = getDoc(documentId);
+        if (on('locked') && d.mimeType === 'application/pdf') {
+          throw new T.ServiceError('locked_pdf', 'This PDF is password-protected. It is saved; fill in the details by hand.');
+        }
+        const name = state.fileNames.get(documentId) ?? SAMPLE_DOCUMENT_FILES[documentId] ?? d.title;
+        // Only a PDF's text layer is read; a photo's values are typed in.
+        const text = d.mimeType === 'application/pdf' ? mockLabText(name) : '';
+        const existing = state.labResults.filter((r) => r.documentId === documentId);
+        const merged = mergeReadResults(existing, parseLabLines(text), { profileId: d.profileId, documentId, takenOn: d.clinicalDate, newId: ctx.newId }, ctx.now());
+        state.labResults = [...state.labResults.filter((r) => !merged.remove.includes(r.id)), ...merged.add];
+        return withReportDates(state.labResults.filter((r) => r.documentId === documentId));
+      }),
+      add: (profileId, documentId, input) => write('labs', () => {
+        getProfile(ctx, profileId);
+        let takenOn = input.takenOn ?? null;
+        if (documentId !== null) {
+          const d = getDoc(documentId);
+          if (d.profileId !== profileId) notFound('record');
+          takenOn = d.clinicalDate;
+        } else if (!takenOn) {
+          throw new T.ServiceError('unknown', 'Please enter the date of the result, as printed on the report.');
+        }
+        const result = labFromInput(input, { id: ctx.newId(), profileId, documentId, takenOn }, ctx.now());
+        state.labResults.push(result);
+        return clone(result);
+      }),
+      review: (decisions) => write('labs', () => {
+        const now = ctx.now();
+        const out: T.LabResult[] = [];
+        // Validate everything first, so a bad decision changes nothing.
+        const work = decisions.map((dec) => {
+          const current = state.labResults.find((r) => r.id === dec.id) ?? notFound('result');
+          return { current, next: applyLabDecision(current, dec, now) };
+        });
+        for (const { current, next } of work) {
+          state.labResults = next === null ? state.labResults.filter((r) => r.id !== current.id) : state.labResults.map((r) => (r.id === current.id ? next : r));
+          if (next) out.push(next);
+        }
+        return withReportDates(out);
+      }),
+    },
+
     attention: {
       list: (profileId) => read('attention', () => attentionItems(ctx, profileId)),
     },
@@ -646,6 +712,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
           };
           Object.assign(next, d, {
             fileNames: new Map(d.fileNames), savedInput: new Map(d.savedInput), revisions: new Map(d.revisions),
+            labResults: (d as { labResults?: T.LabResult[] }).labResults ?? [],
             gmail: { connected: d.gmail.connected, imported: new Set(d.gmail.imported) },
           });
           for (const [id, f] of Object.entries(parsed.files ?? {})) next.files.set(id, fromBase64(f.data, f.type));

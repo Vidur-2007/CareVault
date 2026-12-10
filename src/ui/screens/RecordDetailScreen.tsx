@@ -2,8 +2,8 @@
 // match, pages read), edit, star, file and delete, Check the values, and for prescriptions
 // "Review changes to the current routine", which reopens a skipped or put-off review.
 import { ArrowLeft, CircleCheck, Pencil, Star, Trash2 } from 'lucide-react';
-import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { DocumentRecord, Profile } from '../../contract/types';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
@@ -22,6 +22,7 @@ import { dateSourceText, KIND_LABEL, pagesText, sourceLabel } from '../lib/label
 import { DeleteRecordDialog } from './records/DeleteRecordDialog';
 import { DocumentPreview } from './records/DocumentPreview';
 import { EditDetailsDialog } from './records/EditDetailsDialog';
+import { LabResultsSection } from './records/LabResultsSection';
 import { offeredRows } from './review/reviewText';
 
 function patientText(doc: DocumentRecord, profile: Profile, confirmed: boolean): string {
@@ -40,8 +41,9 @@ const reviewText = (open: number) =>
 
 export function RecordDetailScreen() {
   const { id = '' } = useParams();
-  const { profile, prescribers } = useProfile();
+  const { profile, prescribers, today } = useProfile();
   const navigate = useNavigate();
+  const { hash } = useLocation();
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -56,6 +58,11 @@ export function RecordDetailScreen() {
   const toCheck = (fields.data ?? []).filter((e) => e.status === 'needs_verification' || e.status === 'extracted');
   const flagged = toCheck.filter((e) => e.status === 'needs_verification').length;
   useDocumentTitle(mine?.title ?? 'Record');
+  const hasResults = mine?.kind === 'lab_report' || mine?.kind === 'test';
+  // "/records/:id#results" (from Test results) opens at the results once they are shown.
+  useEffect(() => {
+    if (hasResults && hash === '#results') document.getElementById('results')?.scrollIntoView?.({ block: 'start' });
+  }, [hasResults, hash]);
 
   const star = useServiceAction((s, on: boolean) => s.documents.update(id, { starred: on }), {
     success: (d) => (d.starred ? 'Starred' : 'Removed the star'),
@@ -195,6 +202,8 @@ export function RecordDetailScreen() {
               ))}
             </dl>
           </Card>
+
+          {hasResults && <LabResultsSection doc={d} today={today} />}
 
           {isPrescription && (
             <section aria-labelledby="rx-lines-title">

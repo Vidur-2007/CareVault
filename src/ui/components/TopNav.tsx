@@ -9,7 +9,7 @@ export function TopNav({ items, right }: { items: NavItem[]; right?: ReactNode }
   return (
     <div className="border-b border-line bg-surface">
       <div className="mx-auto flex h-[86px] max-w-[1440px] items-center gap-4 px-5 lg:gap-8 lg:px-10">
-        <Link to="/" className="shrink-0 rounded-button">
+        <Link to="/" className="inline-flex min-h-11 shrink-0 items-center rounded-button">
           <Logo />
         </Link>
         <nav aria-label="Main" className="flex-1">

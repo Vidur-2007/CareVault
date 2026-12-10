@@ -9,14 +9,19 @@ export interface ProfileFormValues {
   emergencyContact: string;
   caregiverName: string;
   caregiverRelation: string;
+  /** '' when not known. */
+  bloodGroup: string;
 }
 
-type TextField = Exclude<keyof ProfileFormValues, 'selfManaged'>;
+/** The blood groups offered on the profile form; '' is "Not known". */
+export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as const;
+
+type TextField = Exclude<keyof ProfileFormValues, 'selfManaged' | 'bloodGroup'>;
 export type ProfileFormErrors = Partial<Record<TextField, string>>;
 export type NewProfile = Omit<Profile, 'id' | 'createdAt'>;
 
 export const EMPTY_PROFILE_FORM: ProfileFormValues = {
-  selfManaged: false, name: '', relation: '', birthYear: '', emergencyContact: '', caregiverName: '', caregiverRelation: '',
+  selfManaged: false, name: '', relation: '', birthYear: '', emergencyContact: '', caregiverName: '', caregiverRelation: '', bloodGroup: '',
 };
 
 /** Field order on screen, used to focus the first field with an error. */
@@ -75,6 +80,7 @@ export function validateProfile(values: ProfileFormValues, currentYear: number):
       caregiverName: self ? '' : v.caregiverName,
       caregiverRelation: self ? '' : v.caregiverRelation.toLowerCase(),
       emergencyContact: v.emergencyContact || null,
+      bloodGroup: values.bloodGroup || null,
     },
   };
 }
@@ -90,5 +96,6 @@ export function valuesFromProfile(p: Profile): ProfileFormValues {
     emergencyContact: p.emergencyContact ?? '',
     caregiverName: p.caregiverName,
     caregiverRelation: p.caregiverRelation,
+    bloodGroup: p.bloodGroup ?? '',
   };
 }

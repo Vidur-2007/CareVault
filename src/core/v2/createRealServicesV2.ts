@@ -16,6 +16,7 @@ import {
   type HealthEntryKind,
   type ID,
   type ISODate,
+  type LabResult,
   type PrescriptionLine,
   type Prescriber,
   type Profile,
@@ -26,6 +27,7 @@ import {
   type Visit,
 } from '../../contract/types';
 import { todayFor } from '../../contract/today';
+import { applyLabDecision, labFromInput, labOrder, mergeReadResults, parseLabLines } from '../../contract/labs';
 import { ingredientTotals } from '../rules/totals';
 import { normalizeIngredients } from '../rules/normalize';
 import { createChangeNotifier } from '../db/events';
@@ -204,6 +206,15 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     return { ...record, blob: new Blob([await response.arrayBuffer()], { type: 'application/pdf' }) };
   }
 
+  /** A result on a stored report carries the report's clinical date, which the user may change later. */
+  async function withReportDates(rows: LabResult[]): Promise<LabResult[]> {
+    const dates = new Map<ID, string | null>();
+    for (const id of new Set(rows.map((r) => r.documentId).filter((d): d is ID => d !== null))) {
+      dates.set(id, (await repos.documents.get(id))?.clinicalDate ?? null);
+    }
+    return rows.map((r) => (r.documentId !== null && dates.has(r.documentId) ? { ...r, takenOn: dates.get(r.documentId)! } : r)).sort(labOrder);
+  }
+
   const isActiveLink = (link: ShareLink) => !link.revoked && Date.parse(link.expiresAt) > clock().getTime();
 
   const origin = options.origin ?? (() => (globalThis as { location?: { origin?: string } }).location?.origin ?? '');
@@ -375,6 +386,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           caregiverName: input.caregiverName.trim(),
           caregiverRelation: input.caregiverRelation.trim(),
           emergencyContact: input.emergencyContact?.trim() || null,
+          bloodGroup: input.bloodGroup?.trim() || null,
           createdAt: nowIso(),
         };
         return repos.profiles.put(profile);
@@ -385,6 +397,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         const next: Profile = { ...profile, ...patch, id: profile.id, createdAt: profile.createdAt };
         for (const key of ['name', 'relation', 'caregiverName', 'caregiverRelation'] as const) next[key] = next[key].trim();
         next.emergencyContact = next.emergencyContact?.trim() || null;
+        next.bloodGroup = next.bloodGroup?.trim() || null;
         if (!next.name) throw new ServiceError('unknown', 'Please enter a name.');
         return repos.profiles.put(next);
       }),
@@ -498,6 +511,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           for (const proposal of await repos.proposals.byDocument(id)) await repos.proposals.delete(proposal.id);
           await repos.prescriptionLines.deleteByDocument(id);
           await repos.fieldEvidence.deleteByDocument(id);
+          await repos.labResults.deleteByDocument(id);
           await repos.files.delete(id);
           await repos.documents.delete(id);
           return { snapshotsMentioning, activeShares };
@@ -518,6 +532,8 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
             await repos.fieldEvidence.put({ ...evidence, profileId, ...answered });
           }
           for (const proposal of await repos.proposals.byDocument(id)) await repos.proposals.delete(proposal.id);
+          // Lab results go with their report.
+          for (const result of await repos.labResults.byDocument(id)) await repos.labResults.put({ ...result, profileId });
           return repos.documents.put(moved);
         }),
       ),
@@ -841,6 +857,65 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         await need(repos.healthEntries.get(id), 'entry');
         await repos.healthEntries.delete(id);
       }),
+    },
+
+    labs: {
+      list: guarded(async (profileId) => withReportDates(await repos.labResults.byProfile(profileId))),
+
+      forDocument: guarded(async (documentId) => {
+        await need(repos.documents.get(documentId), 'record');
+        return withReportDates(await repos.labResults.byDocument(documentId));
+      }),
+
+      read: guarded(async (documentId) => {
+        const file = await loadFile(documentId);
+        const isPdf = file.blob.type === 'application/pdf' || file.mimeType === 'application/pdf';
+        // Values are read from a PDF's text layer only. A photo or scanned page is typed in.
+        const text = isPdf ? (await reading.pdfPages(file.blob)).pages.join('\n') : '';
+        return repos.transaction(async () => {
+          const existing = await repos.labResults.byDocument(documentId);
+          const merged = mergeReadResults(existing, parseLabLines(text), {
+            profileId: file.profileId, documentId, takenOn: file.clinicalDate, newId,
+          }, nowIso());
+          await repos.labResults.bulkDelete(merged.remove);
+          await repos.labResults.bulkPut(merged.add);
+          return withReportDates(await repos.labResults.byDocument(documentId));
+        });
+      }),
+
+      add: guarded(async (profileId, documentId, input) =>
+        repos.transaction(async () => {
+          await need(repos.profiles.get(profileId), 'profile');
+          let takenOn = input.takenOn ?? null;
+          if (documentId !== null) {
+            const doc = await need(repos.documents.get(documentId), 'record');
+            if (doc.profileId !== profileId) throw notFound('record');
+            takenOn = doc.clinicalDate;
+          } else if (!takenOn) {
+            throw new ServiceError('unknown', 'Please enter the date of the result, as printed on the report.');
+          }
+          const result = labFromInput(input, { id: newId(), profileId, documentId, takenOn }, nowIso());
+          await repos.labResults.put(result);
+          return result;
+        }),
+      ),
+
+      review: guarded(async (decisions) =>
+        repos.transaction(async () => {
+          const now = nowIso();
+          const out: LabResult[] = [];
+          for (const decision of decisions) {
+            const current = await need(repos.labResults.get(decision.id), 'result');
+            const next = applyLabDecision(current, decision, now);
+            if (next === null) await repos.labResults.delete(current.id);
+            else {
+              if (next !== current) await repos.labResults.put(next);
+              out.push(next);
+            }
+          }
+          return withReportDates(out);
+        }),
+      ),
     },
 
     attention: {

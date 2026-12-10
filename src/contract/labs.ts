@@ -1,0 +1,164 @@
+// Lab results: deterministic helpers shared by the core and the mock (like today.ts).
+// They read what is printed and normalize names so the same test lines up across reports.
+// Nothing here interprets a value: a reference range is kept as printed, and only a plain
+// numeric range is parsed so the UI can say "outside the range printed on the report".
+import type { ID, ISODate, LabDecision, LabResult, LabResultInput } from './types';
+import { ServiceError } from './types';
+
+/** Common names of the same test, mapped to one key. Anything else gets a key from its own name. */
+const SYNONYMS: [RegExp, string, string][] = [
+  [/^(hba1c|hb a1c|a1c|glycated ha?emoglobin|glycosylated ha?emoglobin)$/, 'hba1c', 'HbA1c'],
+  [/^(estimated average glucose|eag)$/, 'estimated_average_glucose', 'Estimated average glucose'],
+  [/^(total cholesterol|cholesterol total|cholesterol|serum cholesterol)$/, 'total_cholesterol', 'Total cholesterol'],
+  [/^(ldl|ldl cholesterol|ldl c|ldl-c|cholesterol ldl)$/, 'ldl_cholesterol', 'LDL cholesterol'],
+  [/^(hdl|hdl cholesterol|hdl c|hdl-c|cholesterol hdl)$/, 'hdl_cholesterol', 'HDL cholesterol'],
+  [/^(triglycerides?|tg)$/, 'triglycerides', 'Triglycerides'],
+  [/^(tsh|thyroid stimulating hormone)$/, 'tsh', 'TSH'],
+  [/^(free t4|ft4|t4 free)$/, 'free_t4', 'Free T4'],
+  [/^(free t3|ft3|t3 free)$/, 'free_t3', 'Free T3'],
+  [/^(creatinine|serum creatinine|s creatinine)$/, 'creatinine', 'Creatinine'],
+  [/^(ha?emoglobin|hb|hgb)$/, 'haemoglobin', 'Haemoglobin'],
+  [/^(fasting blood sugar|fbs|fasting glucose|fasting plasma glucose|fpg)$/, 'fasting_glucose', 'Fasting glucose'],
+  [/^(post ?prandial blood sugar|ppbs|post ?prandial glucose)$/, 'postprandial_glucose', 'Post-meal glucose'],
+  [/^(urea|blood urea|serum urea)$/, 'urea', 'Urea'],
+  [/^(egfr|estimated gfr)$/, 'egfr', 'eGFR'],
+  [/^(heart rate|pulse)$/, 'heart_rate', 'Heart rate'],
+];
+
+const clean = (name: string) => name.toLowerCase().replace(/[^a-z0-9 -]/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** 'LDL Cholesterol', 'ldl-c' → 'ldl_cholesterol'. */
+export function analyteKeyOf(name: string): string {
+  const c = clean(name);
+  const hit = SYNONYMS.find(([re]) => re.test(c));
+  return hit ? hit[1] : c.replace(/[ -]+/g, '_');
+}
+
+/** The usual display name for a known test; otherwise the name as given, trimmed. */
+export function analyteNameOf(name: string): string {
+  const c = clean(name);
+  const hit = SYNONYMS.find(([re]) => re.test(c));
+  return hit ? hit[2] : name.trim().replace(/\s+/g, ' ');
+}
+
+/** 'Below 100 mg/dL' → high 100; 'Above 40' → low 40; '0.4 to 4.0 μIU/mL' or '0.4 - 4.0' → both. Anything else: neither. */
+export function parseReference(text: string | null | undefined): { low: number | null; high: number | null } {
+  if (!text) return { low: null, high: null };
+  const t = text.trim().toLowerCase();
+  const num = '(\\d+(?:\\.\\d+)?)';
+  let m = new RegExp(`^(?:below|less than|under|up to|<=?)\\s*${num}`).exec(t);
+  if (m) return { low: null, high: Number(m[1]) };
+  m = new RegExp(`^(?:above|more than|over|at least|>=?)\\s*${num}`).exec(t);
+  if (m) return { low: Number(m[1]), high: null };
+  m = new RegExp(`^${num}\\s*(?:to|-|–)\\s*${num}`).exec(t);
+  if (m) return { low: Number(m[1]), high: Number(m[2]) };
+  return { low: null, high: null };
+}
+
+// Units as printed on lab reports. A unit is required: a bare number on a line is not a result.
+const UNIT = '%|per minute|bpm|mmHg|fL|pg|[A-Za-zμµ0-9^.]*[A-Za-zμµ]\\/[A-Za-zμµ0-9.²]+(?:\\/[0-9.]+\\s?m²)?|ms';
+
+/** Lines that hold a heading or a detail, never a result. */
+const NOT_A_RESULT = /:|^(test|measurement|investigation)\b|\b(phone|page|road|street|date)\b/i;
+
+export interface ReadLabLine extends LabResultInput {
+  raw: string;
+}
+
+/**
+ * Reads the result lines of a lab report's text: '<name> <number> <unit> [reference range]'.
+ * Lines that do not have that shape are skipped. Deterministic: the same text gives the same
+ * results, in the order printed.
+ */
+export function parseLabLines(text: string): ReadLabLine[] {
+  const out: ReadLabLine[] = [];
+  const line = new RegExp(`^([A-Za-z][A-Za-z0-9 ()/,.-]*?[A-Za-z0-9)])\\s*\\|?\\s+(\\d+(?:\\.\\d+)?)\\s*(${UNIT})(?=\\s|\\||$)\\s*\\|?\\s*(.*)$`);
+  for (const rawLine of text.split(/\r?\n/)) {
+    const raw = rawLine.replace(/\s*\|\s*/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!raw || NOT_A_RESULT.test(raw)) continue;
+    const m = line.exec(raw);
+    if (!m) continue;
+    const [, name, value, unit, rest] = m;
+    const referenceText = rest.trim() || null;
+    out.push({ analyte: analyteNameOf(name), value: Number(value), unit: unit.trim(), referenceText, raw });
+  }
+  return out;
+}
+
+// ---------- rules shared by the core and the mock ----------
+
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A typed result, checked and normalized. Throws a ServiceError the UI can show. */
+export function labFromInput(
+  input: LabResultInput,
+  ids: { id: ID; profileId: ID; documentId: ID | null; takenOn: ISODate | null },
+  now: string,
+): LabResult {
+  const analyte = input.analyte.trim().replace(/\s+/g, ' ');
+  if (!analyte) throw new ServiceError('unknown', 'Please enter the name of the test.');
+  if (!Number.isFinite(input.value)) throw new ServiceError('unknown', 'Please enter the result as a number.');
+  const unit = input.unit.trim();
+  if (!unit) throw new ServiceError('unknown', 'Please enter the unit, as printed on the report.');
+  if (ids.takenOn !== null && !ISO_DATE.test(ids.takenOn)) throw new ServiceError('unknown', 'Please enter a valid date.');
+  const referenceText = input.referenceText?.trim() || null;
+  const range = parseReference(referenceText);
+  return {
+    id: ids.id, profileId: ids.profileId, documentId: ids.documentId,
+    analyte: analyteNameOf(analyte), analyteKey: analyteKeyOf(analyte), value: input.value, unit,
+    referenceText, referenceLow: range.low, referenceHigh: range.high, takenOn: ids.takenOn,
+    raw: null, status: 'checked', source: 'user', createdAt: now, updatedAt: now,
+  };
+}
+
+/**
+ * The results of one document after reading it again: results the user checked, corrected or
+ * typed are kept as they are; earlier unchecked results are replaced by what is read now, except
+ * for a test the user has already answered.
+ */
+export function mergeReadResults(
+  existing: readonly LabResult[],
+  read: readonly ReadLabLine[],
+  ids: { profileId: ID; documentId: ID; takenOn: ISODate | null; newId: () => ID },
+  now: string,
+): { keep: LabResult[]; add: LabResult[]; remove: ID[] } {
+  const keep = existing.filter((r) => r.status !== 'read');
+  const answered = new Set(keep.map((r) => r.analyteKey));
+  const remove = existing.filter((r) => r.status === 'read').map((r) => r.id);
+  const add: LabResult[] = [];
+  for (const line of read) {
+    const key = analyteKeyOf(line.analyte);
+    if (answered.has(key)) continue;
+    answered.add(key);
+    const range = parseReference(line.referenceText ?? null);
+    add.push({
+      id: ids.newId(), profileId: ids.profileId, documentId: ids.documentId,
+      analyte: analyteNameOf(line.analyte), analyteKey: key, value: line.value, unit: line.unit,
+      referenceText: line.referenceText ?? null, referenceLow: range.low, referenceHigh: range.high,
+      takenOn: ids.takenOn, raw: line.raw, status: 'read', source: 'pdf_text', createdAt: now, updatedAt: now,
+    });
+  }
+  return { keep, add, remove };
+}
+
+/** Applies one check decision. Returns the updated result, or null when it is removed. */
+export function applyLabDecision(result: LabResult, decision: LabDecision, now: string): LabResult | null {
+  if (decision.action === 'remove') return null;
+  if (decision.action === 'confirm') return result.status === 'read' ? { ...result, status: 'checked', updatedAt: now } : result;
+  if (decision.value === undefined || !Number.isFinite(decision.value)) {
+    throw new ServiceError('unknown', 'Please enter the correct result as a number.');
+  }
+  const unit = decision.unit?.trim() || result.unit;
+  return { ...result, value: decision.value, unit, status: 'corrected', updatedAt: now };
+}
+
+/** Newest first; undated results last; by test name within a day. */
+export function labOrder(a: LabResult, b: LabResult): number {
+  if (a.takenOn !== b.takenOn) {
+    if (a.takenOn === null) return 1;
+    if (b.takenOn === null) return -1;
+    return b.takenOn.localeCompare(a.takenOn);
+  }
+  return a.analyte.localeCompare(b.analyte);
+}

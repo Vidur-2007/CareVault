@@ -54,9 +54,13 @@ const payloadV1Schema = z.object({
 type DataTable = Exclude<TableNameV2, 'files'>;
 const DATA_TABLES = TABLE_NAMES_V2.filter((name): name is DataTable => name !== 'files');
 
+const LATER_TABLES: readonly string[] = ['labResults'];
+
 const payloadV2Schema = z.object({
   exportedAt: z.string(),
-  tables: z.object(Object.fromEntries(DATA_TABLES.map((name) => [name, z.array(row)])) as Record<DataTable, z.ZodArray<typeof row>>),
+  // A table added after the backup format (lab results) is simply empty in an older backup;
+  // every other table must be there.
+  tables: z.object(Object.fromEntries(DATA_TABLES.map((name) => [name, LATER_TABLES.includes(name) ? z.array(row).default([]) : z.array(row)])) as unknown as Record<DataTable, z.ZodArray<typeof row>>),
   files: z.array(fileSchema),
 });
 
@@ -139,6 +143,7 @@ export function payloadToV2(version: 1 | 2, payload: unknown, options: BackupOpt
 
 const PROFILE_SCOPED: DataTable[] = [
   'prescribers', 'documents', 'fieldEvidence', 'routine', 'routineEvents', 'healthEntries', 'proposals', 'snapshots', 'visits', 'gmailImports',
+  'labResults',
 ];
 
 /** Every reference must resolve, or nothing is restored. Returns the first problem found, or null. */
@@ -157,6 +162,7 @@ export function findBrokenReference(tables: DataTables, fileIds: readonly string
   if (tables.prescriptionLines.some((r) => !documents.has(r.documentId as string))) return 'a prescription line has no document.';
   if (tables.fieldEvidence.some((r) => !documents.has(r.documentId as string))) return 'a checked value has no document.';
   if (tables.routineEvents.some((r) => !routine.has(r.medicineId as string))) return 'a history entry has no medicine.';
+  if (tables.labResults.some((r) => r.documentId !== null && !documents.has(r.documentId as string))) return 'a lab result has no record.';
   if (fileIds.some((id) => !documents.has(id))) return 'a stored file has no record.';
   return null;
 }

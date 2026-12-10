@@ -21,6 +21,10 @@ Collect a record → read it on the device → you check what matters
 - **Review changes, in context.** A new prescription is compared with the medicines actually taken, not with the previous prescription. Each difference is one question ("Is he taking Telmisartan as on this prescription?"). A medicine missing from the prescription is asked about; it is never stopped on its own. Nothing changes until you choose, and every change can be undone.
 - **The passport.** Current medicines with where each came from and when it was last confirmed, entries whose use is not confirmed, allergies (listed, none known, or not recorded), conditions, possible duplicate ingredients, questions for the doctor and the reports to share.
 - **Snapshots, print and share.** Printing or sharing always freezes a numbered snapshot. A printed QR code only ever opens that exact snapshot, and a later edit or a deleted record never changes a snapshot already made.
+- **Test results over time.** The values printed on a lab report (for example "LDL cholesterol 112 mg/dL, Below 100 mg/dL") are read from the PDF and checked by you one by one; results from paper reports are typed in with their date. Each test gets a small chart and table, the change since the previous result, and the range as printed on the report. Units are never mixed, and nothing is interpreted.
+- **Visit brief.** One printable page for the next visit: questions, what to discuss (medicines whose use is not confirmed, prescription reviews not finished, possible duplicate ingredients), the medicines now and recent changes, recent test results, the reports to bring, and what is missing from the record.
+- **Emergency card.** Name, age, blood group, emergency contact, allergies, medicines, conditions and doctors on one small card that opens without a connection. Its QR code, when there is one, opens the latest saved passport through an active share link.
+- **Record completeness.** Ten plain checks on what has been recorded (allergies, emergency contact, blood group, how often each medicine is taken, values waiting for a check, undated or unfiled records, a recent result, the next visit), each with a link to fix it.
 - **Find things.** Search by test, doctor, place and date, or ask in plain words ("latest lipid profile"). Answers come from fixed rules over your records; there is no language model.
 - **Several people.** Each profile is separate: records, routine, passports and share links never cross.
 
@@ -93,7 +97,7 @@ npm run dev:server   # the API on http://localhost:8787
 npm run dev          # the app; /api is proxied to the server
 ```
 
-The app works without any keys. Cloud reading, sharing and Gmail import need their settings in `.env` (`GEMINI_API_KEY`, `GEMINI_MODEL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `VITE_GOOGLE_CLIENT_ID`). Without them those three features say they are not set up, and everything else keeps working. Never commit a real `.env`.
+The app works without any keys. Cloud reading, sharing and Gmail import need their settings in `.env` (`GEMINI_API_KEY`, `GEMINI_MODEL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `VITE_GOOGLE_CLIENT_ID`). Without them those three features say they are not set up, and everything else keeps working. On your own machine, `SHARE_STORE=local` makes share links work without Supabase: they are kept in `.carevault-local/shares.json`, which git ignores. Never commit a real `.env`.
 
 **Production build:** `npm run build`, then `npm start` serves the app and the API on `PORT` (default 8787).
 

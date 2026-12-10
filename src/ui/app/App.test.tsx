@@ -25,6 +25,30 @@ afterEach(() => {
   localStorage.removeItem('cv.profileId');
 });
 
+/** Every v2 route: its h1, its page title, and whether it has the navigation. */
+const ROUTE_CASES = [
+  ...PLANNED_ROUTES.map((r) => ({ path: r.path.replace(/:[a-zA-Z]+/g, 'x'), heading: r.title, title: `${r.title} · CareVault`, bare: !!r.bare })),
+  { path: '/records', heading: 'Records', title: 'Records · CareVault', bare: false },
+  { path: '/records/x', heading: 'Record not found', title: 'Record · CareVault', bare: false },
+  { path: '/records/add', heading: 'Add a record', title: 'Add a record · CareVault', bare: false },
+  { path: '/records/x/verify', heading: 'Check the values', title: 'Check the values · CareVault', bare: false },
+  { path: '/records/x/review', heading: 'What changed on this prescription', title: 'Review changes · CareVault', bare: false },
+  { path: '/passport/results', heading: 'Test results', title: 'Test results · CareVault', bare: false },
+  { path: '/passport/visit-brief', heading: 'Visit brief', title: 'Visit brief · CareVault', bare: false },
+  { path: '/passport/emergency', heading: 'Emergency card', title: 'Emergency card · CareVault', bare: false },
+  { path: '/passport/snapshots/x', heading: 'Passport not found', title: 'Passport snapshot · CareVault', bare: false },
+  { path: '/passport/print/x', heading: 'Passport not found', title: 'Print the passport · CareVault', bare: false },
+  { path: '/', heading: 'Ramesh Iyer', title: 'Home · CareVault', bare: false },
+  { path: '/settings', heading: 'Settings', title: 'Settings · CareVault', bare: false },
+  { path: '/ask', heading: 'Ask CareVault', title: 'Ask · CareVault', bare: false },
+  { path: '/share/x', heading: 'This link is incomplete', title: 'Shared passport · CareVault', bare: true },
+  { path: '/passport', heading: 'Passport', title: 'Passport · CareVault', bare: false },
+  { path: '/passport/medicines/x', heading: 'Medicine not found', title: 'Medicine · CareVault', bare: false },
+  { path: `/records/${IDS.documents.lipidProfile}`, heading: 'Lipid profile', title: 'Lipid profile · CareVault', bare: false },
+  { path: '/welcome', heading: 'Welcome to CareVault', title: 'Welcome · CareVault', bare: true },
+  { path: '/no-such-page', heading: 'This page does not exist', title: 'Page not found · CareVault', bare: false },
+];
+
 describe('v2 shell and navigation', () => {
   it('shows Home, Records, Passport and Ask, with Settings in the profile menu', async () => {
     renderAt('/records');
@@ -63,40 +87,22 @@ describe('v2 shell and navigation', () => {
     expect((await services.profiles.list()).map((p) => p.id)).toEqual([IDS.ramesh, IDS.lakshmi]);
   });
 
-  // Every route loads its own lazy screen: more than the default 5 s on a slow machine.
-  it('every v2 route renders its screen or placeholder and sets document.title', { timeout: 30000 }, async () => {
-    const cases = [
-      ...PLANNED_ROUTES.map((r) => ({ path: r.path.replace(/:[a-zA-Z]+/g, 'x'), heading: r.title, title: `${r.title} · CareVault`, bare: !!r.bare })),
-      { path: '/records', heading: 'Records', title: 'Records · CareVault', bare: false },
-      { path: '/records/x', heading: 'Record not found', title: 'Record · CareVault', bare: false },
-      { path: '/records/add', heading: 'Add a record', title: 'Add a record · CareVault', bare: false },
-      { path: '/records/x/verify', heading: 'Check the values', title: 'Check the values · CareVault', bare: false },
-      { path: '/records/x/review', heading: 'What changed on this prescription', title: 'Review changes · CareVault', bare: false },
-      { path: '/passport/snapshots/x', heading: 'Passport not found', title: 'Passport snapshot · CareVault', bare: false },
-      { path: '/passport/print/x', heading: 'Passport not found', title: 'Print the passport · CareVault', bare: false },
-      { path: '/', heading: 'Ramesh Iyer', title: 'Home · CareVault', bare: false },
-      { path: '/settings', heading: 'Settings', title: 'Settings · CareVault', bare: false },
-      { path: '/ask', heading: 'Ask CareVault', title: 'Ask · CareVault', bare: false },
-      { path: '/share/x', heading: 'This link is incomplete', title: 'Shared passport · CareVault', bare: true },
-      { path: '/passport', heading: 'Passport', title: 'Passport · CareVault', bare: false },
-      { path: '/passport/medicines/x', heading: 'Medicine not found', title: 'Medicine · CareVault', bare: false },
-      { path: `/records/${IDS.documents.lipidProfile}`, heading: 'Lipid profile', title: 'Lipid profile · CareVault', bare: false },
-      { path: '/welcome', heading: 'Welcome to CareVault', title: 'Welcome · CareVault', bare: true },
-      { path: '/no-such-page', heading: 'This page does not exist', title: 'Page not found · CareVault', bare: false },
-    ];
-    expect(cases.map((c) => c.path)).toEqual(expect.arrayContaining([
+  it('every v2 route has a case below', () => {
+    expect(ROUTE_CASES.map((c) => c.path)).toEqual(expect.arrayContaining([
       '/', '/records', '/records/add', '/records/x', '/records/x/verify', '/records/x/review', '/passport',
       '/passport/medicines/x', '/passport/snapshots/x', '/passport/print/x', '/ask', '/settings', '/welcome', '/share/x',
+      '/passport/results', '/passport/visit-brief', '/passport/emergency',
     ]));
-    for (const c of cases) {
-      document.title = '';
-      const { unmount } = renderAt(c.path);
-      expect(await screen.findByRole('heading', { level: 1, name: c.heading })).toBeInTheDocument();
-      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-      expect(document.title).toBe(c.title);
-      expect(screen.queryAllByRole('navigation', { name: 'Main' })).toHaveLength(c.bare ? 0 : 2);
-      unmount();
-    }
+  });
+
+  // One test per route, so each lazy screen has its own time budget on a busy machine.
+  it.each(ROUTE_CASES)('$path renders its screen, one h1 "$heading" and the title', async (c) => {
+    document.title = '';
+    renderAt(c.path);
+    expect(await screen.findByRole('heading', { level: 1, name: c.heading })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(document.title).toBe(c.title);
+    expect(screen.queryAllByRole('navigation', { name: 'Main' })).toHaveLength(c.bare ? 0 : 2);
   });
 });
 

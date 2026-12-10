@@ -97,7 +97,7 @@ describe('Home', () => {
 
     const visit = screen.getByRole('region', { name: 'Wednesday, 18 November' });
     expect(visit).toHaveTextContent('Dr. Kavita Rao · 10:30 am');
-    expect(within(visit).getByRole('link', { name: 'Prepare for the visit' })).toHaveAttribute('href', '/passport');
+    expect(within(visit).getByRole('link', { name: 'Prepare for the visit' })).toHaveAttribute('href', '/passport/visit-brief');
 
     expect(screen.getByRole('link', { name: 'Add a record' })).toHaveAttribute('href', '/records/add');
     const newest = [...(await s.documents.list(IDS.ramesh))].sort((a, b) => b.addedAt.localeCompare(a.addedAt)).slice(0, 3);
@@ -222,7 +222,7 @@ describe('Settings', () => {
     await userEvent.click(within(sheet).getByRole('button', { name: 'Save the changes' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect((await s.profiles.list()).find((p) => p.id === IDS.ramesh)?.emergencyContact).toBe('Anjali Iyer, +91 90000 22222');
-    expect(await screen.findByText('Emergency contact: Anjali Iyer, +91 90000 22222')).toBeInTheDocument();
+    expect(await screen.findByText('Emergency contact: Anjali Iyer, +91 90000 22222 · Blood group: B+')).toBeInTheDocument();
 
     const doctors = screen.getByRole('region', { name: 'Doctors of Ramesh Iyer' });
     expect(within(doctors).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Dr. Kavita Rao, Cardiology', 'Dr. Suresh Menon, Diabetology']);
