@@ -52,7 +52,7 @@ const summary = (rows: { analyte: string; value: number; unit: string; status: s
 describe('the sample lab results', () => {
   it('lists each profile’s results, newest first, undated last, with the report’s date', async () => {
     const ramesh = await services.labs.list(IDS.ramesh);
-    expect(ramesh).toHaveLength(11);
+    expect(ramesh).toHaveLength(12);
     expect(summary(ramesh).slice(0, 4)).toEqual([
       '2026-11-12 HDL cholesterol 46 mg/dL checked',
       '2026-11-12 LDL cholesterol 112 mg/dL checked',
@@ -145,7 +145,7 @@ describe('results follow their report', () => {
     await services.documents.remove(D.lipidProfile);
     const left = await services.labs.list(IDS.ramesh);
     expect(left.some((r) => r.documentId === D.lipidProfile)).toBe(false);
-    expect(left.filter((r) => r.documentId === null)).toHaveLength(6);
+    expect(left.filter((r) => r.documentId === null)).toHaveLength(7);
   });
 
   it('assigning a report to another profile moves its results', async () => {

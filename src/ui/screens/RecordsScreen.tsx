@@ -112,9 +112,12 @@ export function RecordsScreen() {
         <h1 className="text-page-sm md:text-page">Records</h1>
         <p className="mt-3 text-ink-2 md:text-[20px] md:leading-[1.5]">Prescriptions, reports and tests, kept on this device.</p>
       </div>
-      <Button to="/records/add" cta icon={<Plus aria-hidden className="size-5" />} className="w-full md:w-auto">
-        Add a record
-      </Button>
+      <div className="flex flex-col gap-2 md:items-end">
+        <Button to="/records/add" cta icon={<Plus aria-hidden className="size-5" />} className="w-full md:w-auto">
+          Add a record
+        </Button>
+        <Link to="/records/glossary" className="inline-flex min-h-11 items-center font-semibold text-teal underline underline-offset-4">Glossary of terms</Link>
+      </div>
     </header>
   );
 

@@ -480,6 +480,7 @@ export const sampleLabResults: LabResult[] = [
   lab('sample-lab-hdl-2026-04', R, null, 'HDL cholesterol', 'hdl_cholesterol', 44, 'mg/dL', 'Above 40 mg/dL', 40, null, '2026-04-20', 'checked', typedApr),
   lab('sample-lab-tg-2026-04', R, null, 'Triglycerides', 'triglycerides', 162, 'mg/dL', 'Below 150 mg/dL', null, 150, '2026-04-20', 'checked', typedApr),
   // HbA1c: two earlier results typed in, and the emailed report waiting for its check.
+  lab('sample-lab-hba1c-2025-10', R, null, 'HbA1c', 'hba1c', 7.9, '%', 'Below 5.7 %', null, 5.7, '2025-10-14', 'checked', typedApr),
   lab('sample-lab-hba1c-2026-02', R, null, 'HbA1c', 'hba1c', 7.6, '%', 'Below 5.7 %', null, 5.7, '2026-02-10', 'checked', typedApr),
   lab('sample-lab-hba1c-2026-06', R, null, 'HbA1c', 'hba1c', 7.3, '%', 'Below 5.7 %', null, 5.7, '2026-06-05', 'checked', '2026-06-06T09:00:00+05:30'),
   lab('sample-lab-hba1c-email', R, D.hba1c, 'HbA1c', 'hba1c', 7.1, '%', 'Below 5.7 %', null, 5.7, null, 'read', '2026-11-12T20:10:00+05:30', 'HbA1c 7.1 % Below 5.7 %'),

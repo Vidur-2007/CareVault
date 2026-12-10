@@ -1,6 +1,6 @@
 // Passport, UI spec 4.8: the live passport, plus the reported routine, which is edited here.
 // Print and Share with QR (4.11) always go through a snapshot, created or reused first.
-import { ClipboardList, FlaskConical, History, Printer, QrCode as QrIcon, Save, Siren } from 'lucide-react';
+import { ClipboardList, FileStack, FlaskConical, GitCompareArrows, History, Printer, QrCode as QrIcon, Route, Save, Siren } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, useLocation } from 'react-router';
 import { Button } from '../components/Button';
@@ -77,6 +77,9 @@ export function PassportScreen() {
           <Button size="sm" variant="secondary" to="/passport/visit-brief" icon={<ClipboardList aria-hidden className="size-4" />}>Visit brief</Button>
           <Button size="sm" variant="secondary" to="/passport/results" icon={<FlaskConical aria-hidden className="size-4" />}>Test results</Button>
           <Button size="sm" variant="secondary" to="/passport/emergency" icon={<Siren aria-hidden className="size-4" />}>Emergency card</Button>
+          <Button size="sm" variant="secondary" to="/passport/journey" icon={<Route aria-hidden className="size-4" />}>Medical journey</Button>
+          <Button size="sm" variant="secondary" to="/passport/conflicts" icon={<GitCompareArrows aria-hidden className="size-4" />}>Possible conflicts</Button>
+          <Button size="sm" variant="secondary" to="/passport/second-opinion" icon={<FileStack aria-hidden className="size-4" />}>Second opinion</Button>
         </nav>
       </div>
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
