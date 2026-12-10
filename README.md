@@ -31,7 +31,7 @@ Collect a record → read it on the device → you check what matters
 - **Second-opinion package.** A printable summary for another doctor, with your question, the essentials, medicines, results, every prescription, and the reports you choose (their originals download one by one).
 - **Glossary.** Abbreviations seen on prescriptions and reports (TDS, HbA1c, mg/dL…) in plain words, on each record and as a searchable page. Results are also compared with the patient's own earlier results (average, range and usual spread), described without judging.
 - **Find things.** Search by test, doctor, place and date, or ask in plain words ("latest lipid profile"). Answers come from fixed rules over your records; there is no language model.
-- **Several people.** Each profile is separate: records, routine, passports and share links never cross.
+- **Several people.** Each profile is separate: records, routine, passports and share links never cross. Each visit starts on a profile chooser ("Who are you looking after today?"): tap a person to open their records, and "All profiles" in the profile menu leads back. There are no accounts or passwords; the data stays on the device.
 
 ## The first release story
 
@@ -62,7 +62,7 @@ This is the walk-through that shows v2 works. It runs on a phone-sized screen ag
 | --- | --- | --- |
 | ![Home on a phone](docs/screenshots/home-phone.png) | ![Check the values on a phone](docs/screenshots/check-values-phone.png) | ![Review changes on a phone](docs/screenshots/review-changes-phone.png) |
 
-Every screen, at desktop and phone size, is in [docs/screenshots/](docs/screenshots/): Welcome, Home, Records (grid, timeline, search), a record, Add a record, Check the values, Review changes, Passport, a medicine, the share dialog, a snapshot, Print, the shared page, Ask and Settings.
+Every screen, at desktop and phone size, is in [docs/screenshots/](docs/screenshots/): Welcome, Choose a profile, Home, Records (grid, timeline, search), a record, Add a record, Check the values, Review changes, Passport, a medicine, the share dialog, a snapshot, Print, the shared page, Ask and Settings.
 
 ## Privacy by design
 

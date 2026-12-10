@@ -1291,3 +1291,18 @@ Branch `feature/record-intelligence`. The second batch from the suggested featur
 - **Browser check against the real services** (`VITE_USE_MOCK=false`, headless Edge, 1280 and 390 px): compare, journey, conflicts, second opinion, glossary, results and a lab report page.
   - No serious or critical axe findings; one moderate heading-order finding was fixed.
   - No horizontal scroll, no tap target under 44 px, one h1 per page, no page errors.
+
+## Choose a profile (2026-12-10)
+
+Branch `feature/profile-picker`. Asked for: a main page from which any profile can be opened. Chosen with the user: tap a profile to open it, with no password (the data is not encrypted per profile, so a password would only suggest protection that is not there), and the page shown each time the app is opened.
+
+**What was built:**
+- **`/profiles`** (without the navigation): "Who are you looking after today?", one card per profile (initials, name, relation and age, who looks after them, medicines taken and filed records), and an "Add a profile" card (`/welcome?new=profile`). The profile opened last is marked "Last opened", or "Open now" during a session. A note says there are no accounts or passwords, so anyone using the device can open the profiles.
+- **Sessions:** choosing a profile sets `cv.session` in sessionStorage, so a reload of the same tab stays in the profile and a new visit starts on the chooser. Until then the shell sends every in-app page to `/profiles`, remembering the page asked for; after the choice the app goes back to it, or to its section (`sectionAfterSwitch`) when a different profile is chosen, so another profile's record is never opened. `/welcome` and `/share/:id` are unaffected; a device with no profiles still goes to Welcome.
+- **Ways back:** "All profiles" in the profile menu; Welcome's top-right link reads "All profiles" when no profile has been chosen yet.
+- `src/ui/lib/profileText.ts`: `profileSubtitle` (moved from the profile menu) and `caregiverLine`.
+
+**Tests:** `ProfilesScreen.test.tsx` (5): new visit lands on the chooser and opens the tapped profile; last opened is marked and the asked-for page is returned to; choosing another profile shows the section, not the other profile's record; reload stays in the profile and "All profiles" leads back; no profiles goes to Welcome. `configureTesting` opens a session before each UI test, so the other tests start inside a profile as before. The route test has a `/profiles` case. `npm run check`: 54 files, 705 tests; lint clean.
+
+**Browser check** (real services, 1280 and 390 px, after loading the sample profiles and clearing the session): `/passport` opened on the chooser; axe found nothing; no horizontal scroll; every tap target at least 44 px; opening Lakshmi returned to `/passport`, and a reload stayed in her profile.
+
