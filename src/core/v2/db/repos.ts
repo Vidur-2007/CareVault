@@ -13,9 +13,10 @@ import type {
   FieldEvidence,
   HealthEntry,
   ID,
+  LabResult,
   PassportSnapshot,
-  PrescriptionLine,
   Prescriber,
+  PrescriptionLine,
   Profile,
   RoutineEvent,
   RoutineMedicine,
@@ -79,6 +80,10 @@ export interface ReposV2 {
     byMedicine(medicineId: ID): Promise<RoutineEvent[]>;
   };
   healthEntries: ProfileScoped<HealthEntry>;
+  labResults: ProfileScoped<LabResult> & {
+    byDocument(documentId: ID): Promise<LabResult[]>;
+    deleteByDocument(documentId: ID): Promise<void>;
+  };
   proposals: ProfileScoped<RoutineProposal> & {
     byDocument(documentId: ID): Promise<RoutineProposal[]>;
   };
@@ -230,6 +235,14 @@ export function createReposV2(db: CareVaultDbV2, notifier: ChangeNotifier): Repo
     },
 
     healthEntries: scoped(db.healthEntries),
+    labResults: {
+      ...scoped(db.labResults),
+      byDocument: (documentId) => db.labResults.where('documentId').equals(documentId).toArray(),
+      deleteByDocument: (documentId) =>
+        write(async () => {
+          await db.labResults.where('documentId').equals(documentId).delete();
+        }),
+    },
 
     proposals: {
       ...scoped(db.proposals),

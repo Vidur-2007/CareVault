@@ -4,6 +4,7 @@
 //   version 2  adds the v2 tables, re-indexes documents and shares, and maps every v1 row
 //              to v2 with migrateV1 while the v1 tables still exist
 //   version 3  removes the v1-only tables (medicines, events, reviewItems)
+//   version 4  adds lab results (labResults)
 // During the v2 build the v1 app still opens 'carevault' at version 1. Never point the v1 app
 // and real v2 services at the same browser profile: once upgraded, v1 cannot open it again.
 import Dexie, { type Table, type Transaction } from 'dexie';
@@ -13,6 +14,7 @@ import type {
   FieldEvidence,
   HealthEntry,
   ID,
+  LabResult,
   PassportSnapshot,
   PrescriptionLine,
   Prescriber,
@@ -83,7 +85,12 @@ export const V2_STORES = {
   settings: 'key',
 } as const;
 
-export const TABLE_NAMES_V2 = Object.keys(V2_STORES) as (keyof typeof V2_STORES)[];
+/** Tables added after version 2, each with the version that adds it. */
+export const LAB_STORES = {
+  labResults: 'id, profileId, documentId',
+} as const;
+
+export const TABLE_NAMES_V2 = Object.keys({ ...V2_STORES, ...LAB_STORES }) as (keyof typeof V2_STORES | keyof typeof LAB_STORES)[];
 export type TableNameV2 = (typeof TABLE_NAMES_V2)[number];
 
 export interface UpgradeOptions {
@@ -145,6 +152,7 @@ export class CareVaultDbV2 extends Dexie {
   shares!: Table<StoredShareV2, ID>;
   gmailImports!: Table<GmailImport, [ID, string, string]>;
   settings!: Table<SettingRow, string>;
+  labResults!: Table<LabResult, ID>;
 
   constructor(name: string = DB_NAME, options: UpgradeOptions = {}) {
     super(name);
@@ -153,5 +161,6 @@ export class CareVaultDbV2 extends Dexie {
       .stores({ ...V1_STORES, ...V2_STORES })
       .upgrade((tx) => upgradeFromV1(tx, options));
     this.version(3).stores({ ...V2_STORES, medicines: null, events: null, reviewItems: null });
+    this.version(4).stores(LAB_STORES);
   }
 }

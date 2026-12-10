@@ -36,6 +36,7 @@ export interface MockState {
   events: T.RoutineEvent[];
   health: T.HealthEntry[];
   visits: T.Visit[];
+  labResults: T.LabResult[];
   proposals: StoredProposal[];
   snapshots: T.PassportSnapshot[];
   shares: StoredShare[];
@@ -57,7 +58,7 @@ export interface MockCtx {
 export function emptyState(): MockState {
   return {
     profiles: [], prescribers: [], documents: [], files: new Map(), fileNames: new Map(), lines: [], evidence: [],
-    savedInput: new Map(), routine: [], events: [], health: [], visits: [], proposals: [], snapshots: [], shares: [],
+    savedInput: new Map(), routine: [], events: [], health: [], visits: [], labResults: [], proposals: [], snapshots: [], shares: [],
     revisions: new Map(), settings: { cloudReadingAllowed: false }, gmail: { connected: false, imported: new Set() },
   };
 }
@@ -78,9 +79,11 @@ export function seedSample(state: MockState): T.Profile {
       events: sampleCase.routineEvents,
       health: sampleCase.healthEntries,
       visits: [...sampleCase.visits],
+      labResults: sampleCase.labResults,
     }) as {
       profiles: T.Profile[]; prescribers: T.Prescriber[]; documents: T.DocumentRecord[]; lines: T.PrescriptionLine[];
       evidence: T.FieldEvidence[]; routine: T.RoutineMedicine[]; events: T.RoutineEvent[]; health: T.HealthEntry[]; visits: T.Visit[];
+      labResults: T.LabResult[];
     };
     state.profiles.push(...c.profiles);
     state.prescribers.push(...c.prescribers);
@@ -88,6 +91,7 @@ export function seedSample(state: MockState): T.Profile {
     state.lines.push(...c.lines);
     state.evidence.push(...c.evidence);
     state.routine.push(...c.routine);
+    state.labResults.push(...c.labResults);
     state.events.push(...c.events);
     state.health.push(...c.health);
     state.visits.push(...c.visits);

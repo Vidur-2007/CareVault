@@ -1156,3 +1156,90 @@ The seven v1 screenshots of retired screens (Review home, Medicines, Visit) are 
 - Gmail against a real account, the cloud reader, and the share server;
 - printing on paper (the print layout was checked as an A4 PDF in step 7);
 - a phone with a real camera, and screen readers (the checks were axe and the keyboard).
+
+## After v2: lab results and visit preparation (2026-12-10)
+
+Branch `feature/lab-results-visit-prep`. The first batch from a list of suggested features, chosen with the user: test results over time, a visit brief, an emergency card and a record completeness checklist. It changes the contract, the core, the database and the UI on one branch, as the user asked; laptop A can review the pull request.
+
+**Contract**
+- **`LabResult`:** one measured value per test from a lab report, or typed in from a paper report that is not stored (`documentId: null`, with its own date). It has:
+  - `analyte` and a normalized `analyteKey` (so "LDL", "LDL Cholesterol" and "ldl-c" line up);
+  - `value`, `unit` as printed, and `referenceText` as printed (plus `referenceLow`/`referenceHigh` when it is a plain number range);
+  - `takenOn`, which follows the report's clinical date;
+  - `raw` (the line as read);
+  - `status`: `read` until checked, then `checked` or `corrected`;
+  - `source`: `pdf_text` or `user`.
+- **`labs` service:** `list`, `forDocument`, `read(documentId)`, `add(profileId, documentId, input)`, `review(decisions)`.
+- **`Profile.bloodGroup`:** optional, so existing profiles and fixtures stay valid.
+- **`src/contract/labs.ts`** (pure, shared by the core and the mock, like `today.ts`):
+  - the line parser (`<name> <number> <unit> [range]`, units required, heading and address lines skipped);
+  - names and ranges;
+  - merging a re-read with earlier answers (checked, corrected and typed results are kept; an answered test is never read again);
+  - applying a check;
+  - the order of results.
+- **Fixtures:** `sampleLabResults` holds the values printed on the shipped lipid, HbA1c and thyroid reports, plus earlier results typed in from paper reports, so each test has a history. The emailed HbA1c stays unchecked and undated, as its report is. Ramesh has blood group B+, and Lakshmi has none.
+
+**Core**
+- **Database:** version 4 adds `labResults` (indexed by profile and document); versions 1 to 3 are unchanged.
+- **Repository:** `byDocument`/`deleteByDocument`. The sample profiles are seeded with their results.
+- **Reading:** `labs.read` reads a stored PDF's text layer with pdf.js (the shipped sample reports are fetched as before). A photo yields nothing: its values are typed in. A locked PDF reports `locked_pdf`.
+- **Delete and move:** deleting a record deletes its results; assigning it to another profile moves them.
+- **Profiles:** create and update keep the blood group, trimmed.
+- **Backup:** it carries lab results. An older backup without the table restores with none, while every other table is still required. A result pointing at a record not in the backup is refused.
+
+**Mock**
+- The same `labs` service and shared rules.
+- The report text it "reads" is chosen by file name, with the same lines as the shipped PDFs (plus kidney and blood-count texts for the Gmail scenarios).
+
+**UI**
+- **Test results (`/passport/results`):**
+  - one card per test and unit, from checked results only: the latest value, "Last measured …", the change since the previous result, and the printed range;
+  - an "Above / Below printed range" pill: a plain comparison with what is printed, never a judgement;
+  - an SVG chart (no chart library) with the printed range as dashed lines, and a table with each value's source (a link to the report, or "Typed from a paper report");
+  - the same test in another unit is its own card, never mixed;
+  - results that wait for a check are counted and linked to their report;
+  - "Add a result" for paper reports (the date is required).
+- **Results on a report** (the record page, for lab reports and tests):
+  - "Read the values from the report";
+  - each value with "Check this value", what was read, and the printed range, with "It is right", Correct and Remove, plus "These N match the report";
+  - "Add a result" on that report.
+  - Values read automatically are not used until checked.
+- **Visit brief (`/passport/visit-brief`, printable):**
+  - questions for the doctor;
+  - to discuss: unconfirmed medicines, the newest prescription of each doctor whose review still has questions without an answer, and possible duplicate ingredients;
+  - medicines now and changes in the last 90 days;
+  - test results from the last 12 months with their change;
+  - reports to bring, with recent reports not chosen yet and "Add to the visit";
+  - what is missing from the record.
+  - Home's "Prepare for the visit" now opens it.
+- **Emergency card (`/passport/emergency`, printable, works offline):**
+  - name, age, blood group, emergency contact, allergies, medicines, unconfirmed medicines, conditions and doctors;
+  - a QR code only for an active link to the latest saved passport, saying which passport it opens; otherwise "Add a QR code" through the usual Share with QR.
+- **Record completeness** (on the Passport): ten yes/no checks on what is recorded, "6 of 10 complete (60%)" for the sample, each gap with a "Fix" link.
+- **Also changed:**
+  - the Passport has a "Passport tools" row linking the three new pages;
+  - the profile form has "Blood group (optional)", and Settings shows it.
+
+**Left out of the suggested list, on purpose:**
+- **Neo4j or a server graph database:** it would send whole records off the device.
+- **An AI-written summary or RAG answers:** that would be model output presented as fact.
+- **Drug interaction screening:** it needs a licensed, maintained drug database the project does not have.
+- **Anomaly flags on results:** they risk reading as diagnosis.
+- **Caregiver roles, sync and missed-dose notifications:** these need accounts and a server.
+- **Handwriting and multilingual OCR, and FHIR:** each is a large project of its own.
+- They are noted here so they can be planned separately.
+
+**Tests**
+- New test files:
+  - `src/contract/labs.test.ts`: the parser on the exact text of the shipped reports, prescription lines never read as results, names, ranges;
+  - `src/core/v2/labs.test.ts`: 12 tests on the real core with pdf.js reading the real PDFs, covering the sample results, reading, re-reading that keeps answers, a bad decision changing nothing, typed results, delete and move, the backup round trip, and the blood group;
+  - `src/ui/mock/v2/labs.test.ts`: the mock gives the core's answers;
+  - `src/ui/screens/results/resultsText.test.ts`: series, units, change wording, completeness, report suggestions;
+  - `src/ui/screens/LabsVisitEmergency.test.tsx`: 13 screen tests.
+- Updated: database version, backup table list, profile create, Settings and Home wording, and the route test. The route test is now one test per route, so each lazy screen has its own time budget on a busy machine.
+- `npm run check` passes: 51 test files, 677 tests, build OK. Lint is clean.
+- **Browser check against the real services** (`VITE_USE_MOCK=false`, headless Edge):
+  - the sample profiles were loaded, and the emailed HbA1c report was read again through pdf.js: it found HbA1c 7.1 % and "Estimated average glucose 157 mg/dL", both waiting for a check;
+  - axe found no issues on the new pages at 1280 and 390 px, with no horizontal scroll and one h1 per page;
+  - two tap targets were fixed: the completeness "Fix" links were 21 px wide, and the desktop logo link was 40 px tall (an older one);
+  - the chart labels now show the real highest and lowest values, not the padded axis.

@@ -79,6 +79,20 @@ export interface CareVaultServices {
     remove(id: T.ID): Promise<void>;
   };
 
+  labs: {
+    // Every result of the profile, newest first; undated results last.
+    list(profileId: T.ID): Promise<T.LabResult[]>;
+    forDocument(documentId: T.ID): Promise<T.LabResult[]>;
+    // Reads the values printed in a stored text PDF as 'read' results. Results the user has
+    // checked or corrected are kept; earlier unchecked ones are replaced. A photo or scanned
+    // page yields nothing: its values are typed in.
+    read(documentId: T.ID): Promise<T.LabResult[]>;
+    // A result typed by the user: on a stored report (documentId), or from a paper report
+    // that is not stored (documentId null, with takenOn). Typed results count as checked.
+    add(profileId: T.ID, documentId: T.ID | null, input: T.LabResultInput): Promise<T.LabResult>;
+    review(decisions: T.LabDecision[]): Promise<T.LabResult[]>;
+  };
+
   attention: {
     list(profileId: T.ID): Promise<T.AttentionItem[]>;
   };

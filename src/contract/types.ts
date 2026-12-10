@@ -16,6 +16,8 @@ export interface Profile {
   caregiverName: string;            // '' when the patient manages their own records
   caregiverRelation: string;        // 'daughter', or ''
   emergencyContact: string | null;
+  /** 'B+', as the user entered it; absent or null when not known. Shown on the emergency card. */
+  bloodGroup?: string | null;
   createdAt: ISODateTime;
 }
 
@@ -295,6 +297,52 @@ export interface AttentionItem {
   body: string;
   documentId: ID | null;
   medicineIds: ID[];
+}
+
+// ---------- lab results ----------
+
+/**
+ * One measured value from a lab report, or typed in from a paper report that is not stored.
+ * Values read automatically start as 'read' and are used in trends only once the user has
+ * checked them ('checked') or corrected them ('corrected'). Nothing here is interpreted: the
+ * reference range is kept as printed.
+ */
+export type LabResultStatus = 'read' | 'checked' | 'corrected';
+
+export interface LabResult {
+  id: ID;
+  profileId: ID;
+  documentId: ID | null;            // null when typed in from a report that is not stored
+  analyte: string;                  // as shown: 'LDL cholesterol'
+  analyteKey: string;               // normalized, groups the same test across reports: 'ldl_cholesterol'
+  value: number;
+  unit: string;                     // as printed: 'mg/dL', '%', 'μIU/mL'
+  referenceText: string | null;     // as printed: 'Below 100 mg/dL', '0.4 to 4.0 μIU/mL'
+  referenceLow: number | null;      // parsed from referenceText when it is a plain number range
+  referenceHigh: number | null;
+  takenOn: ISODate | null;          // the report's clinical date; typed in for results without a report
+  raw: string | null;               // the line as read, for 'read' results
+  status: LabResultStatus;
+  source: 'pdf_text' | 'user';
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+}
+
+/** A result the user types in. */
+export interface LabResultInput {
+  analyte: string;
+  value: number;
+  unit: string;
+  referenceText?: string | null;
+  /** Only for a result without a stored report; ignored when documentId is given. */
+  takenOn?: ISODate | null;
+}
+
+export interface LabDecision {
+  id: ID;
+  action: 'confirm' | 'correct' | 'remove';
+  value?: number;                   // required for 'correct'
+  unit?: string;                    // optional for 'correct'
 }
 
 // ---------- visits and questions ----------

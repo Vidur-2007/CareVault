@@ -165,7 +165,7 @@ export function HomeScreen() {
               </p>
               <h2 id="home-visit-title" className="mt-2 text-card">{formatWeekdayDate(v.at)}</h2>
               <p className="mt-1 text-white/85">{[doctor?.name, formatTime(v.at)].filter(Boolean).join(' · ')}</p>
-              <Button className="mt-5" to="/passport" variant="secondary">Prepare for the visit</Button>
+              <Button className="mt-5" to="/passport/visit-brief" variant="secondary">Prepare for the visit</Button>
             </Card>
           )}
         </aside>

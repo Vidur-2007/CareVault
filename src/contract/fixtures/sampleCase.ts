@@ -11,6 +11,7 @@ import type {
   HealthEntry,
   ID,
   IngredientTotal,
+  LabResult,
   PrescriptionLine,
   Prescriber,
   Profile,
@@ -107,6 +108,7 @@ export const sampleProfiles: Profile[] = [
     caregiverName: 'Anjali Iyer',
     caregiverRelation: 'daughter',
     emergencyContact: 'Anjali Iyer, +91 90000 00000',
+    bloodGroup: 'B+',
     createdAt: '2026-06-01T09:00:00+05:30',
   },
   {
@@ -448,6 +450,45 @@ interface ExpectedRow {
   blockedByVerification: boolean;
 }
 
+// ---------- lab results ----------
+// The values printed on the shipped lab reports, plus earlier results typed in from paper
+// reports that are not stored, so each test has a history. The HbA1c report from email is not
+// checked yet and has no date: it is shown for checking and stays off the trend until then.
+
+const lab = (
+  id: string, profileId: ID, documentId: ID | null, analyte: string, analyteKey: string, value: number, unit: string,
+  referenceText: string | null, low: number | null, high: number | null, takenOn: string | null,
+  status: LabResult['status'], at: string, raw: string | null = null,
+): LabResult => ({
+  id, profileId, documentId, analyte, analyteKey, value, unit, referenceText, referenceLow: low, referenceHigh: high,
+  takenOn, raw, status, source: documentId ? 'pdf_text' : 'user', createdAt: at, updatedAt: at,
+});
+
+const R = IDS.ramesh;
+const LK = IDS.lakshmi;
+const typedApr = '2026-06-01T10:00:00+05:30';
+
+export const sampleLabResults: LabResult[] = [
+  // Lipid profile, 12 Nov 2026 (stored report, checked).
+  lab('sample-lab-tc-2026-11', R, D.lipidProfile, 'Total cholesterol', 'total_cholesterol', 186, 'mg/dL', 'Below 200 mg/dL', null, 200, '2026-11-12', 'checked', '2026-11-12T18:30:00+05:30'),
+  lab('sample-lab-ldl-2026-11', R, D.lipidProfile, 'LDL cholesterol', 'ldl_cholesterol', 112, 'mg/dL', 'Below 100 mg/dL', null, 100, '2026-11-12', 'checked', '2026-11-12T18:30:00+05:30'),
+  lab('sample-lab-hdl-2026-11', R, D.lipidProfile, 'HDL cholesterol', 'hdl_cholesterol', 46, 'mg/dL', 'Above 40 mg/dL', 40, null, '2026-11-12', 'checked', '2026-11-12T18:30:00+05:30'),
+  lab('sample-lab-tg-2026-11', R, D.lipidProfile, 'Triglycerides', 'triglycerides', 140, 'mg/dL', 'Below 150 mg/dL', null, 150, '2026-11-12', 'checked', '2026-11-12T18:30:00+05:30'),
+  // Lipid profile, 20 Apr 2026 (typed in from a paper report).
+  lab('sample-lab-tc-2026-04', R, null, 'Total cholesterol', 'total_cholesterol', 205, 'mg/dL', 'Below 200 mg/dL', null, 200, '2026-04-20', 'checked', typedApr),
+  lab('sample-lab-ldl-2026-04', R, null, 'LDL cholesterol', 'ldl_cholesterol', 128, 'mg/dL', 'Below 100 mg/dL', null, 100, '2026-04-20', 'checked', typedApr),
+  lab('sample-lab-hdl-2026-04', R, null, 'HDL cholesterol', 'hdl_cholesterol', 44, 'mg/dL', 'Above 40 mg/dL', 40, null, '2026-04-20', 'checked', typedApr),
+  lab('sample-lab-tg-2026-04', R, null, 'Triglycerides', 'triglycerides', 162, 'mg/dL', 'Below 150 mg/dL', null, 150, '2026-04-20', 'checked', typedApr),
+  // HbA1c: two earlier results typed in, and the emailed report waiting for its check.
+  lab('sample-lab-hba1c-2026-02', R, null, 'HbA1c', 'hba1c', 7.6, '%', 'Below 5.7 %', null, 5.7, '2026-02-10', 'checked', typedApr),
+  lab('sample-lab-hba1c-2026-06', R, null, 'HbA1c', 'hba1c', 7.3, '%', 'Below 5.7 %', null, 5.7, '2026-06-05', 'checked', '2026-06-06T09:00:00+05:30'),
+  lab('sample-lab-hba1c-email', R, D.hba1c, 'HbA1c', 'hba1c', 7.1, '%', 'Below 5.7 %', null, 5.7, null, 'read', '2026-11-12T20:10:00+05:30', 'HbA1c 7.1 % Below 5.7 %'),
+  // Lakshmi: thyroid profile, 2 Oct 2026 (stored report, checked), and an earlier TSH typed in.
+  lab('sample-lab-tsh-2026-10', LK, D.lakshmiThyroid, 'TSH', 'tsh', 2.8, 'μIU/mL', '0.4 to 4.0 μIU/mL', 0.4, 4, '2026-10-02', 'checked', '2026-10-02T17:00:00+05:30'),
+  lab('sample-lab-ft4-2026-10', LK, D.lakshmiThyroid, 'Free T4', 'free_t4', 1.2, 'ng/dL', '0.8 to 1.8 ng/dL', 0.8, 1.8, '2026-10-02', 'checked', '2026-10-02T17:00:00+05:30'),
+  lab('sample-lab-tsh-2026-04', LK, null, 'TSH', 'tsh', 3.4, 'μIU/mL', '0.4 to 4.0 μIU/mL', 0.4, 4, '2026-04-02', 'checked', '2026-06-01T10:30:00+05:30'),
+];
+
 // ---------- expected results ----------
 
 const expectedParacetamol: IngredientTotal = {
@@ -576,5 +617,6 @@ export const sampleCase = {
   routineEvents: sampleRoutineEvents,
   healthEntries: sampleHealthEntries,
   visits: [sampleVisit],
+  labResults: sampleLabResults,
   expected,
 } as const;

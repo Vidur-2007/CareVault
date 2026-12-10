@@ -1,6 +1,6 @@
 // Passport, UI spec 4.8: the live passport, plus the reported routine, which is edited here.
 // Print and Share with QR (4.11) always go through a snapshot, created or reused first.
-import { History, Printer, QrCode as QrIcon, Save } from 'lucide-react';
+import { ClipboardList, FlaskConical, History, Printer, QrCode as QrIcon, Save, Siren } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, useLocation } from 'react-router';
 import { Button } from '../components/Button';
@@ -16,6 +16,8 @@ import { useServiceQuery } from '../hooks/useServiceQuery';
 import { CHANGE_LABEL, changeText } from '../lib/changes';
 import { ageFrom, formatDate } from '../lib/format';
 import { ActiveLinks } from './passport/ActiveLinks';
+import { completenessChecks } from './passport/completeness';
+import { CompletenessCard } from './passport/CompletenessCard';
 import { DuplicateCard } from './passport/DuplicateCard';
 import { HealthSection } from './passport/HealthSection';
 import { MedicinesSection } from './passport/MedicinesSection';
@@ -41,6 +43,8 @@ export function PassportScreen() {
   const snapshots = useServiceQuery((s) => s.passport.snapshots(pid), [pid]);
   const documents = useServiceQuery((s) => s.documents.list(pid), [pid]);
   const links = useServiceQuery((s) => s.sharing.list(pid), [pid]);
+  const labs = useServiceQuery((s) => s.labs.list(pid), [pid]);
+  const attention = useServiceQuery((s) => s.attention.list(pid), [pid]);
   const outputs = usePassportOutputs({ profileId: pid });
 
   const save = useServiceAction((s) => s.passport.snapshot(pid, 'manual'), { errorPrefix: 'The snapshot could not be saved' });
@@ -69,6 +73,11 @@ export function PassportScreen() {
           Emergency contact: {p.emergencyContact ?? 'not added'}
           {p.caregiverName && <> · Prepared by {p.caregiverName}{p.caregiverRelation ? `, ${p.caregiverRelation}` : ''}</>}
         </p>
+        <nav aria-label="Passport tools" className="mt-4 flex flex-wrap gap-2">
+          <Button size="sm" variant="secondary" to="/passport/visit-brief" icon={<ClipboardList aria-hidden className="size-4" />}>Visit brief</Button>
+          <Button size="sm" variant="secondary" to="/passport/results" icon={<FlaskConical aria-hidden className="size-4" />}>Test results</Button>
+          <Button size="sm" variant="secondary" to="/passport/emergency" icon={<Siren aria-hidden className="size-4" />}>Emergency card</Button>
+        </nav>
       </div>
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
         <Button icon={<Printer aria-hidden className="size-5" />} onClick={() => void outputs.print()} loading={outputs.pending}>
@@ -152,6 +161,14 @@ export function PassportScreen() {
         </div>
 
         <aside className="flex min-w-0 flex-col gap-6" aria-label="Visit and earlier passports">
+          {live.data && (
+            <CompletenessCard
+              checks={completenessChecks({
+                profile: p, passport: live.data, routine: meds, documents: documents.data ?? [], attention: attention.data ?? [],
+                labs: labs.data ?? [], visit: visit.data ?? null, today,
+              })}
+            />
+          )}
           <VisitSection profile={p} visit={visit.data ?? null} prescribers={prescribers} documents={documents.data ?? []} />
           <ActiveLinks
             links={(links.data ?? []).filter((l) => isActive(l))}

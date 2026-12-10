@@ -5,10 +5,10 @@ import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
 import { Field } from '../../components/Field';
 import { useServiceAction } from '../../hooks/useServiceAction';
-import { EMPTY_PROFILE_FORM, PROFILE_FIELD_ORDER, validateProfile, valuesFromProfile } from './validateProfile';
+import { BLOOD_GROUPS, EMPTY_PROFILE_FORM, PROFILE_FIELD_ORDER, validateProfile, valuesFromProfile } from './validateProfile';
 import type { NewProfile, ProfileFormErrors, ProfileFormValues } from './validateProfile';
 
-type TextField = Exclude<keyof ProfileFormValues, 'selfManaged'>;
+type TextField = Exclude<keyof ProfileFormValues, 'selfManaged' | 'bloodGroup'>;
 const fieldId = (key: TextField) => `profile-${key}`;
 
 export interface CreateProfileFormProps {
@@ -105,6 +105,15 @@ export function CreateProfileForm({ onCreated, onCancel, editing }: CreateProfil
           value={values.emergencyContact}
           onChange={set('emergencyContact')}
           error={errors.emergencyContact}
+        />
+        <Field
+          as="select"
+          id="profile-bloodGroup"
+          label="Blood group (optional)"
+          hint="Shown on the emergency card."
+          value={values.bloodGroup}
+          onChange={(e) => update({ ...values, bloodGroup: e.target.value })}
+          options={[{ value: '', label: 'Not known' }, ...BLOOD_GROUPS.map((g) => ({ value: g, label: g }))]}
         />
       </fieldset>
       {!self && (

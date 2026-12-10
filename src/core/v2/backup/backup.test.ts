@@ -170,7 +170,7 @@ describe('findBrokenReference', () => {
   const empty = () => ({
     profiles: [{ id: 'p' }], prescribers: [], documents: [{ id: 'd', profileId: 'p' }], prescriptionLines: [], fieldEvidence: [],
     routine: [{ id: 'm', profileId: 'p' }], routineEvents: [], healthEntries: [], proposals: [], snapshots: [], visits: [],
-    shares: [], gmailImports: [], settings: [],
+    shares: [], gmailImports: [], settings: [], labResults: [] as Record<string, unknown>[],
   });
   it('accepts a consistent set, and names each kind of break', () => {
     expect(findBrokenReference(empty(), ['d'])).toBeNull();
@@ -180,5 +180,8 @@ describe('findBrokenReference', () => {
     expect(findBrokenReference({ ...empty(), fieldEvidence: [{ id: 'f', profileId: 'p', documentId: 'x' }] }, [])).toContain('checked value');
     expect(findBrokenReference({ ...empty(), routineEvents: [{ id: 'e', profileId: 'p', medicineId: 'x' }] }, [])).toContain('history entry');
     expect(findBrokenReference(empty(), ['x'])).toContain('stored file');
+    expect(findBrokenReference({ ...empty(), labResults: [{ id: 'l', profileId: 'p', documentId: 'x' }] }, [])).toContain('lab result');
+    expect(findBrokenReference({ ...empty(), labResults: [{ id: 'l', profileId: 'p', documentId: null }] }, [])).toBeNull();
+    expect(findBrokenReference({ ...empty(), labResults: [{ id: 'l', profileId: 'x', documentId: null }] }, [])).toContain('labResults');
   });
 });
