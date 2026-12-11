@@ -12,6 +12,8 @@ import { ServiceError, type ID } from '../../../contract/types';
 import { fromBase64Url, toBase64Url } from '../../share/crypto';
 import { migrateV1, type V1Tables } from '../db/migrate';
 import type { ReposV2 } from '../db/repos';
+import { READING_RULES, reevaluate, type StoredReadings } from '../rules/reevaluate';
+import { dropStaleLinks, findBrokenReference, findWrongShape } from './shape';
 import { TABLE_NAMES_V2, type StoredFile, type TableNameV2 } from '../db/schema';
 
 export const BACKUP_FORMAT = 'carevault-backup';
@@ -19,6 +21,9 @@ export const BACKUP_VERSION = 2;
 // OWASP Password Storage Cheat Sheet: PBKDF2-HMAC-SHA256, 600,000 iterations.
 export const PBKDF2_ITERATIONS = 600_000;
 export const BACKUP_MIME_TYPE = 'application/vnd.carevault.backup';
+
+/** Settings key: when the last backup file was made. */
+export const LAST_BACKUP_KEY = 'lastBackupAt';
 
 const headerSchema = z.object({
   format: z.literal(BACKUP_FORMAT),
@@ -58,6 +63,8 @@ const LATER_TABLES: readonly string[] = ['labResults'];
 
 const payloadV2Schema = z.object({
   exportedAt: z.string(),
+  /** The version of the reading rules its values were last looked at with. */
+  readingRules: z.number().int().default(1),
   // A table added after the backup format (lab results) is simply empty in an older backup;
   // every other table must be there.
   tables: z.object(Object.fromEntries(DATA_TABLES.map((name) => [name, LATER_TABLES.includes(name) ? z.array(row).default([]) : z.array(row)])) as unknown as Record<DataTable, z.ZodArray<typeof row>>),
@@ -84,6 +91,8 @@ export interface BackupOptions {
   now?: () => Date;
   /** Ids for the 'migrated' events made when a v1 backup is restored. */
   newId?: () => ID;
+  /** The reading rules recorded in the file. Lower only in tests, to stand for an older backup. */
+  readingRules?: number;
 }
 
 export async function exportBackupV2(repos: ReposV2, passphrase: string, options: BackupOptions = {}): Promise<Blob> {
@@ -99,7 +108,7 @@ export async function exportBackupV2(repos: ReposV2, passphrase: string, options
   const files = await Promise.all(
     storedFiles.map(async (file) => ({ id: file.id, type: file.blob.type, data: toBase64Url(await file.blob.arrayBuffer()) })),
   );
-  const payload = { exportedAt: (options.now ?? (() => new Date()))().toISOString(), tables, files };
+  const payload = { exportedAt: (options.now ?? (() => new Date()))().toISOString(), readingRules: options.readingRules ?? READING_RULES, tables, files };
 
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -122,11 +131,11 @@ const notABackup = () => new ServiceError('unsupported_file', 'This file is not 
 const unreadable = (why: string) => new ServiceError('unsupported_file', `This backup could not be read: ${why}`);
 
 /** Brings a decrypted payload of either version to v2 tables. */
-export function payloadToV2(version: 1 | 2, payload: unknown, options: BackupOptions = {}): { tables: DataTables; files: z.infer<typeof fileSchema>[] } {
+export function payloadToV2(version: 1 | 2, payload: unknown, options: BackupOptions = {}): { tables: DataTables; files: z.infer<typeof fileSchema>[]; exportedAt: string; readingRules: number } {
   if (version === 2) {
     const parsed = payloadV2Schema.safeParse(payload);
     if (!parsed.success) throw unreadable('its contents are not complete.');
-    return { tables: parsed.data.tables as DataTables, files: parsed.data.files };
+    return { tables: parsed.data.tables as DataTables, files: parsed.data.files, exportedAt: parsed.data.exportedAt, readingRules: parsed.data.readingRules };
   }
   const parsed = payloadV1Schema.safeParse(payload);
   if (!parsed.success) throw unreadable('its contents are not complete.');
@@ -138,33 +147,9 @@ export function payloadToV2(version: 1 | 2, payload: unknown, options: BackupOpt
   return {
     tables: { ...empty, ...(migrated as unknown as Partial<DataTables>) },
     files: parsed.data.files,
+    exportedAt: parsed.data.exportedAt,
+    readingRules: 1,
   };
-}
-
-const PROFILE_SCOPED: DataTable[] = [
-  'prescribers', 'documents', 'fieldEvidence', 'routine', 'routineEvents', 'healthEntries', 'proposals', 'snapshots', 'visits', 'gmailImports',
-  'labResults',
-];
-
-/** Every reference must resolve, or nothing is restored. Returns the first problem found, or null. */
-export function findBrokenReference(tables: DataTables, fileIds: readonly string[]): string | null {
-  const ids = (name: DataTable) => new Set(tables[name].map((r) => r.id as string));
-  const profiles = ids('profiles');
-  const documents = ids('documents');
-  const routine = ids('routine');
-
-  for (const name of PROFILE_SCOPED) {
-    if (tables[name].some((r) => !profiles.has(r.profileId as string))) return `a ${name} row belongs to a profile that is not in the backup.`;
-  }
-  if (tables.shares.some((r) => r.profileId !== null && !profiles.has(r.profileId as string))) {
-    return 'a share link belongs to a profile that is not in the backup.';
-  }
-  if (tables.prescriptionLines.some((r) => !documents.has(r.documentId as string))) return 'a prescription line has no document.';
-  if (tables.fieldEvidence.some((r) => !documents.has(r.documentId as string))) return 'a checked value has no document.';
-  if (tables.routineEvents.some((r) => !routine.has(r.medicineId as string))) return 'a history entry has no medicine.';
-  if (tables.labResults.some((r) => r.documentId !== null && !documents.has(r.documentId as string))) return 'a lab result has no record.';
-  if (fileIds.some((id) => !documents.has(id))) return 'a stored file has no record.';
-  return null;
 }
 
 /**
@@ -198,10 +183,26 @@ export async function importBackupV2(repos: ReposV2, file: Blob, passphrase: str
   } catch {
     throw unreadable('its contents are not valid.');
   }
-  const { tables, files } = payloadToV2(header.version, payload, options);
+  const restored = payloadToV2(header.version, payload, options);
+  const { files } = restored;
+  // Shape first: the later checks rely on it.
+  const wrong = findWrongShape(restored.tables);
+  if (wrong) throw unreadable(wrong);
+  const tables = dropStaleLinks(restored.tables);
 
   const broken = findBrokenReference(tables, files.map((f) => f.id));
   if (broken) throw unreadable(broken);
+
+  // Values read by an earlier version are looked at again, exactly as when the app is updated.
+  if (restored.readingRules < READING_RULES) {
+    const changed = reevaluate(tables as unknown as StoredReadings);
+    for (const name of ['documents', 'fieldEvidence', 'prescriptionLines'] as const) {
+      const byId = new Map(changed[name].map((r) => [r.id, r as unknown as Record<string, unknown>]));
+      tables[name] = tables[name].map((r) => byId.get(r.id as string) ?? r);
+    }
+  }
+  // The device now holds exactly what was saved then.
+  tables.settings = [...tables.settings.filter((s) => s.key !== LAST_BACKUP_KEY), { key: LAST_BACKUP_KEY, value: restored.exportedAt }];
 
   let blobs: StoredFile[];
   try {

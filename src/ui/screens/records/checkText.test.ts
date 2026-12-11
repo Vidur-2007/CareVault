@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { samplePrescribers } from '../../../contract/fixtures/sampleCase';
 import type { ExtractedLine, FieldEvidence } from '../../../contract/types';
-import { carryDecisions, fieldTitle, groupFields, isPack, linesWithChecks, matchPrescriber, needsCheck, parseCorrection } from './checkText';
+import { carryDecisions, checkRows, editRow, groupFields, isPack, linesWithChecks, matchPrescriber, lineTitle, needsCheck, parseCorrection, rowPrinted, rowText } from './checkText';
 
 function ev(field: FieldEvidence['field'], status: FieldEvidence['status'], value: string | null, extra: Partial<FieldEvidence> = {}): FieldEvidence {
   return {
@@ -16,9 +16,31 @@ const aspirin: ExtractedLine = {
 };
 
 describe('check helpers', () => {
-  it('titles a field by its state', () => {
-    expect(fieldTitle({ field: 'strength', status: 'needs_verification' })).toBe('Strength not clear');
-    expect(fieldTitle({ field: 'document_date', status: 'extracted' })).toBe('Date on the document read automatically');
+  const read = [
+    ev('medicine_name', 'extracted', 'Aspirin 7? mg'), ev('ingredient', 'extracted', 'aspirin'),
+    ev('strength', 'needs_verification', null, { raw: '7? mg' }), ev('unit', 'extracted', 'mg'),
+    ev('frequency', 'extracted', '1', { raw: '0-1-0' }), ev('instruction', 'extracted', '1 tablet, afternoon'),
+  ];
+
+  it('makes one row per thing a person compares, in their words, with what is printed beside it', () => {
+    const rows = checkRows(read);
+    expect(rows.map((r) => r.label)).toEqual(['Name', 'Contains', 'How it is taken']);
+    expect(rows.map((r) => rowText(r, {}))).toEqual(['Aspirin 7? mg', 'Aspirin, strength not clear', '1 tablet, afternoon (once a day)']);
+    expect(rows.map(rowPrinted)).toEqual([null, '7? mg', '0-1-0']);
+    const strength = read[2];
+    const decisions = { [strength.id]: { action: 'correct' as const, value: '75' } };
+    expect(rowText(rows[1], decisions)).toBe('Aspirin 75 mg');
+    expect(lineTitle(0, read, decisions)).toBe('Aspirin 75 mg');
+  });
+
+  it('an edited row confirms what was left as it was, and an emptied ingredient stays unknown', () => {
+    const contains = checkRows(read)[1];
+    const [name, strength, unit] = contains.fields;
+    expect(editRow(contains, { [name.id]: 'aspirin', [strength.id]: '75', [unit.id]: 'mg' }, '2026-11-14')).toEqual({
+      decisions: { [name.id]: { action: 'confirm' }, [strength.id]: { action: 'correct', value: '75' }, [unit.id]: { action: 'confirm' } },
+    });
+    expect(editRow(contains, { [name.id]: '', [strength.id]: '75', [unit.id]: 'mg' }, '2026-11-14')).toMatchObject({ decisions: { [name.id]: { action: 'leave_unknown' } } });
+    expect(editRow(contains, { [name.id]: 'aspirin', [strength.id]: '', [unit.id]: 'mg' }, '2026-11-14')).toMatchObject({ error: { id: strength.id } });
   });
 
   it('parses corrections per field', () => {
@@ -63,7 +85,10 @@ describe('check helpers', () => {
     const fields = [ev('strength', 'needs_verification', null, { lineIndex: 1 }), ev('document_date', 'extracted', '2026-11-13', { lineIndex: null })];
     expect(groupFields(fields).map((g) => g.lineIndex)).toEqual([null, 1]);
     expect(needsCheck(fields)).toBe(true);
-    expect(needsCheck([ev('unit', 'extracted', 'mg')])).toBe(false);
+    // A medicine nobody compared with the paper still has to be checked, however clearly it was read.
+    expect(needsCheck([ev('unit', 'extracted', 'mg')])).toBe(true);
+    expect(needsCheck([ev('unit', 'user_confirmed', 'mg')])).toBe(false);
+    expect(needsCheck([ev('document_date', 'extracted', '2026-11-13', { lineIndex: null })])).toBe(false);
     expect(isPack('medicine_pack', [aspirin])).toBe(true);
     // An 'other' record is no longer guessed to be a pack.
     expect(isPack('other', [aspirin])).toBe(false);

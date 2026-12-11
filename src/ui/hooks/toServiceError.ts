@@ -6,8 +6,8 @@ type Code = ServiceError['code'];
 const FIXED: Partial<Record<Code, string>> = {
   not_configured: 'This feature is not set up on this copy of CareVault yet.',
   network: 'CareVault could not reach the server. Check the connection and try again.',
-  stale: 'The routine changed since this was prepared. It has been refreshed.',
-  verification_required: 'Check the highlighted value first.',
+  stale: 'The medicine list changed since this was prepared. It has been refreshed.',
+  verification_required: 'Check this line against the original first.',
   locked_pdf: 'This PDF is password-protected. It is saved; fill in the details by hand.',
 };
 

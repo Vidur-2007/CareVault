@@ -25,7 +25,7 @@ import {
 } from './review/reviewText';
 import { useHeldChoices } from './review/useHeldChoices';
 
-const STALE_TEXT = 'The routine changed since this review was prepared. It has been refreshed, and your choices are kept where they still apply.';
+const STALE_TEXT = 'The medicine list changed since this review was prepared. It has been refreshed, and your choices are kept where they still apply.';
 /** Choices asked about first (UI spec 4.7): "He has stopped" and "He is not taking it". */
 const CONFIRM_FIRST: ProposalChoice[] = ['not_taking'];
 
@@ -42,6 +42,10 @@ export function ReviewChangesScreen() {
   const mine = doc.data && doc.data.profileId === p.id ? doc.data : null;
   const proposal = useServiceQuery((s) => s.routine.proposalFor(id), [id], { enabled: mine !== null });
   const fields = useServiceQuery((s) => s.documents.fields(id), [id], { enabled: mine !== null });
+
+  const visit = useServiceQuery((s) => s.visits.next(p.id), [p.id]);
+  const listed = useServiceQuery((s) => s.routine.list(p.id), [p.id]);
+  const onList = (listed.data ?? []).filter((m) => m.status === 'taking' || m.status === 'uncertain');
 
   const { held, choose, forget } = useHeldChoices(id);
   const [summary, setSummary] = useState<SummaryItem[]>([]);
@@ -104,8 +108,8 @@ export function ReviewChangesScreen() {
   const pr = fromSave && fromSave.base === proposal.data ? fromSave.proposal : proposal.data;
   if (!pr) {
     return frame(
-      <EmptyState icon={<CircleCheck aria-hidden />} title="No differences with the current routine" action={<Button to={`/records/${id}`}>Back to the record</Button>}>
-        Every medicine on this prescription matches the routine, or no medicines have been saved from it.
+      <EmptyState icon={<CircleCheck aria-hidden />} title="No differences with the current medicine list" action={<Button to={`/records/${id}`}>Back to the record</Button>}>
+        Every medicine on this prescription is on the list as it is written, or no medicines have been saved from it.
       </EmptyState>,
       subtitle,
     );
@@ -127,7 +131,15 @@ export function ReviewChangesScreen() {
   async function save() {
     const current = pr!;
     // Sent together, in the order of the cards.
-    const decisions: RowDecision[] = offered.filter((r) => kept.has(r.id)).map((r) => ({ rowId: r.id, choice: kept.get(r.id)! }));
+    const decisions: RowDecision[] = offered.filter((r) => kept.has(r.id)).map((r) => {
+      const medicineId = held[rowKey(r)]?.medicineId;
+      return { rowId: r.id, choice: kept.get(r.id)!, ...(medicineId ? { medicineId } : {}) };
+    });
+    const unlinked = offered.find((r) => kept.get(r.id) === 'same_medicine' && !r.medicine && !held[rowKey(r)]?.medicineId);
+    if (unlinked) {
+      setSaveError(`Choose which medicine on the list ${rowName(unlinked)} is.`);
+      return;
+    }
     if (decisions.length === 0) {
       setSaveError('Choose an answer for at least one medicine, or choose Not now.');
       return;
@@ -240,6 +252,10 @@ export function ReviewChangesScreen() {
               onChoose={(c) => pick(row, c)}
               flagged={flaggedFor(row)}
               verifyHref={verifyHref}
+              visitDay={visit.data ? formatDate(visit.data.at) : null}
+              listed={onList}
+              linkedTo={held[rowKey(row)]?.medicineId ?? null}
+              onLink={(medicineId) => choose(rowKey(row), { ...held[rowKey(row)]!, medicineId: medicineId || undefined })}
             />
           ))}
         </section>

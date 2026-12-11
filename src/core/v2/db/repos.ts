@@ -32,6 +32,10 @@ export function byTime<T>(pick: (row: T) => string): (a: T, b: T) => number {
   return (a, b) => Date.parse(pick(a)) - Date.parse(pick(b));
 }
 
+/** History order: by the order the changes were stored in, and by time where that was not recorded. */
+export const byOrder = (a: RoutineEvent, b: RoutineEvent) =>
+  (a.seq !== undefined && b.seq !== undefined ? a.seq - b.seq : a.seq !== undefined ? 1 : b.seq !== undefined ? -1 : Date.parse(a.at) - Date.parse(b.at));
+
 export interface CrudRepo<T> {
   get(id: ID): Promise<T | undefined>;
   all(): Promise<T[]>;
@@ -104,6 +108,8 @@ export interface ReposV2 {
     byProfile(profileId: ID): Promise<GmailImport[]>;
     all(): Promise<GmailImport[]>;
     put(row: GmailImport): Promise<void>;
+    delete(row: Pick<GmailImport, 'profileId' | 'messageId' | 'attachmentId'>): Promise<void>;
+    byDocument(documentId: ID): Promise<GmailImport[]>;
     bulkPut(rows: readonly GmailImport[]): Promise<void>;
   };
   settings: {
@@ -111,6 +117,7 @@ export interface ReposV2 {
     all(): Promise<SettingRow[]>;
     set(key: string, value: unknown): Promise<void>;
     bulkPut(rows: readonly SettingRow[]): Promise<void>;
+    delete(key: string): Promise<void>;
   };
   /** The per-profile routine revision. Increases with every routine write. */
   routineRevision: {
@@ -118,6 +125,8 @@ export interface ReposV2 {
     /** Increments and returns the new revision. Call it inside the batch that writes the routine. */
     bump(profileId: ID): Promise<number>;
   };
+  /** Deletes every row that belongs to a profile, with its files, in one batch. */
+  clearProfile(profileId: ID): Promise<void>;
   /** Empties every table in one batch. Used by backup import. */
   clearAll(): Promise<void>;
 }
@@ -229,9 +238,9 @@ export function createReposV2(db: CareVaultDbV2, notifier: ChangeNotifier): Repo
     routineEvents: {
       ...crud(db.routineEvents),
       byProfile: async (profileId) =>
-        (await db.routineEvents.where('profileId').equals(profileId).toArray()).sort(byTime((e) => e.at)),
+        (await db.routineEvents.where('profileId').equals(profileId).toArray()).sort(byOrder),
       byMedicine: async (medicineId) =>
-        (await db.routineEvents.where('medicineId').equals(medicineId).toArray()).sort(byTime((e) => e.at)),
+        (await db.routineEvents.where('medicineId').equals(medicineId).toArray()).sort(byOrder),
     },
 
     healthEntries: scoped(db.healthEntries),
@@ -271,6 +280,8 @@ export function createReposV2(db: CareVaultDbV2, notifier: ChangeNotifier): Repo
       get: (profileId, messageId, attachmentId) => db.gmailImports.get([profileId, messageId, attachmentId]),
       byProfile: (profileId) => db.gmailImports.where('profileId').equals(profileId).toArray(),
       all: () => db.gmailImports.toArray(),
+      byDocument: (documentId) => db.gmailImports.where('documentId').equals(documentId).toArray(),
+      delete: (row) => write(() => db.gmailImports.delete([row.profileId, row.messageId, row.attachmentId])),
       put: (row) =>
         write(async () => {
           await db.gmailImports.put(row);
@@ -292,6 +303,7 @@ export function createReposV2(db: CareVaultDbV2, notifier: ChangeNotifier): Repo
         write(async () => {
           await db.settings.bulkPut([...rows]);
         }),
+      delete: (key) => write(() => db.settings.delete(key)),
     },
 
     routineRevision: {
@@ -303,6 +315,19 @@ export function createReposV2(db: CareVaultDbV2, notifier: ChangeNotifier): Repo
           return next;
         }),
     },
+
+    clearProfile: (profileId) =>
+      write(async () => {
+        const documentIds = (await db.documents.where('profileId').equals(profileId).primaryKeys()) as ID[];
+        await db.files.bulkDelete(documentIds);
+        await db.prescriptionLines.where('documentId').anyOf(documentIds).delete();
+        // Every other table with a profileId, including any added later.
+        for (const table of db.tables) {
+          if (table.schema.idxByName.profileId || table.schema.primKey.compound) await table.where('profileId').equals(profileId).delete();
+        }
+        await db.settings.delete(revisionKey(profileId));
+        await db.profiles.delete(profileId);
+      }),
 
     clearAll: () =>
       write(async () => {

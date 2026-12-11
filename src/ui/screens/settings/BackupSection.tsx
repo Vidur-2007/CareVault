@@ -1,15 +1,16 @@
-// Encrypted backup (UI spec 4.13, as in v1): export with a passphrase, import with a passphrase after confirming
-// that it replaces everything on this device.
-import { Download, Upload } from 'lucide-react';
+// Encrypted backup (UI spec 4.13, as in v1): export with a passphrase, and restore (RestoreForm.tsx).
+import { Download } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
+import { useNavigate } from 'react-router';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
-import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Field } from '../../components/Field';
-import { FileDrop } from '../../components/FileDrop';
 import { toServiceError } from '../../hooks/toServiceError';
 import { useServices, useToast } from '../../hooks/useContexts';
+import { useServiceQuery } from '../../hooks/useServiceQuery';
+import { formatLocalDateTime } from '../../lib/format';
+import { RestoreForm } from './RestoreForm';
 
 const MIN = 8;
 
@@ -27,17 +28,13 @@ function downloadBlob(blob: Blob, fileName: string) {
 export function BackupSection({ today }: { today: string }) {
   const services = useServices();
   const toast = useToast();
+  const navigate = useNavigate();
+  const settings = useServiceQuery((s) => s.settings.get(), []);
 
   const [pass, setPass] = useState('');
   const [again, setAgain] = useState('');
   const [exportErrors, setExportErrors] = useState<{ pass?: string; again?: string }>({});
   const [exporting, setExporting] = useState(false);
-
-  const [file, setFile] = useState<File | null>(null);
-  const [importPass, setImportPass] = useState('');
-  const [importErrors, setImportErrors] = useState<{ file?: string; pass?: string }>({});
-  const [confirming, setConfirming] = useState(false);
-  const [importing, setImporting] = useState(false);
 
   const doExport = async (e: FormEvent) => {
     e.preventDefault();
@@ -63,44 +60,8 @@ export function BackupSection({ today }: { today: string }) {
     }
   };
 
-  const askImport = (e: FormEvent) => {
-    e.preventDefault();
-    const errors: typeof importErrors = {};
-    if (!file) errors.file = 'Please choose a backup file.';
-    if (!importPass) errors.pass = 'Please enter the passphrase used for this backup.';
-    setImportErrors(errors);
-    if (errors.pass) document.getElementById('restore-pass')?.focus();
-    if (errors.file || errors.pass) return;
-    setConfirming(true);
-  };
-
-  const doImport = async () => {
-    if (!file) return;
-    setImporting(true);
-    try {
-      await services.backup.import(file, importPass);
-      setConfirming(false);
-      setFile(null);
-      setImportPass('');
-      toast.show({ message: 'The backup was restored on this device.', tone: 'success' });
-    } catch (err) {
-      const e = toServiceError(err);
-      setConfirming(false);
-      if (e.code === 'bad_passphrase') {
-        setImportErrors({ pass: 'The passphrase does not match this backup.' });
-        document.getElementById('restore-pass')?.focus();
-      } else if (e.code === 'unsupported_file') {
-        setImportErrors({ file: 'This is not a CareVault backup file.' });
-      } else {
-        toast.show({ message: `The backup could not be restored. ${e.message}`, tone: 'error' });
-      }
-    } finally {
-      setImporting(false);
-    }
-  };
-
   return (
-    <Card as="section" aria-labelledby="backup-title">
+    <Card as="section" id="backup" aria-labelledby="backup-title" className="scroll-mt-24">
       <h2 id="backup-title" className="font-sans text-card-sm font-semibold md:text-card">
         Backup
       </h2>
@@ -109,6 +70,11 @@ export function BackupSection({ today }: { today: string }) {
         opened with its passphrase.
       </p>
       <p className="mt-2 text-ink-2">Backups made with earlier versions can still be restored.</p>
+      {settings.data && (
+        <p className="mt-2 font-semibold text-ink">
+          {settings.data.lastBackupAt ? `Last backup made on this device: ${formatLocalDateTime(settings.data.lastBackupAt)}` : 'No backup has been made on this device yet.'}
+        </p>
+      )}
 
       <div className="mt-6 grid gap-8 wide:grid-cols-2">
         <form noValidate onSubmit={doExport} aria-labelledby="export-title" className="flex flex-col gap-4">
@@ -139,52 +105,8 @@ export function BackupSection({ today }: { today: string }) {
           </Button>
         </form>
 
-        <form noValidate onSubmit={askImport} aria-labelledby="import-title" className="flex flex-col gap-4">
-          <h3 id="import-title" className="text-[18px]">
-            Restore a backup
-          </h3>
-          <div>
-            <FileDrop
-              accept=".cvbackup,application/json,application/octet-stream"
-              title="Choose a backup file"
-              hint="Restoring replaces everything on this device."
-              selectedName={file?.name ?? null}
-              onFiles={(files) => {
-                setFile(files[0] ?? null);
-                setImportErrors((e) => ({ ...e, file: undefined }));
-              }}
-            />
-            {importErrors.file && (
-              <p role="alert" className="mt-2 text-secondary font-medium text-red-ink">
-                {importErrors.file}
-              </p>
-            )}
-          </div>
-          <Field
-            id="restore-pass"
-            label="Passphrase of the backup"
-            type="password"
-            autoComplete="current-password"
-            value={importPass}
-            onChange={(e) => setImportPass(e.target.value)}
-            error={importErrors.pass}
-          />
-          <Button type="submit" variant="secondary" icon={<Upload aria-hidden className="size-5" />} className="self-start">
-            Restore backup
-          </Button>
-        </form>
+        <RestoreForm onRestored={() => void navigate('/profiles')} />
       </div>
-
-      <ConfirmDialog
-        open={confirming}
-        title="Replace all data on this device?"
-        message="Restoring replaces every profile, medicine and record on this device with the contents of the backup. This cannot be undone."
-        confirmLabel="Replace and restore"
-        tone="danger"
-        pending={importing}
-        onCancel={() => setConfirming(false)}
-        onConfirm={() => void doImport()}
-      />
     </Card>
   );
 }

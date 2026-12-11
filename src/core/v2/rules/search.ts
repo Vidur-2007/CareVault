@@ -1,15 +1,16 @@
 // Records search (overview 9.8). Pure: the profile's documents and doctors in, hits out.
 // Every RecordQuery field filters; results say what matched.
+import { householdTests } from '../../../contract/recordSearch';
 import type { DocumentRecord, ID, Prescriber, RecordHit, RecordQuery } from '../../../contract/types';
 
 export const MATCHED = {
   title: 'title',
   tag: 'tag',
   testName: 'test name',
-  facility: 'facility',
+  facility: 'hospital or lab',
   doctor: 'doctor',
   specialty: 'specialty',
-  kind: 'kind',
+  kind: 'type of record',
   date: 'date',
   starred: 'starred',
   medicine: 'medicine',
@@ -49,6 +50,9 @@ export function matchText(text: string, doc: DocumentRecord, prescriber: Prescri
   const phrase = lower(text.trim());
   const whole = fields.filter(([, value]) => lower(value).includes(phrase)).map(([label]) => label);
   if (whole.length > 0) return [...new Set(whole)];
+  // 'cholesterol' is a lipid profile: the names people use at home.
+  const tests = householdTests(phrase);
+  if (tests) return [doc.title, ...doc.testNames].some((t) => tests.some((x) => lower(t).includes(lower(x)))) ? [MATCHED.testName] : null;
   const labels: string[] = [];
   for (const word of words(phrase)) {
     const found = fields.filter(([, value]) => words(value).some((w) => w.startsWith(word))).map(([label]) => label);

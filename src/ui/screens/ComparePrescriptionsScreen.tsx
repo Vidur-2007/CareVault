@@ -14,6 +14,7 @@ import { useProfile } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceQuery } from '../hooks/useServiceQuery';
 import { formatDate } from '../lib/format';
+import { owned, uncheckedNote } from '../lib/records';
 import { howTaken } from './passport/passportText';
 import { comparePrescriptions, compareSummary, previousPrescription, type LineChange } from './insights/compare';
 
@@ -31,7 +32,7 @@ export function ComparePrescriptionsScreen() {
   const { profile, prescribers } = useProfile();
   const pid = profile!.id;
   const documents = useServiceQuery((s) => s.documents.list(pid), [pid]);
-  const all = documents.data ?? [];
+  const all = owned(documents.data ?? []);
   const later = all.find((d) => d.id === id && d.kind === 'prescription') ?? null;
   const others = all.filter((d) => d.kind === 'prescription' && d.id !== id);
   const fallback = later ? previousPrescription(later, all) : null;
@@ -67,7 +68,7 @@ export function ComparePrescriptionsScreen() {
   const compared = lines.data ? comparePrescriptions(lines.data.earlier, lines.data.later) : [];
   return frame(
     <>
-      <p className="text-ink-2">This shows what each prescription lists. It does not change the routine; to record what is taken, use Review changes on the prescription.</p>
+      <p className="text-ink-2">This shows what each prescription lists. It does not change the medicine list; to record what is taken, use Review changes on the prescription.</p>
       <Field
         as="select"
         id="compare-with"
@@ -96,10 +97,10 @@ export function ComparePrescriptionsScreen() {
               {compared.map((c, i) => (
                 <tr key={i} className="border-b border-line align-top max-sm:grid max-sm:grid-cols-1 max-sm:py-2">
                   <td className="py-2.5 pr-3 max-sm:py-0.5">
-                    {c.earlier ? <><span className="block font-semibold text-ink">{c.earlier.productName}</span><span className="text-secondary text-ink-2">{howTaken(c.earlier)}</span></> : <span className="text-ink-3">Not listed</span>}
+                    {c.earlier ? <><span className="block font-semibold text-ink">{c.earlier.productName}</span><span className="text-secondary text-ink-2">{howTaken(c.earlier)}{uncheckedNote(c.earlier)}</span></> : <span className="text-ink-3">Not listed</span>}
                   </td>
                   <td className="py-2.5 pr-3 max-sm:py-0.5">
-                    {c.later ? <><span className="block font-semibold text-ink">{c.later.productName}</span><span className="text-secondary text-ink-2">{howTaken(c.later)}</span></> : <span className="text-ink-3">Not listed</span>}
+                    {c.later ? <><span className="block font-semibold text-ink">{c.later.productName}</span><span className="text-secondary text-ink-2">{howTaken(c.later)}{uncheckedNote(c.later)}</span></> : <span className="text-ink-3">Not listed</span>}
                   </td>
                   <td className="py-2.5 max-sm:py-0.5">
                     <Pill tone={PILL[c.change].tone}>{PILL[c.change].label}</Pill>

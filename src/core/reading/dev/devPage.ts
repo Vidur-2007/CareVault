@@ -7,7 +7,8 @@
 // field is scored against what is printed. Nothing is uploaded.
 import type { ParsedDocument } from '../../v2/reading/parse';
 import { parsePages } from '../../v2/reading/parse';
-import { createPaddleEngineV2, createTesseractEngineV2, type OcrEngineV2, type OcrPage } from '../../v2/reading/ocr';
+import { createTesseractEngineV2, type OcrEngineV2, type OcrPage } from '../../v2/reading/ocr';
+import { createPaddleEngineV2 } from '../../v2/reading/paddle';
 import { needsCloud } from '../../v2/reading/read';
 import { scoreReading, toMarkdown, countOutcomes, formatBytes, type BenchmarkCase, type BenchmarkRow } from '../../v2/reading/benchmark';
 import { buildEvidence } from '../../v2/rules/verify';

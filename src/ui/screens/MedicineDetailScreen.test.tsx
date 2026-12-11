@@ -151,7 +151,7 @@ describe('passport helpers', () => {
     const base = { productName: 'X', ingredients: [], dosesPerDay: 1, instruction: '', status: 'taking' } as never;
     expect(eventChanges({ before: base, after: { ...(base as object), dosesPerDay: 2 } as never })).toEqual([{ label: 'Doses a day', before: '1', after: '2' }]);
     expect(undoable([])).toBeNull();
-    expect(undoable([{ id: 'a', type: 'stopped' } as never, { id: 'b', type: 'undone', undoesEventId: 'a' } as never])).toBeNull();
+    expect(undoable([{ id: 'b', type: 'undone', undoesEventId: 'a' } as never, { id: 'a', type: 'stopped' } as never])).toBeNull();
   });
 
   it('validates a medicine typed by hand', () => {

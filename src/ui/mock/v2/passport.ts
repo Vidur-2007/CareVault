@@ -1,14 +1,24 @@
 // Passport and attention rules for the v2 mock (overview 9.5, 9.6).
 import * as T from '../../../contract/types';
+import { COMPOSITION_UNKNOWN, isOwnerPending, overlapUncheckedFlag, unresolvedLines } from '../../../contract/review';
+import { localDay } from '../../../contract/today';
 import type { MockCtx } from './state';
-import { DUPLICATE_WORDING, evidenceOf, ingredientTotals, nextVisit } from './routine';
-import { addDays } from './text';
+import { DUPLICATE_WORDING, evidenceOf, ingredientTotals, nextVisit, refreshProposal } from './routine';
+import { addDays, identical } from './text';
 
 export function getProfile(ctx: MockCtx, id: T.ID): T.Profile {
   const p = ctx.state.profiles.find((x) => x.id === id);
   if (!p) throw new T.ServiceError('not_found', 'This profile is not on this device.');
   return p;
 }
+
+/** Adds the computed `ownerPending`, as the core does. */
+export const withOwner = (ctx: MockCtx, d: T.DocumentRecord): T.DocumentRecord =>
+  (isOwnerPending(d, evidenceOf(ctx, d.id)) ? { ...d, ownerPending: true } : d);
+
+/** The profile's records that are known to be this person's. */
+export const ownDocuments = (ctx: MockCtx, profileId: T.ID) =>
+  ctx.state.documents.filter((d) => d.profileId === profileId && !isOwnerPending(d, evidenceOf(ctx, d.id)));
 
 const RECENT_KIND: Partial<Record<T.RoutineEventType, T.Passport['recentChanges'][number]['kind']>> = {
   added: 'started', restarted: 'started', changed: 'changed', stopped: 'stopped', not_started: 'not_started',
@@ -17,7 +27,7 @@ const RECENT_KIND: Partial<Record<T.RoutineEventType, T.Passport['recentChanges'
 function recentText(e: T.RoutineEvent, kind: T.Passport['recentChanges'][number]['kind']): string {
   const name = (e.after ?? e.before)?.productName ?? 'A medicine';
   switch (kind) {
-    case 'started': return `Started ${name}`;
+    case 'started': return e.type === 'restarted' ? `Reported taking ${name} again` : `Reported taking ${name}`;
     case 'stopped': return `Stopped ${name}`;
     case 'not_started': return `${name} prescribed, not started`;
     default: return e.before === null ? `${name} (${e.detail})` : `${name}: ${e.detail}`;
@@ -35,6 +45,16 @@ function duplicateFlags(ctx: MockCtx, profileId: T.ID): string[] {
 /** passport.live: computed now, never stored. */
 export function livePassport(ctx: MockCtx, profileId: T.ID): T.Passport {
   const { state } = ctx;
+  const documents = ownDocuments(ctx, profileId);
+  const lines = state.lines.filter((l) => documents.some((d) => d.id === l.documentId));
+  const proposals = state.proposals.filter((p) => documents.some((d) => d.id === p.proposal.documentId)).map((p) => refreshProposal(ctx, p));
+  const paperOf = (m: T.RoutineMedicine): Pick<T.Passport['currentMedicines'][number], 'sourceDocument' | 'paperCheck'> => {
+    const doc = documents.find((d) => d.id === m.sourceDocumentId);
+    if (!doc) return { sourceDocument: null, paperCheck: null };
+    const line = lines.find((l) => l.documentId === doc.id && l.productName === m.productName && identical(l, m));
+    return { sourceDocument: { title: doc.title, clinicalDate: doc.clinicalDate }, paperCheck: line ? (line.verified ? 'checked' : 'not_checked') : null };
+  };
+  const unknownComposition = (m: T.RoutineMedicine) => m.ingredients.length === 0;
   const profile = getProfile(ctx, profileId);
   const today = ctx.today(profileId);
   const visit = nextVisit(ctx, profileId);
@@ -63,12 +83,13 @@ export function livePassport(ctx: MockCtx, profileId: T.ID): T.Passport {
 
   const since = addDays(today, -90);
   const recentChanges = state.events
-    .filter((e) => e.profileId === profileId && e.at.slice(0, 10) >= since && RECENT_KIND[e.type])
+    .filter((e) => e.profileId === profileId && localDay(e.at) >= since && RECENT_KIND[e.type])
     .filter((e) => !state.events.some((u) => u.undoesEventId === e.id))
     .sort((a, b) => b.at.localeCompare(a.at))
     .map((e) => {
       const kind = RECENT_KIND[e.type]!;
-      return { kind, text: recentText(e, kind), on: e.at.slice(0, 10) };
+      const paper = documents.find((d) => d.id === e.documentId && d.kind !== 'medicine_pack')?.clinicalDate;
+      return { kind, text: recentText(e, kind), on: localDay(e.at), ...(paper ? { prescribedOn: paper } : {}) };
     });
 
   const visitPrescriber = visit ? prescriber(visit.prescriberId) : null;
@@ -84,20 +105,30 @@ export function livePassport(ctx: MockCtx, profileId: T.ID): T.Passport {
     visit: visit ? { at: visit.at, prescriberName: visitPrescriber?.name ?? '', specialty: visitPrescriber?.specialty ?? '' } : null,
     currentMedicines: current.map((m) => ({
       productName: m.productName,
-      ingredientsText: m.ingredients.map((i) => `${i.name} ${i.strength} ${i.unit}`).join(' + '),
+      ingredientsText: unknownComposition(m) ? COMPOSITION_UNKNOWN : m.ingredients.map((i) => `${i.name} ${i.strength} ${i.unit}`).join(' + '),
       instruction: m.instruction,
       prescriberName: prescriber(m.prescriberId)?.name ?? null,
       source: m.source,
-      lastConfirmedOn: m.lastConfirmedAt?.slice(0, 10) ?? null,
+      lastConfirmedOn: m.lastConfirmedAt ? localDay(m.lastConfirmedAt) : null,
+      ...paperOf(m),
     })),
     unconfirmed,
+    unresolved: unresolvedLines({
+      documents, lines, evidence: state.evidence,
+      rows: new Map(proposals.map((p) => [p.documentId, p.rows.filter((r) => r.line).map((r) => ({
+        lineIndex: r.line!.lineIndex, kind: r.kind, decided: r.decision !== null && r.decision !== 'skip' && r.decision !== 'ask_doctor',
+      }))])),
+    }),
     allergies: allergies.some((a) => a.noneKnown)
       ? { state: 'none_known', items: [] }
       : allergies.length ? { state: 'listed', items: allergies.map((a) => a.text) } : { state: 'not_recorded', items: [] },
     conditions: health.filter((h) => h.kind === 'condition').map((h) => h.text),
     procedures: health.filter((h) => h.kind === 'procedure').map((h) => h.text),
     recentChanges,
-    flags: duplicateFlags(ctx, profileId),
+    flags: [
+      ...duplicateFlags(ctx, profileId),
+      ...mine.filter((m) => (m.status === 'taking' || m.status === 'uncertain') && unknownComposition(m)).map((m) => overlapUncheckedFlag(m.productName)),
+    ],
     documents: (visit?.sharedDocumentIds ?? [])
       .map((id) => state.documents.find((d) => d.id === id))
       .filter((d): d is T.DocumentRecord => d !== undefined)
@@ -110,7 +141,8 @@ export function livePassport(ctx: MockCtx, profileId: T.ID): T.Passport {
 export function attentionItems(ctx: MockCtx, profileId: T.ID): T.AttentionItem[] {
   const { state } = ctx;
   const items: T.AttentionItem[] = [];
-  const docs = state.documents.filter((d) => d.profileId === profileId);
+  const all = state.documents.filter((d) => d.profileId === profileId);
+  const docs = ownDocuments(ctx, profileId);
 
   for (const d of docs) {
     const flagged = evidenceOf(ctx, d.id).filter((e) => e.status === 'needs_verification');
@@ -118,16 +150,18 @@ export function attentionItems(ctx: MockCtx, profileId: T.ID): T.AttentionItem[]
     items.push({
       id: `unverified:${d.id}`, kind: 'unverified_fields',
       title: flagged.length === 1 ? `Check one value in ${d.title}` : `Check ${flagged.length} values in ${d.title}`,
-      body: 'Some values could not be read clearly. Nothing reaches the routine until they are checked.',
+      body: 'Some values could not be read clearly. Nothing reaches the medicine list until they are checked.',
       documentId: d.id, medicineIds: [],
     });
   }
-  for (const d of docs) {
-    if (d.source !== 'email' || d.patientMatch !== 'mismatch' || d.state !== 'pending_review') continue;
+  for (const d of all) {
+    if (docs.includes(d)) continue;
     items.push({
       id: `unassigned:${d.id}`, kind: 'unassigned_import',
-      title: `${d.title} may be for someone else`,
-      body: `The name on it is "${d.patientNameRead ?? ''}". Choose whose record it is, or remove it.`,
+      title: `Whose record is "${d.title}"?`,
+      body: d.patientMatch === 'uncertain'
+        ? `It only says ${d.patientNameRead ?? ''}, which is not enough to tell. Choose whose record it is, or remove it.`
+        : `The name on it is ${d.patientNameRead ?? ''}. Choose whose record it is, or remove it.`,
       documentId: d.id, medicineIds: [],
     });
   }

@@ -10,6 +10,10 @@ export interface CareVaultServices {
     create(input: Omit<T.Profile, 'id' | 'createdAt'>): Promise<T.Profile>;
     update(id: T.ID, patch: Partial<Omit<T.Profile, 'id' | 'createdAt'>>): Promise<T.Profile>;
     loadSampleProfile(): Promise<T.Profile>;            // seeds both sample profiles, idempotent
+    // Deletes the profile and everything that belongs to it on this device, after turning off its
+    // active share links. Rejects with 'network' and deletes nothing when a link cannot be turned
+    // off, unless leaveLinks is true (the link then works until it expires).
+    remove(id: T.ID, opts?: { leaveLinks?: boolean }): Promise<void>;
     prescribers(profileId: T.ID): Promise<T.Prescriber[]>;
     // Returns the existing prescriber when the name matches case-insensitively.
     addPrescriber(profileId: T.ID, input: { name: string; specialty: string }): Promise<T.Prescriber>;
@@ -44,7 +48,8 @@ export interface CareVaultServices {
     // Stores the prescription lines. Never changes the routine. Returns the proposal,
     // or null when nothing differs from the routine. The field evidence is the source of truth:
     // flagged or unknown values keep their evidence value whatever `lines` says; an 'extracted'
-    // value becomes user_confirmed, or user_corrected with the line's value if it was edited.
+    // value edited in `lines` becomes user_corrected. Saving never confirms a value: only
+    // documents.reviewFields does, so an unchecked line stays unverified.
     save(documentId: T.ID, prescriberId: T.ID, lines: T.ExtractedLine[]):
       Promise<{ lines: T.PrescriptionLine[]; proposal: T.RoutineProposal | null }>;
     lines(documentId: T.ID): Promise<T.PrescriptionLine[]>;
@@ -54,7 +59,7 @@ export interface CareVaultServices {
     list(profileId: T.ID): Promise<T.RoutineMedicine[]>;
     get(id: T.ID): Promise<T.RoutineMedicine>;
     // Both histories are newest first (latest event at index 0).
-    history(medicineId: T.ID): Promise<T.RoutineEvent[]>;
+    history(medicineId: T.ID): Promise<T.RoutineEvent[]>;   // newest first, as is profileHistory
     profileHistory(profileId: T.ID): Promise<T.RoutineEvent[]>;
     revision(profileId: T.ID): Promise<number>;
     add(profileId: T.ID, input: T.RoutineMedicineInput,
@@ -139,8 +144,19 @@ export interface CareVaultServices {
   };
 
   settings: {
-    get(): Promise<{ cloudReadingAllowed: boolean }>;
+    // cloudCodeSaved: an access code for the server's cloud reader is saved on this device.
+    get(): Promise<{ cloudReadingAllowed: boolean; cloudCodeSaved: boolean; lastBackupAt: T.ISODateTime | null }>;
     setCloudReadingAllowed(value: boolean): Promise<void>;
+    setCloudCode(code: string | null): Promise<void>;        // null or empty removes it
+  };
+
+  device: {
+    // Whether the browser promised not to clear this site's data when space runs low.
+    // null: the browser does not say.
+    storage(): Promise<{ persisted: boolean | null }>;
+    keepStorage(): Promise<{ persisted: boolean | null }>;   // asks the browser; may show a prompt
+    // Deletes every profile, record and setting on this device. Same rule for links as profiles.remove.
+    eraseAll(opts?: { leaveLinks?: boolean }): Promise<void>;
   };
 
   subscribe(listener: () => void): () => void;

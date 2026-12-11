@@ -11,7 +11,8 @@ import type { OcrEngineV2, OcrPage } from './reading/ocr';
 import { readPdfPages } from './reading/pdf';
 import type { ReadingDepsV2 } from './reading/read';
 import { REASONS } from './rules/verify';
-import { createRealServicesV2, detectMimeType, isIsoDate, newestDocumentFirst } from './createRealServicesV2';
+import { isIsoDate } from '../../contract/review';
+import { createRealServicesV2, detectMimeType, newestDocumentFirst } from './createRealServicesV2';
 import { CareVaultDbV2 } from './db/schema';
 
 let counter = 0;
@@ -111,12 +112,14 @@ describe('documents.add', () => {
     expect((await add(new Blob(['%PDF-1.7 untyped']))).record.mimeType).toBe('application/pdf');
     expect((await add(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1])]))).record.mimeType).toBe('image/jpeg');
     expect((await add(new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1])], { type: 'application/octet-stream' }))).record.mimeType).toBe('image/png');
-    expect((await add(new Blob(['anything'], { type: 'image/heic' }))).record.mimeType).toBe('image/heic');
+    // The bytes decide, never the name the browser gives: a renamed file is refused.
+    expect(await codeOf(add(new Blob(['anything'], { type: 'image/heic' })))).toBe('unsupported_file');
+    expect((await add(new Blob([new Uint8Array([0, 0, 0, 24]), 'ftypheic']))).record.mimeType).toBe('image/heic');
+    expect((await add(new Blob(['%PDF-1.4'], { type: 'application/zip' }))).record.mimeType).toBe('application/pdf');
     const before = await db.documents.count();
     expect(await codeOf(add(new Blob(['plain'], { type: 'text/plain' })))).toBe('unsupported_file');
     expect(await codeOf(add(new Blob([])))).toBe('unsupported_file');
     expect(await codeOf(add(new Blob([], { type: 'application/pdf' })))).toBe('unsupported_file');
-    expect(await codeOf(add(new Blob(['%PDF-1.4'], { type: 'application/zip' })))).toBe('unsupported_file');
     expect(await codeOf(services.documents.add('nobody', pdf('x'), { source: 'upload' }))).toBe('not_found');
     expect(await db.documents.count()).toBe(before);
   });
@@ -219,9 +222,13 @@ describe('documents: reassign and remove', () => {
 
 describe('settings, backup and subscribe', () => {
   it('cloud reading setting', async () => {
-    expect(await services.settings.get()).toEqual({ cloudReadingAllowed: false });
+    expect(await services.settings.get()).toEqual({ cloudReadingAllowed: false, cloudCodeSaved: false, lastBackupAt: null });
     await services.settings.setCloudReadingAllowed(true);
-    expect(await services.settings.get()).toEqual({ cloudReadingAllowed: true });
+    expect(await services.settings.get()).toEqual({ cloudReadingAllowed: true, cloudCodeSaved: false, lastBackupAt: null });
+    await services.settings.setCloudCode(' a-long-test-code ');
+    expect((await services.settings.get()).cloudCodeSaved).toBe(true);
+    await services.settings.setCloudCode(null);
+    expect((await services.settings.get()).cloudCodeSaved).toBe(false);
   });
 
   it('backup round trip through the services', async () => {
@@ -251,8 +258,8 @@ describe('settings, backup and subscribe', () => {
 describe('helpers', () => {
   it('detectMimeType, isIsoDate, newestDocumentFirst', () => {
     const bytes = (...b: number[]) => new Uint8Array(b).buffer;
-    expect(detectMimeType('', bytes(0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50))).toBe('image/webp');
-    expect(detectMimeType('', bytes(1, 2, 3))).toBeNull();
+    expect(detectMimeType(bytes(0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50))).toBe('image/webp');
+    expect(detectMimeType(bytes(1, 2, 3))).toBeNull();
     expect(isIsoDate('2028-02-29')).toBe(true);
     expect(isIsoDate('2026-02-29')).toBe(false);
     const doc = (id: string, clinicalDate: string | null, addedAt: string) => ({ id, clinicalDate, addedAt }) as DocumentRecord;

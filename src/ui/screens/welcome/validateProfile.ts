@@ -1,7 +1,7 @@
 import type { Profile } from '../../../contract/types';
 
 export interface ProfileFormValues {
-  /** "I manage my own records": no caregiver, relation "Myself". */
+  /** "Me": no caregiver, relation "Myself". */
   selfManaged: boolean;
   name: string;
   relation: string;
@@ -49,14 +49,14 @@ export function validateProfile(values: ProfileFormValues, currentYear: number):
     ? { name: 'Please enter your name.' }
     : {
       name: 'Please enter their name.',
-      relation: 'Please enter how they are related to you, for example Father.',
+      relation: 'Please say who they are to you, for example Father.',
       caregiverName: 'Please enter your name.',
-      caregiverRelation: 'Please enter your relation to them, for example daughter.',
     };
   for (const [key, message] of Object.entries(required) as [keyof typeof v, string][]) {
     if (!v[key]) errors[key] = message;
     else if (v[key].length > MAX) errors[key] = `Please use ${MAX} characters or fewer.`;
   }
+  if (v.caregiverRelation.length > MAX) errors.caregiverRelation = `Please use ${MAX} characters or fewer.`;
   if (v.emergencyContact.length > MAX_CONTACT) errors.emergencyContact = `Please use ${MAX_CONTACT} characters or fewer.`;
 
   let birthYear: number | null = null;

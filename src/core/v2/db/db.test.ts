@@ -31,7 +31,7 @@ afterEach(async () => {
 describe('schema v2', () => {
   it('has the v2 tables and indexes, and no v1-only tables', async () => {
     await db.open();
-    expect(db.verno).toBe(4);
+    expect(db.verno).toBe(5);
     expect(db.tables.map((t) => t.name).sort()).toEqual([...TABLE_NAMES_V2].sort());
     const indexes = (name: string) => db.table(name).schema.indexes.map((i) => i.name).sort();
     expect(indexes('documents')).toEqual(['[profileId+sha256]', 'clinicalDate', 'profileId']);
@@ -255,7 +255,7 @@ describe('upgrading a populated v1 database in place', () => {
     let n = 0;
     const upgraded = new CareVaultDbV2(name, { now: () => new Date('2026-11-20T10:00:00Z'), newId: () => `migrated-${(n += 1)}` });
     await upgraded.open();
-    expect(upgraded.verno).toBe(4);
+    expect(upgraded.verno).toBe(5);
     expect(upgraded.tables.map((t) => t.name)).not.toContain('medicines');
 
     // Nothing lost: every v1 row has its v2 counterpart under the same id.

@@ -32,7 +32,7 @@ describe('matching', () => {
   });
 
   it('names shorter than three letters never match by name', () => {
-    expect(matchLine(line(0, 'Do', null), [{ ...entry(M.dolo650), productName: 'Do 650' }], null, undefined)).toMatchObject({ kind: 'uncertain_match', medicine: null });
+    expect(matchLine(line(0, 'Do', null), [{ ...entry(M.dolo650), productName: 'Do 650' }], null, undefined)).toMatchObject({ kind: 'new', medicine: null });
   });
 
   it('two entries with the same name are ordered by id', () => {
@@ -119,7 +119,7 @@ describe('saving lines against their evidence (UI request v2-1)', () => {
     raw: null, value: null, status: 'extracted', reasons: [], source: 'ocr', confidence: null, region: null, reviewedAt: null, ...over,
   });
 
-  it('read values the line still shows are confirmed, numbers compared as numbers', () => {
+  it('read values the line still shows are left to be checked, numbers compared as numbers', () => {
     const evidence = [
       ev({ field: 'medicine_name', value: 'Aspirin 75 mg' }),
       ev({ field: 'ingredient', ingredientIndex: 0, value: 'aspirin' }),
@@ -135,17 +135,18 @@ describe('saving lines against their evidence (UI request v2-1)', () => {
       ev({ id: 'doc-level', field: 'document_date', lineIndex: null, value: '2026-11-13' }),
     ];
     const { lines, changed } = reconcileSavedLines([line], evidence, NOW);
-    expect(changed.map((c) => [c.id, c.status])).toEqual(evidence.slice(0, 8).map((e) => [e.id, 'user_confirmed']));
+    // Saving is not checking: only the user confirms a value.
+    expect(changed).toEqual([]);
     expect(lines[0]).toMatchObject({ productName: 'Aspirin 75 mg', dosesPerDay: 1 });
   });
 
   it('edits in the line form are corrections, including a frequency cleared or set', () => {
     const cleared = reconcileSavedLines([{ ...line, dosesPerDay: null }], [ev({ field: 'frequency', value: '1' })], NOW);
-    expect(cleared.changed[0]).toMatchObject({ status: 'user_corrected', value: null });
+    expect(cleared.changed[0]).toMatchObject({ status: 'unknown', value: null });
     const set = reconcileSavedLines([line], [ev({ field: 'frequency', value: null })], NOW);
     expect(set.changed[0]).toMatchObject({ status: 'user_corrected', value: '1' });
     const both = reconcileSavedLines([{ ...line, dosesPerDay: null }], [ev({ field: 'frequency', value: null })], NOW);
-    expect(both.changed[0].status).toBe('user_confirmed');
+    expect(both.changed).toEqual([]);
   });
 
   it('flagged and unknown values keep what the evidence says, whatever the line says', () => {

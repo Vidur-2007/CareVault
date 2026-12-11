@@ -1,4 +1,5 @@
 // Small pure helpers for the v2 mock: matching, units, dates, names.
+import { localDay } from '../../../contract/today';
 import type * as T from '../../../contract/types';
 
 export const ACTIVE_FOR_REVIEW: T.RoutineStatus[] = ['taking', 'uncertain', 'not_started'];
@@ -42,7 +43,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 /** '2026-11-13' -> '13 Nov 2026'. Parsed by hand so the time zone never shifts the day. */
 export function longDate(iso: string): string {
-  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  const [y, m, d] = localDay(iso).split('-').map(Number);
   return `${d} ${MONTHS[m - 1]} ${y}`;
 }
 
@@ -57,23 +58,6 @@ export function deviceToday(): T.ISODate {
 export function addDays(iso: T.ISODate, days: number): T.ISODate {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
-}
-
-/** Name comparison for patient match: case, titles, initials and word order are ignored. */
-export function sameName(a: string, b: string): boolean {
-  const words = (s: string) =>
-    norm(s)
-      .replace(/[.,]/g, ' ')
-      .split(' ')
-      .filter((w) => w && !['mr', 'mrs', 'ms', 'smt', 'shri', 'sri', 'dr', 'miss'].includes(w) && w.length > 1)
-      .sort()
-      .join(' ');
-  return words(a) !== '' && words(a) === words(b);
-}
-
-export function patientMatch(read: string | null, profileName: string): T.DocumentRecord['patientMatch'] {
-  if (!read) return 'not_found';
-  return sameName(read, profileName) ? 'match' : 'mismatch';
 }
 
 export async function sha256Hex(blob: Blob): Promise<string> {

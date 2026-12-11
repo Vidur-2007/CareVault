@@ -63,7 +63,7 @@ describe('mock services v2: the sample case `expected` values', () => {
     expect(p.flags).toHaveLength(1);
     expect(p.flags[0]).toContain('Please verify them with a pharmacist or prescriber.');
     // Recent changes: the last 90 days by the date the user recorded them.
-    expect(p.recentChanges.map((c) => c.text)).toContain('Started Rosuvastatin 10 mg');
+    expect(p.recentChanges.map((c) => c.text)).toContain('Reported taking Rosuvastatin 10 mg');
     expect(p.recentChanges.every((c) => c.on >= '2026-08-16')).toBe(true);
   });
 
@@ -77,7 +77,7 @@ describe('mock services v2: the sample case `expected` values', () => {
     const rxQuery = q.cardiologyPrescriptions.query;
     const rx = await s.records.search(IDS.ramesh, { ...rxQuery, kinds: [...rxQuery.kinds] });
     expect(rx.map((h) => h.document.id)).toEqual(q.cardiologyPrescriptions.ids);
-    expect(rx[0].matchedOn).toEqual(['kind', 'doctor']);
+    expect(rx[0].matchedOn).toEqual(['type of record', 'doctor']);
     // Text also matches the prescriber's specialty; undated records come after dated ones.
     expect((await s.records.search(IDS.ramesh, { text: 'cardiology' })).map((h) => h.document.id)).toEqual([D.raoLatest, D.ecg, D.raoPrevious]);
     expect((await s.records.search(IDS.ramesh, { text: 'lakeside', sort: 'oldest' })).map((h) => h.document.id))
@@ -167,7 +167,7 @@ describe('mock services v2: the demo prescription', () => {
 
     // Before the strength is checked: kinds, entries, asked and blocked as expected.
     expect(p.rows.map((r) => ({ kind: r.kind, medicineId: r.medicine?.id ?? null, asked: r.asked, blockedByVerification: r.blockedByVerification })))
-      .toEqual(demo.proposalRows.map((r) => ({ kind: r.kind, medicineId: r.medicineId, asked: r.asked, blockedByVerification: r.blockedByVerification })));
+      .toEqual(demo.proposalRows.map((r) => ({ kind: r.kind, medicineId: r.medicineId, asked: r.asked, blockedByVerification: r.kind === 'new' }))); // the other lines were checked
     expect(p.rows.map((r) => r.line?.productName ?? null)).toEqual(['Telmisartan 80 mg', 'Aspirin 7? mg', null, 'Amlodipine 10 mg', 'Rosuvastatin 10 mg']);
     expect(p.passiveNotMentionedCount).toBe(demo.passiveNotMentionedCount);
     expect(p.rows.some((r) => demo.passiveMedicineIds.includes(r.medicine?.id as never))).toBe(false);
@@ -249,8 +249,8 @@ describe('mock services v2: the demo prescription', () => {
     const telmisartan = p.rows[0];
     await s.routine.decide(p.id, [{ rowId: telmisartan.id, choice: 'started_new' }], p.routineRevision);
     const events = (await s.routine.profileHistory(IDS.ramesh)).filter((e) => e.proposalId === p.id);
-    expect(events.map((e) => e.type)).toEqual(['replaced', 'changed']);
-    for (const e of [...events].reverse()) await s.routine.undo(e.id);
+    expect(events.map((e) => e.type)).toEqual(['changed', 'replaced']); // newest first
+    for (const e of events) await s.routine.undo(e.id);
     const reopened = (await s.routine.proposalFor(record.id))!;
     expect(reopened.status).toBe('open');
     expect(reopened.rows.find((r) => r.id === telmisartan.id)).toMatchObject({ kind: 'changed', decision: null });
@@ -263,6 +263,19 @@ describe('mock services v2: the demo prescription', () => {
     // The latest Rao prescription matches the routine except Atorvastatin, which is not on it.
     expect(p.rows.filter((r) => r.asked).map((r) => [r.kind, r.medicine?.id])).toEqual([['not_mentioned', M.atorvastatin10]]);
     expect((await s.routine.proposalFor(D.raoLatest))?.id).toBe(p.id);
+  });
+
+  it('"ask the doctor" without a visit: the question waits, and joins the visit when it is added', async () => {
+    const s = make();
+    const visit = (await s.visits.next(IDS.ramesh))!;
+    const { record, candidate } = await demoUpload(s);
+    const p = (await s.prescriptions.save(record.id, demo.prescriberId, candidate.lines)).proposal!;
+    await s.visits.save({ ...visit, at: '2026-01-01T10:00:00+05:30' }); // in the past: no visit is planned
+    expect(await s.visits.next(IDS.ramesh)).toBeNull();
+    const { questionsAdded } = await s.routine.decide(p.id, [{ rowId: p.rows[0].id, choice: 'ask_doctor' }], p.routineRevision);
+    expect(questionsAdded).toEqual([]);
+    const added = await s.visits.save({ profileId: IDS.ramesh, prescriberId: demo.prescriberId, at: '2026-11-25T10:00:00+05:30', questions: [], sharedDocumentIds: [] });
+    expect(added.questions.map((q) => q.text)).toEqual([expect.stringContaining('Telmisartan 80 mg')]);
   });
 
   it('returns no proposal when nothing differs', async () => {
@@ -313,18 +326,18 @@ describe('mock services v2: routine, undo and the pack gate', () => {
     const stopped = await s.routine.setStatus(M.metformin500, 'stopped');
     expect(stopped.status).toBe('stopped');
     const history = await s.routine.history(M.metformin500);
-    const stopEvent = history.at(-1)!;
+    const stopEvent = history[0];
     expect(stopEvent).toMatchObject({ type: 'stopped', before: { status: 'taking' }, after: { status: 'stopped' } });
     expect((await s.routine.undo(stopEvent.id)).status).toBe('taking');
-    expect((await s.routine.history(M.metformin500)).at(-1)).toMatchObject({ type: 'undone', undoesEventId: stopEvent.id });
+    expect((await s.routine.history(M.metformin500))[0]).toMatchObject({ type: 'undone', undoesEventId: stopEvent.id });
     await rejectsWith(s.routine.undo(stopEvent.id), 'stale');
 
     const first = await s.routine.setStatus(M.dolo650, 'stopped');
     expect(first.status).toBe('stopped');
-    const firstEvent = (await s.routine.history(M.dolo650)).at(-1)!;
+    const firstEvent = (await s.routine.history(M.dolo650))[0];
     await s.routine.setStatus(M.dolo650, 'taking');
     await rejectsWith(s.routine.undo(firstEvent.id), 'stale');
-    expect((await s.routine.history(M.dolo650)).at(-1)?.type).toBe('restarted');
+    expect((await s.routine.history(M.dolo650))[0].type).toBe('restarted');
   });
 
   it('routine.add from a pack photo is behind the verification gate', async () => {

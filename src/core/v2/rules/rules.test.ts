@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { FieldEvidence } from '../../../contract/types';
+import type { FieldDecision, FieldEvidence } from '../../../contract/types';
+import { decideFields } from '../../../contract/review';
 import { lookupProduct } from '../../drugref/lookup';
 import { parsePages, type ParsedDocument, type ParsedLine } from '../reading/parse';
 import { classify, findFacility } from './classify';
-import { matchPatient, readPatientName, sameName } from './patient';
+import { compareNames, matchPatient, readPatientName } from './patient';
 import {
-  applyDecisions,
   applyEvidence,
   buildEvidence,
   CONFIDENCE_THRESHOLD,
@@ -19,6 +19,7 @@ import {
 } from './verify';
 
 const NOW = '2026-11-14T09:00:00+05:30';
+const applyDecisions = (fields: FieldEvidence[], decisions: FieldDecision[], now: string) => decideFields(fields, decisions, now, '2026-11-14');
 let n = 0;
 const ctx = { now: NOW, newId: () => `ev-${(n += 1)}` };
 
@@ -49,15 +50,15 @@ describe('patient', () => {
   });
 
   it('matches across case, titles, order and initials, never different first names', () => {
-    expect(sameName('ramesh iyer', 'Ramesh Iyer')).toBe(true);
-    expect(sameName('Mr. R. Iyer', 'Ramesh Iyer')).toBe(true);
-    expect(sameName('Iyer Ramesh', 'Ramesh Iyer')).toBe(true);
-    expect(sameName('Ramesh', 'Ramesh Iyer')).toBe(true);
-    expect(sameName('Ramesh Iyer', 'R Iyer')).toBe(true);
-    expect(sameName('Lakshmi Iyer', 'Ramesh Iyer')).toBe(false);
-    expect(sameName('R. K.', 'Ramesh Kumar')).toBe(false);
-    expect(sameName('Smt.', 'Ramesh Iyer')).toBe(false);
-    expect(sameName('Ramesh Venkat Iyer', 'Ramesh Iyer')).toBe(true);
+    expect(compareNames('ramesh iyer', 'Ramesh Iyer')).toBe('match');
+    expect(compareNames('Iyer Ramesh', 'Ramesh Iyer')).toBe('match');
+    expect(compareNames('Ramesh Venkat Iyer', 'Ramesh Iyer')).toBe('match');
+    // An initial, a given name or a title alone could be a relative: asked, never assumed.
+    expect(compareNames('Mr. R. Iyer', 'Ramesh Iyer')).toBe('uncertain');
+    expect(compareNames('Ramesh', 'Ramesh Iyer')).toBe('uncertain');
+    expect(compareNames('R. K.', 'Ramesh Kumar')).toBe('uncertain');
+    expect(compareNames('Smt.', 'Ramesh Iyer')).toBe('uncertain');
+    expect(compareNames('Lakshmi Iyer', 'Ramesh Iyer')).toBe('mismatch');
     expect(matchPatient(null, 'Ramesh Iyer')).toBe('not_found');
     expect(matchPatient('Shri Ramesh Iyer', 'Ramesh Iyer')).toBe('match');
     expect(matchPatient('Lakshmi Iyer', 'Ramesh Iyer')).toBe('mismatch');
@@ -223,8 +224,8 @@ describe('decisions, merging and verified lines', () => {
     expect(find(next, 'strength', 1, 0)).toMatchObject({ value: '75', status: 'user_corrected', reviewedAt: NOW, raw: '7? mg' });
     expect(find(next, 'document_date')).toMatchObject({ status: 'user_confirmed', value: '2026-11-13' });
     expect(find(next, 'patient_name')).toMatchObject({ status: 'unknown', value: null });
-    expect(() => applyDecisions(fields, [{ evidenceId: strength.id, action: 'correct', value: ' ' }], NOW)).toThrow('A correction needs a value.');
-    expect(() => applyDecisions(fields, [{ evidenceId: 'nope', action: 'confirm' }], NOW)).toThrow('Unknown field nope');
+    expect(() => applyDecisions(fields, [{ evidenceId: strength.id, action: 'correct', value: ' ' }], NOW)).toThrow('Please type the correct value.');
+    expect(() => applyDecisions(fields, [{ evidenceId: 'nope', action: 'confirm' }], NOW)).toThrow('This value is not part of this record.');
   });
 
   it('a re-read keeps every human decision and refreshes the rest', () => {
@@ -257,15 +258,15 @@ describe('decisions, merging and verified lines', () => {
       { evidenceId: find(fields, 'strength', 1, 0).id, action: 'correct', value: '75' },
       { evidenceId: find(fields, 'frequency', 1).id, action: 'correct', value: '2' },
       { evidenceId: find(fields, 'instruction', 1).id, action: 'correct', value: '1 tablet, twice a day' },
-      { evidenceId: find(fields, 'unit', 1, 0).id, action: 'correct', value: 'not-a-unit' },
+      { evidenceId: find(fields, 'unit', 1, 0).id, action: 'correct', value: 'mg' },
     ], NOW);
     expect(applyEvidence(lines, corrected)[1]).toMatchObject({
       productName: 'Aspirin 75 mg', ingredients: [{ name: 'aspirin', strength: 75, unit: 'mg' }], dosesPerDay: 2, instruction: '1 tablet, twice a day',
     });
-    // Extracted (not yet reviewed) values never change a line; an unreadable correction is ignored.
+    // Extracted (not yet reviewed) values never change a line; a correction that is not a number is refused.
     expect(applyEvidence(lines, fields)).toEqual(lines);
-    const odd = applyDecisions(fields, [{ evidenceId: find(fields, 'strength', 0, 0).id, action: 'correct', value: 'ten' }], NOW);
-    expect(applyEvidence(lines, odd)[0].ingredients[0].strength).toBe(10);
+    expect(() => applyDecisions(fields, [{ evidenceId: find(fields, 'strength', 0, 0).id, action: 'correct', value: 'ten' }], NOW)).toThrow('Type the strength as a number');
+    expect(() => applyDecisions(fields, [{ evidenceId: find(fields, 'unit', 1, 0).id, action: 'correct', value: 'not-a-unit' }], NOW)).toThrow('Choose one of these units');
   });
 
   it('soft reference warning only for weaker entries that disagree', () => {

@@ -2,6 +2,7 @@
 // derived from what causes it, so it stays the same while the condition lasts.
 // Reviews of prescriptions are never listed: a skipped or dismissed review stays on its document.
 import type { AttentionItem, DocumentRecord, FieldEvidence, RoutineMedicine } from '../../../contract/types';
+import { isOwnerPending } from '../../../contract/review';
 import { duplicateGroups } from '../../rules/totals';
 
 export const DUPLICATE_WORDING = 'These medicines may contain the same active ingredient. Please verify them with a pharmacist or prescriber.';
@@ -30,17 +31,17 @@ export function attentionItems(input: {
 
   // "Yes, it is this profile's" is recorded on the patient-name evidence (contract request UI v2-7):
   // the name on the paper stays a mismatch, but the question has been answered.
-  const nameAnswered = new Set(
-    input.evidence.filter((e) => e.field === 'patient_name' && (e.status === 'user_confirmed' || e.status === 'user_corrected')).map((e) => e.documentId),
-  );
+  const pendingOwner = new Set(documents.filter((d) => isOwnerPending(d, input.evidence)).map((d) => d.id));
   for (const doc of documents) {
-    if (doc.source === 'email' && doc.patientMatch === 'mismatch' && !nameAnswered.has(doc.id)) {
+    if (pendingOwner.has(doc.id)) {
       items.push({
         id: `unassigned_import:${doc.id}`,
         kind: 'unassigned_import',
         title: `Whose record is "${doc.title}"?`,
         body: doc.patientNameRead
-          ? `The name on it is ${doc.patientNameRead}. Choose whose record it is, or remove it.`
+          ? doc.patientMatch === 'uncertain'
+            ? `It only says ${doc.patientNameRead}, which is not enough to tell. Choose whose record it is, or remove it.`
+            : `The name on it is ${doc.patientNameRead}. Choose whose record it is, or remove it.`
           : 'Choose whose record it is, or remove it.',
         documentId: doc.id,
         medicineIds: [],
@@ -49,6 +50,8 @@ export function attentionItems(input: {
   }
 
   for (const doc of documents) {
+    // Whose record it is comes first; its values are checked once that is settled.
+    if (pendingOwner.has(doc.id)) continue;
     const flagged = input.evidence.filter((e) => e.documentId === doc.id && e.status === 'needs_verification');
     if (flagged.length === 0) continue;
     items.push({

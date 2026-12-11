@@ -96,6 +96,20 @@ describe('sharing a snapshot, end to end', () => {
     expect(await decryptJson({ ciphertext: row.ciphertext, iv: row.iv }, key)).toEqual({ v: 2, snapshot });
   });
 
+  it('the doctor sees the lines of a prescription that nobody has checked yet', async () => {
+    const { record } = await phone.documents.add(IDS.ramesh, new File(['%PDF-1.4 x'], 'rx.pdf', { type: 'application/pdf' }), { source: 'upload', title: 'Heart prescription' });
+    await phone.documents.update(record.id, { kind: 'prescription', clinicalDate: '2026-11-13' });
+    await phoneDb.fieldEvidence.put({
+      id: 'ev', documentId: record.id, profileId: IDS.ramesh, lineIndex: 0, ingredientIndex: null, field: 'strength', value: null, raw: '7? mg',
+      source: 'ocr', status: 'review_required', confidence: 0.4, page: 1, sourceBox: null, reason: 'unclear digits', normalised: false, correctedFrom: null, reviewedAt: null,
+    } as never);
+    await phone.prescriptions.save(record.id, IDS.prescribers.rao, [{ lineIndex: 0, productName: 'Aspirin 7? mg', ingredients: [], form: 'tablet', dosesPerDay: 1, instruction: '', warnings: [] }]);
+    const snapshot = await phone.passport.snapshot(IDS.ramesh, 'share');
+    expect(snapshot.passport.unresolved).toHaveLength(1);
+    const { id, key } = linkParts((await phone.sharing.create(snapshot.id, 2)).url);
+    expect((await doctor.sharing.open(id, key)).passport.unresolved).toEqual(snapshot.passport.unresolved);
+  });
+
   it('a later routine change never alters what the link shows', async () => {
     const snapshot = await phone.passport.snapshot(IDS.ramesh, 'share');
     const link = await phone.sharing.create(snapshot.id, 1);

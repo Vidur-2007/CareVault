@@ -20,11 +20,12 @@ import { mockLabText } from './labText';
 import * as T from '../../../contract/types';
 import { placeholderPdf } from '../placeholderPdf';
 import { migrateV1, type V1MockData } from './migrate';
-import { attentionItems, getProfile, livePassport } from './passport';
+import { assertBirthYear, assertLength, decideFields, isOwnerPending, isReviewed, LIMITS } from '../../../contract/review';
+import { attentionItems, getProfile, livePassport, ownDocuments, withOwner } from './passport';
 import { GMAIL_ATTACHMENTS, attachmentDetails, readDocument } from './reading';
 import {
   applyEvidence, changeStatus, computeRows, createEntry, decide, evidenceOf, getMedicine, ingredientTotals,
-  nextVisit, noDifferences, rebuildLines, recordEvent, refreshProposal, revisionOf, undoEvent,
+  keptQuestions, nextVisit, noDifferences, rebuildLines, recordEvent, refreshProposal, revisionOf, undoEvent,
 } from './routine';
 import { ask, byClinicalDate, searchRecords } from './search';
 import { emptyState, seedSample, type MockCtx, type MockState, type StoredProposal } from './state';
@@ -41,7 +42,7 @@ export interface MockV2Options {
 
 type Group =
   | 'profiles' | 'documents' | 'reading' | 'prescriptions' | 'routine' | 'health' | 'attention' | 'records'
-  | 'visits' | 'passport' | 'sharing' | 'gmail' | 'backup' | 'settings' | 'labs';
+  | 'visits' | 'passport' | 'sharing' | 'gmail' | 'backup' | 'settings' | 'labs' | 'device';
 
 type Special = 'stale' | 'locked' | 'cloud_consent' | 'verification';
 
@@ -134,6 +135,8 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
     return result;
   }
 
+  let persisted: boolean | null = false;
+
   // ---------- lookups ----------
 
   const getDoc = (id: T.ID) => state.documents.find((d) => d.id === id) ?? notFound('record');
@@ -150,6 +153,25 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         return d ? { ...r, takenOn: d.clinicalDate } : r;
       })
       .sort(labOrder);
+
+  /** As in the core: nothing is done with a record until it is known whose it is. */
+  const assertOwned = (d: T.DocumentRecord) => {
+    if (isOwnerPending(d, evidenceOf(ctx, d.id))) throw new T.ServiceError('verification_required', 'Say whose record this is first.');
+  };
+
+  function checkProfile(p: Pick<T.Profile, 'name' | 'relation' | 'birthYear' | 'caregiverName' | 'caregiverRelation' | 'emergencyContact'>) {
+    if (!p.name.trim()) throw new T.ServiceError('unknown', 'Please enter a name.');
+    for (const [value, what] of [[p.name, 'The name'], [p.relation, 'The relation'], [p.caregiverName, 'The name of the caregiver'], [p.caregiverRelation, 'The relation']] as const) assertLength(value, LIMITS.name, what);
+    assertLength(p.emergencyContact ?? '', LIMITS.contact, 'The emergency contact');
+    assertBirthYear(p.birthYear, deviceToday());
+  }
+
+  /** Turns off links that still work. 'sharing' in the failure switch makes it fail, as offline would. */
+  function turnOffLinks(profileId: T.ID | null) {
+    const active = state.shares.filter((s) => (profileId === null || s.link.profileId === profileId) && !s.link.revoked && Date.parse(s.link.expiresAt) > Date.now());
+    if (active.length > 0 && failing('sharing')) throw new T.ServiceError('network', 'The server could not be reached. Check the connection and try again.');
+    for (const s of active) s.link.revoked = true;
+  }
 
   /** Stores the original first, as pending_review, with its hash (9.1). */
   async function addDocument(
@@ -210,16 +232,38 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
     profiles: {
       list: () => read('profiles', () => state.profiles),
       create: (input) => write('profiles', () => {
-        if (!input.name.trim()) throw new T.ServiceError('unknown', 'Please enter a name.');
+        checkProfile(input);
         const profile: T.Profile = { ...input, name: input.name.trim(), bloodGroup: input.bloodGroup?.trim() || null, id: ctx.newId(), createdAt: ctx.now() };
         state.profiles.push(profile);
         state.revisions.set(profile.id, 0);
         return profile;
       }),
       update: (id, patch) => write('profiles', () => {
+        checkProfile({ ...getProfile(ctx, id), ...patch });
         const p = Object.assign(getProfile(ctx, id), patch);
         if ('bloodGroup' in patch) p.bloodGroup = patch.bloodGroup?.trim() || null;
         return p;
+      }),
+      remove: (id, opts) => write('profiles', () => {
+        getProfile(ctx, id);
+        if (!opts?.leaveLinks) turnOffLinks(id);
+        const documentIds = new Set(state.documents.filter((d) => d.profileId === id).map((d) => d.id));
+        const others = <R extends { profileId: T.ID | null }>(rows: R[]) => rows.filter((r) => r.profileId !== id);
+        state.lines = state.lines.filter((l) => !documentIds.has(l.documentId));
+        for (const doc of documentIds) for (const map of [state.files, state.fileNames, state.savedInput] as Map<T.ID, unknown>[]) map.delete(doc);
+        state.profiles = state.profiles.filter((p) => p.id !== id);
+        state.prescribers = others(state.prescribers);
+        state.documents = others(state.documents);
+        state.evidence = others(state.evidence);
+        state.routine = others(state.routine);
+        state.events = others(state.events);
+        state.health = others(state.health);
+        state.visits = others(state.visits);
+        state.labResults = others(state.labResults);
+        state.snapshots = others(state.snapshots);
+        state.proposals = state.proposals.filter((p) => p.proposal.profileId !== id);
+        state.shares = state.shares.filter((s) => s.link.profileId !== id);
+        state.revisions.delete(id);
       }),
       loadSampleProfile: () => write('profiles', () => seedSample(state)),
       prescribers: (profileId) => read('profiles', () => state.prescribers.filter((p) => p.profileId === profileId)),
@@ -237,11 +281,12 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
 
     documents: {
       add: (profileId, file, meta) => write('documents', () => addDocument(profileId, file, meta)),
-      get: (id) => read('documents', () => getDoc(id)),
+      get: (id) => read('documents', () => withOwner(ctx, getDoc(id))),
       list: (profileId) => read('documents', () =>
-        state.documents.filter((d) => d.profileId === profileId).sort(byClinicalDate('newest'))),
+        state.documents.filter((d) => d.profileId === profileId).map((d) => withOwner(ctx, d)).sort(byClinicalDate('newest'))),
       update: (id, patch) => write('documents', () => {
         const d = getDoc(id);
+        if (patch.title !== undefined) assertLength(patch.title, LIMITS.title, 'The title');
         Object.assign(d, patch);
         if (patch.clinicalDate !== undefined) {
           d.dateSource = patch.clinicalDate === null ? 'unknown' : 'user';
@@ -252,7 +297,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
               : { status: 'user_corrected', value: patch.clinicalDate, reviewedAt: ctx.now() });
           }
         }
-        return d;
+        return withOwner(ctx, d);
       }),
       file: async (id) => {
         await delay();
@@ -261,7 +306,10 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         const blob = state.files.get(id) ?? (await sampleFile(d));
         return { ...clone(d), blob };
       },
-      fileRecord: (id) => write('documents', () => Object.assign(getDoc(id), { state: 'filed' as const })),
+      fileRecord: (id) => write('documents', () => {
+        assertOwned(getDoc(id));
+        return Object.assign(getDoc(id), { state: 'filed' as const });
+      }),
       remove: (id) => write('documents', () => {
         const d = getDoc(id);
         const at = ctx.now();
@@ -289,18 +337,20 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         const d = getDoc(id);
         getProfile(ctx, profileId);
         if (d.profileId !== profileId) {
+          for (const m of state.routine.filter((x) => x.sourceDocumentId === id)) m.sourceDocumentId = null;
+          for (const v of state.visits) v.sharedDocumentIds = v.sharedDocumentIds.filter((x) => x !== id);
+          state.proposals = state.proposals.filter((p) => p.proposal.documentId !== id);
           d.profileId = profileId;
           d.prescriberId = null;
+          d.patientMatch = 'not_found';
           for (const e of evidenceOf(ctx, id)) e.profileId = profileId;
           for (const r of state.labResults.filter((x) => x.documentId === id)) r.profileId = profileId;
         }
-        // The user said whose record it is, so it no longer counts as a mismatch. Contract request
-        // v2-4 (provisional): this also settles the patient name evidence.
-        if (d.patientMatch === 'mismatch') d.patientMatch = 'match';
-        for (const e of evidenceOf(ctx, id).filter((x) => x.field === 'patient_name')) {
+        // Saying whose record it is answers the question; the name on the paper stays what it is.
+        for (const e of evidenceOf(ctx, id).filter((x) => x.field === 'patient_name' && x.status !== 'user_corrected')) {
           Object.assign(e, { status: 'user_confirmed', reviewedAt: ctx.now() });
         }
-        return d;
+        return withOwner(ctx, d);
       }),
       fields: (id) => read('documents', () => {
         getDoc(id);
@@ -308,19 +358,8 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
       }),
       reviewFields: (id, decisions) => write('documents', () => {
         getDoc(id);
-        const evidence = evidenceOf(ctx, id);
-        const work = decisions.map((decision) => {
-          const e = evidence.find((x) => x.id === decision.evidenceId) ?? notFound('value');
-          if (decision.action === 'correct' && (decision.value === undefined || decision.value.trim() === '')) {
-            throw new T.ServiceError('unknown', 'Please type the correct value.');
-          }
-          return { e, decision };
-        });
-        for (const { e, decision } of work) {
-          e.status = decision.action === 'confirm' ? 'user_confirmed' : decision.action === 'correct' ? 'user_corrected' : 'unknown';
-          if (decision.action === 'correct') e.value = decision.value!.trim();
-          e.reviewedAt = ctx.now();
-        }
+        const next = decideFields(evidenceOf(ctx, id), decisions, ctx.now(), deviceToday());
+        state.evidence = state.evidence.map((e) => next.find((x) => x.id === e.id) ?? e);
         if (state.savedInput.has(id)) rebuildLines(ctx, id);
         return evidenceOf(ctx, id);
       }),
@@ -344,6 +383,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
       save: (documentId, prescriberId, lines) => write('prescriptions', () => {
         const d = getDoc(documentId);
         if (!state.prescribers.some((p) => p.id === prescriberId && p.profileId === d.profileId)) notFound('doctor');
+        assertOwned(d);
         const input = clone(lines).sort((a, b) => a.lineIndex - b.lineIndex);
         const linesKey = JSON.stringify({ prescriberId, input: input.map((l) => ({ ...l, warnings: [] })) });
         Object.assign(d, { kind: 'prescription' as const, prescriberId });
@@ -354,14 +394,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
           refreshProposal(ctx, existing);
           return { lines: state.lines.filter((l) => l.documentId === documentId).sort((a, b) => a.lineIndex - b.lineIndex), proposal: existing.proposal };
         }
-        // As in the core: values of the saved lines that were read cleanly ('extracted') and shown to
-        // the user without a flag count as reviewed. Flagged values still need their check.
-        const savedIndexes = new Set(input.map((l) => l.lineIndex));
-        for (const e of evidenceOf(ctx, documentId)) {
-          if (e.status === 'extracted' && e.lineIndex !== null && savedIndexes.has(e.lineIndex)) {
-            Object.assign(e, { status: 'user_confirmed', reviewedAt: ctx.now() });
-          }
-        }
+        // As in the core: saving confirms nothing. Only what the user compared with the paper is checked.
         state.savedInput.set(documentId, input);
         const saved = rebuildLines(ctx, documentId);
         const id = ctx.newId();
@@ -384,22 +417,20 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
     routine: {
       list: (profileId) => read('routine', () => state.routine.filter((m) => m.profileId === profileId)),
       get: (id) => read('routine', () => getMedicine(ctx, id)),
-      history: (medicineId) => read('routine', () => state.events.filter((e) => e.medicineId === medicineId)),
-      profileHistory: (profileId) => read('routine', () => state.events.filter((e) => e.profileId === profileId)),
+      history: (medicineId) => read('routine', () => state.events.filter((e) => e.medicineId === medicineId).reverse()),
+      profileHistory: (profileId) => read('routine', () => state.events.filter((e) => e.profileId === profileId).reverse()),
       revision: (profileId) => read('routine', () => revisionOf(ctx, profileId)),
       add: (profileId, input, opts) => write('routine', () => {
         getProfile(ctx, profileId);
         if (!input.productName.trim()) throw new T.ServiceError('unknown', 'Please enter the medicine name.');
         let values = input;
         if (opts.documentId !== null) {
-          getDoc(opts.documentId);
-          // The gate (9.2), as in the core: refused while a value of the document still needs
-          // verification or was left unknown. Values read cleanly and shown count as reviewed.
+          assertOwned(getDoc(opts.documentId));
+          // The gate (9.2), as in the core: refused until every value was compared with the original.
           const evidence = evidenceOf(ctx, opts.documentId);
-          if (on('verification') || evidence.some((e) => e.lineIndex !== null && (e.status === 'needs_verification' || e.status === 'unknown'))) {
-            throw new T.ServiceError('verification_required', 'Check the highlighted value first.');
+          if (on('verification') || evidence.some((e) => e.lineIndex !== null && !isReviewed(e))) {
+            throw new T.ServiceError('verification_required', 'Check this line against the original first.');
           }
-          for (const e of evidence) if (e.status === 'extracted') Object.assign(e, { status: 'user_confirmed', reviewedAt: ctx.now() });
           // Contract request v2-1 (provisional): reviewed evidence wins over the values passed in.
           const applied = applyEvidence({ ...input, lineIndex: 0, warnings: [] }, evidence);
           values = { productName: applied.productName, ingredients: applied.ingredients, form: applied.form, dosesPerDay: applied.dosesPerDay, instruction: applied.instruction };
@@ -451,7 +482,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         const p = stored.proposal;
         if (on('stale') || expectedRevision !== revisionOf(ctx, p.profileId)) {
           refreshProposal(ctx, stored);
-          throw new T.ServiceError('stale', 'The routine changed since this was prepared. It has been refreshed.');
+          throw new T.ServiceError('stale', 'The medicine list changed since this was prepared. It has been refreshed.');
         }
         refreshProposal(ctx, stored);
         return decide(ctx, stored, decisions, { gateAll: on('verification') });
@@ -565,6 +596,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         const existing = visit.id ? state.visits.find((v) => v.id === visit.id) : undefined;
         if (existing) return Object.assign(existing, clone(visit));
         const created: T.Visit = { ...clone(visit), id: visit.id ?? ctx.newId() };
+        created.questions.push(...keptQuestions(ctx, created));
         state.visits.push(created);
         return created;
       }),
@@ -581,7 +613,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
       }),
       setSharedDocuments: (visitId, documentIds) => write('visits', () => {
         const v = getVisit(visitId);
-        v.sharedDocumentIds = [...new Set(documentIds)].filter((id) => state.documents.some((d) => d.id === id && d.profileId === v.profileId));
+        v.sharedDocumentIds = [...new Set(documentIds)].filter((id) => ownDocuments(ctx, v.profileId).some((d) => d.id === id));
         return v;
       }),
     },
@@ -671,13 +703,18 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
           // The date printed on the report; the receipt time never becomes the clinical date (9.1).
           clinicalDate: details.clinicalDate, dateSource: details.clinicalDate ? 'document' : 'unknown',
         } satisfies Partial<T.DocumentRecord>);
+        state.evidence.push({
+          id: `ev-${result.record.id}-patient`, profileId, documentId: result.record.id, field: 'patient_name', lineIndex: null, ingredientIndex: null, page: 1,
+          raw: details.patientNameRead, value: details.patientNameRead, status: details.patientMatch === 'match' ? 'extracted' : 'needs_verification',
+          reasons: [], source: 'pdf_text', confidence: null, region: null, reviewedAt: null,
+        });
         state.gmail.imported.add(`${profileId}:${messageId}:${attachmentId}`);
-        return result;
+        return { ...result, record: withOwner(ctx, result.record) };
       }),
     },
 
     backup: {
-      export: (passphrase) => read('backup', async () => {
+      export: (passphrase) => write('backup', async () => {
         if (passphrase.length < 8) throw new T.ServiceError('bad_passphrase', 'Use a passphrase of at least 8 characters.');
         const check = await sha256Hex(new Blob([`carevault-mock:${passphrase}`]));
         const files: Record<string, { type: string; data: string }> = {};
@@ -686,6 +723,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
           ...state, files: undefined, fileNames: [...state.fileNames], savedInput: [...state.savedInput],
           revisions: [...state.revisions], gmail: { connected: state.gmail.connected, imported: [...state.gmail.imported] },
         };
+        state.settings.lastBackupAt = ctx.now();
         const payload = { format: BACKUP_FORMAT, version: 2, check, data, files };
         return new Blob([JSON.stringify(payload)], { type: 'application/json' });
       }),
@@ -725,6 +763,18 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
       get: () => read('settings', () => state.settings),
       setCloudReadingAllowed: (value) => write('settings', () => {
         state.settings.cloudReadingAllowed = value;
+      }),
+      setCloudCode: (code) => write('settings', () => {
+        state.settings.cloudCodeSaved = Boolean(code?.trim());
+      }),
+    },
+
+    device: {
+      storage: () => read('device', () => ({ persisted: persisted })),
+      keepStorage: () => write('device', () => ({ persisted: (persisted = true) })),
+      eraseAll: (opts) => write('device', () => {
+        if (!opts?.leaveLinks) turnOffLinks(null);
+        state = emptyState();
       }),
     },
 

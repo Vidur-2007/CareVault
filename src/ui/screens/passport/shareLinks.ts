@@ -4,8 +4,34 @@
 import type { PassportSnapshot, ShareLink } from '../../../contract/types';
 import { formatDate } from '../../lib/format';
 
-/** Exact wording of UI spec 4.11. */
-export const SHARE_EXPLANATION = 'The passport is encrypted on this device. Anyone with the link can read it until it expires.';
+export const SHARE_EXPLANATION = 'The passport is encrypted on this device. Anyone who has the link can read it until it expires, including anyone it is forwarded to.';
+/** What turning a link off can and cannot do. */
+export const REVOKE_LIMIT = 'Turning a link off stops it from opening again. It cannot take back what someone already saw, printed or saved.';
+
+/** What the link shows, item by item, in the order of the page: read before the link is made. */
+export function sharedContents(p: PassportSnapshot['passport']): { label: string; value: string }[] {
+  const out: { label: string; value: string }[] = [
+    { label: 'Patient', value: `${p.patientName}${p.patientAge !== null ? `, ${p.patientAge}` : ''}` },
+    { label: 'Emergency contact', value: p.emergencyContact ?? 'Not added' },
+    { label: 'Prepared by', value: p.preparedBy },
+  ];
+  const add = (label: string, items: string[]) => {
+    if (items.length) out.push({ label, value: items.join(', ') });
+  };
+  if (p.visit) add('Next visit', [`${p.visit.prescriberName}, ${formatDate(p.visit.at)}`]);
+  out.push({ label: 'Allergies', value: p.allergies.state === 'listed' ? p.allergies.items.join(', ') : p.allergies.state === 'none_known' ? 'No known allergies' : 'Not recorded' });
+  out.push({ label: 'Medicines reported as taken', value: p.currentMedicines.map((m) => m.productName).join(', ') || 'None' });
+  add('On a prescription, not settled', (p.unresolved ?? []).map((u) => `${u.label} (${u.reason})`));
+  add('Current use not confirmed', p.unconfirmed.map((u) => u.productName));
+  add('Conditions', p.conditions);
+  add('Procedures', p.procedures);
+  add('Flags', p.flags.length ? [`${p.flags.length} possible duplicate ${p.flags.length === 1 ? 'ingredient' : 'ingredients'}`] : []);
+  add('Recent changes', p.recentChanges.length ? [`${p.recentChanges.length} in the last 90 days`] : []);
+  add('Questions for the doctor', p.questions);
+  add('Report names', p.documents.map((d) => d.title));
+  out.push({ label: 'Original files', value: 'Not included. Only the names of the reports are listed.' });
+  return out;
+}
 export const SHARE_UPLOAD_MESSAGE = 'Uploading the encrypted passport';
 
 export const EXPIRY_HOURS = ['2', '8', '24'] as const;

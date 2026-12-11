@@ -70,7 +70,7 @@ export function DocumentThumbnail({ document: doc }: { document: Pick<DocumentRe
           {isImage ? <ImageIcon className="size-10" /> : <FileText className="size-10" />}
         </div>
       )}
-      {isPdf && <canvas ref={canvas} aria-hidden className={status === 'ready' ? 'block bg-white' : 'hidden'} />}
+      {isPdf && <canvas ref={canvas} aria-hidden className={status === 'ready' ? 'block max-w-full bg-white' : 'hidden'} />}
       {isImage && <img ref={img} alt="" className={status === 'ready' ? 'h-full w-full object-cover' : 'hidden'} />}
     </div>
   );

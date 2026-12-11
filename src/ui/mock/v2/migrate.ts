@@ -104,6 +104,6 @@ export function migrateV1(state: MockState, data: V1MockData, now: string, newId
     key: s.key, legacyPassport: wrapV1Passport(s.passport),
     link: { id: s.link.id, profileId: null, snapshotId: null, url: s.link.url, createdAt: null, expiresAt: s.link.expiresAt, revoked: s.link.revoked },
   }));
-  state.settings = { cloudReadingAllowed: data.settings?.cloudReadingAllowed ?? false };
+  state.settings = { lastBackupAt: null, cloudCodeSaved: false, cloudReadingAllowed: data.settings?.cloudReadingAllowed ?? false };
   for (const p of state.profiles) state.revisions.set(p.id, 1);
 }

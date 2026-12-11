@@ -1,5 +1,5 @@
 // Add a record, UI spec 4.4: one flow for camera, file and Gmail. The original is saved first
-// (documents.add), so leaving at any later step keeps it as "Not yet filed".
+// (documents.add), so leaving at any later step keeps it as "Not added yet".
 //   capture → saved (duplicate?) → reading (consent? locked?) → details → check the values →
 //   prescription: save prescription | pack photo: add to the routine? | other: file it → done
 import { ArrowLeft, CircleCheck, FileWarning } from 'lucide-react';
@@ -19,8 +19,11 @@ import { ReadingProgress } from '../components/ReadingProgress';
 import { toServiceError } from '../hooks/toServiceError';
 import { useCloudNotice, useProfile, useServices, useToast } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { keepRecords } from '../lib/device';
 import { formatDate } from '../lib/format';
 import { pronounsFor, verb } from '../lib/pronouns';
+import { isSampleProfile } from '../lib/today';
+import { lineReviewed } from '../../contract/review';
 import { carryDecisions, isPack, linesWithChecks, needsCheck } from './records/checkText';
 import { CheckValues } from './records/CheckValues';
 import { CaptureStep } from './records/add/CaptureStep';
@@ -41,7 +44,7 @@ type Step =
   | { name: 'readError'; record: DocumentRecord; message: string }
   | { name: 'details'; record: DocumentRecord; notice: DetailsNotice }
   | { name: 'check'; record: DocumentRecord; after: After }
-  | { name: 'prescription'; record: DocumentRecord; lines: ExtractedLine[] }
+  | { name: 'prescription'; record: DocumentRecord; lines: ExtractedLine[]; unchecked: ReadonlySet<number> }
   | { name: 'pack'; record: DocumentRecord; line: ExtractedLine }
   | { name: 'file'; record: DocumentRecord }
   | { name: 'done'; record: DocumentRecord; message: string; proposal?: RoutineProposal | null };
@@ -78,6 +81,20 @@ export function AddRecordScreen() {
       cancelled = true;
     };
   }, [services, retakeId, pid]);
+
+  // "Finish adding it" on a record's page arrives with ?resume=<id>: the file is read again, and
+  // every answer already given is kept.
+  const resumeId = params.get('resume');
+  useEffect(() => {
+    if (!resumeId) return;
+    let cancelled = false;
+    services.documents.get(resumeId).then((d) => !cancelled && d.profileId === pid && void read(d), () => {});
+    return () => {
+      cancelled = true;
+    };
+    // Once per link: reading again after each render would start the flow over.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [services, resumeId, pid]);
 
   // Each step change moves focus to the step's heading, for screen readers and keyboards.
   useEffect(() => {
@@ -134,6 +151,7 @@ export function AddRecordScreen() {
     setStep({ name: 'saving' });
     try {
       afterSaved(await services.documents.add(pid, file, { source }));
+      if (!isSampleProfile(pid)) void keepRecords(services);
     } catch (err) {
       fail(err);
       setStep({ name: 'capture' });
@@ -170,7 +188,7 @@ export function AddRecordScreen() {
 
   function goAfter(record: DocumentRecord, after: After, fields: FieldEvidence[]) {
     const lines = linesWithChecks(candidate?.lines ?? [], fields);
-    if (after === 'prescription') setStep({ name: 'prescription', record, lines });
+    if (after === 'prescription') setStep({ name: 'prescription', record, lines, unchecked: new Set(lines.map((l) => l.lineIndex).filter((i) => fields.some((e) => e.lineIndex === i) && !lineReviewed(fields, i))) });
     else if (after === 'pack') setStep({ name: 'pack', record, line: lines[0] });
     else setStep({ name: 'file', record });
   }
@@ -305,6 +323,7 @@ export function AddRecordScreen() {
             record={step.record}
             candidate={candidate}
             notice={step.notice}
+            resumed={step.record.id === resumeId}
             onSaved={(r) => void detailsSaved(r)}
             onGone={(message) => {
               toast.show({ message, tone: 'success' });
@@ -318,7 +337,11 @@ export function AddRecordScreen() {
       title = 'Check the values';
       body = (
         <div className="flex flex-col gap-4">
-          <p className="max-w-2xl text-ink-2">Some values could not be read clearly. Compare each one with the original.</p>
+          <p className="max-w-2xl text-ink-2">
+            {step.after === 'file'
+              ? 'One thing could not be read clearly. Compare it with the original.'
+              : 'Compare each medicine with the original. One tap is enough when a line is right. A value that is not clear asks for its own answer.'}
+          </p>
           <CheckValues
             documentId={step.record.id}
             saveLabel="Save the checks and continue"
@@ -338,6 +361,7 @@ export function AddRecordScreen() {
       body = (
         <PrescriptionEnding
           lines={step.lines}
+          unchecked={step.unchecked}
           busy={busy}
           onSave={async () => {
             setBusy(true);
@@ -346,8 +370,8 @@ export function AddRecordScreen() {
               await fileAndFinish(
                 step.record,
                 proposal
-                  ? 'Prescription saved. Some medicines differ from the current routine. Review them now?'
-                  : 'Prescription saved. No differences with the current routine.',
+                  ? 'Prescription saved. Nothing on the medicine list changed. Say now which of these medicines are really taken?'
+                  : 'Prescription saved. No differences with the current medicine list.',
                 proposal,
               );
             } catch (err) {
@@ -360,7 +384,7 @@ export function AddRecordScreen() {
       );
       break;
     case 'pack':
-      title = 'Add it to the routine?';
+      title = 'Add it to the medicine list?';
       body = (
         <PackEnding
           line={step.line}
@@ -374,8 +398,8 @@ export function AddRecordScreen() {
               }
               await fileAndFinish(
                 step.record,
-                choice === 'taking' ? `${input.productName} is now in the routine.`
-                  : choice === 'uncertain' ? `${input.productName} is in the routine as not confirmed.`
+                choice === 'taking' ? `${input.productName} is now in the medicine list.`
+                  : choice === 'uncertain' ? `${input.productName} is in the medicine list as not confirmed.`
                     : 'The photo is kept in the records.',
               );
             } catch (err) {
@@ -393,18 +417,18 @@ export function AddRecordScreen() {
       );
       break;
     case 'file':
-      title = 'File it?';
+      title = 'Add it to the records?';
       body = (
         <Card>
           <h2 className="font-sans text-card-sm font-semibold">Everything is checked</h2>
-          <p className="mt-2 text-ink-2">File it with the other records. You can still edit the details later.</p>
+          <p className="mt-2 text-ink-2">You can still edit the details later.</p>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
             <Button
               loading={busy}
               onClick={async () => {
                 setBusy(true);
                 try {
-                  await fileAndFinish(step.record, `${step.record.title} is filed.`);
+                  await fileAndFinish(step.record, `${step.record.title} is in the records.`);
                 } catch (err) {
                   fail(err);
                 } finally {
@@ -412,7 +436,7 @@ export function AddRecordScreen() {
                 }
               }}
             >
-              File it
+              Add it
             </Button>
             <Button variant="secondary" to={`/records/${step.record.id}`}>Not now</Button>
           </div>
@@ -455,20 +479,28 @@ export function AddRecordScreen() {
   );
 }
 
-function PrescriptionEnding({ lines, busy, onSave }: { lines: ExtractedLine[]; busy: boolean; onSave: () => void }) {
+function PrescriptionEnding({ lines, unchecked, busy, onSave }: { lines: ExtractedLine[]; unchecked: ReadonlySet<number>; busy: boolean; onSave: () => void }) {
   return (
     <Card as="section" aria-labelledby="rx-title">
       <h2 id="rx-title" className="font-sans text-card-sm font-semibold">Medicines on this prescription</h2>
-      <p className="mt-2 text-ink-2">Saving the prescription never changes the routine. Any differences are shown for you to decide.</p>
+      <p className="mt-2 text-ink-2">Saving the prescription never changes the medicine list. Any differences are shown for you to decide.</p>
       <ul className="mt-4 flex flex-col gap-2">
         {lines.map((l) => (
           <li key={l.lineIndex} className="rounded-panel bg-surface-muted px-4 py-3">
-            <span className="font-semibold text-ink">{l.productName}</span>
+            <span className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-ink [overflow-wrap:anywhere]">{l.productName}</span>
+              {unchecked.has(l.lineIndex) ? <Pill tone="check">Not checked yet</Pill> : <Pill tone="teal">Checked</Pill>}
+            </span>
             <span className="block text-secondary text-ink-2">{l.instruction || 'No instruction read'}</span>
             {l.warnings.map((w) => <span key={w} className="mt-1 block text-secondary text-amber-ink">{w}</span>)}
           </li>
         ))}
       </ul>
+      {unchecked.size > 0 && (
+        <p className="mt-4 text-ink-2">
+          {unchecked.size === 1 ? 'One medicine is' : `${unchecked.size} medicines are`} not checked yet. Saved with the prescription, but not added to any list until you compare {unchecked.size === 1 ? 'it' : 'them'} with the paper.
+        </p>
+      )}
       <Button className="mt-6" onClick={onSave} loading={busy}>Save prescription</Button>
     </Card>
   );
@@ -483,6 +515,7 @@ function PackEnding({ line, busy, takesLabel, onChoose }: {
   const [doses, setDoses] = useState(line.dosesPerDay === null ? '' : String(line.dosesPerDay));
   const [instruction, setInstruction] = useState(line.instruction);
   const [error, setError] = useState<string | null>(null);
+  const unclear = line.ingredients.some((i) => !(i.strength > 0));
   const input = () => {
     const n = doses.trim() ? Number(doses.replace(',', '.')) : null;
     if (n !== null && (!Number.isFinite(n) || n <= 0)) {
@@ -499,20 +532,24 @@ function PackEnding({ line, busy, takesLabel, onChoose }: {
   return (
     <Card as="section" aria-labelledby="pack-title">
       <h2 id="pack-title" className="font-sans text-card-sm font-semibold">{line.productName}</h2>
-      <p className="mt-1 text-ink-2">{line.ingredients.map((i) => `${i.name} ${i.strength} ${i.unit}`).join(' + ')}</p>
+      <p className="mt-1 text-ink-2">
+        {line.ingredients.length === 0 ? 'What it contains is not known, so CareVault cannot check it against the other medicines.'
+          : line.ingredients.map((i) => (i.strength > 0 ? `${i.name} ${i.strength} ${i.unit}` : `${i.name}, strength not known`)).join(' + ')}
+      </p>
       <div className="mt-2 flex flex-wrap gap-2"><Pill tone="grey">From a photo of the pack</Pill></div>
-      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+      {unclear && <p className="mt-4 text-ink-2">It can be added to the list once its strength is known. The photo is kept until then.</p>}
+      <div className={unclear ? 'hidden' : 'mt-5 grid gap-4 sm:grid-cols-2'}>
         <Field label="Doses a day (optional)" hint="How often it is taken is rarely printed on a pack." inputMode="decimal" value={doses} onChange={(e) => setDoses(e.target.value)} error={error} />
         <Field label="How it is taken (optional)" hint="For example: 1 tablet, after dinner" value={instruction} onChange={(e) => setInstruction(e.target.value)} />
       </div>
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-        <Button onClick={() => choose('taking')} loading={busy}>{takesLabel}</Button>
-        <Button variant="secondary" onClick={() => choose('uncertain')} disabled={busy}>Not sure</Button>
+        {!unclear && <Button onClick={() => choose('taking')} loading={busy}>{takesLabel}</Button>}
+        {!unclear && <Button variant="secondary" onClick={() => choose('uncertain')} disabled={busy}>Not sure</Button>}
         <Button variant="secondary" onClick={() => choose('keep')} disabled={busy}>Just keep the photo</Button>
       </div>
       <p className="mt-4 flex items-start gap-2 text-secondary text-ink-3">
         <FileWarning aria-hidden className="mt-0.5 size-4 shrink-0" />
-        Adding it to the routine records what is taken. It is not advice to take it.
+        Adding it to the list records what is taken. It is not advice to take it.
       </p>
     </Card>
   );

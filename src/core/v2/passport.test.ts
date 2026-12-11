@@ -51,6 +51,7 @@ describe('the live passport', () => {
     expect(live.currentMedicines[0]).toEqual({
       productName: 'Amlodipine 10 mg', ingredientsText: 'Amlodipine 10 mg', instruction: '1 tablet, morning',
       prescriberName: 'Dr. Kavita Rao', source: 'caregiver_reported', lastConfirmedOn: '2026-10-30',
+      sourceDocument: { title: 'Cardiology prescription', clinicalDate: '2026-10-28' }, paperCheck: 'checked',
     });
     expect(live.currentMedicines.find((m) => m.productName === 'Dolo 650')).toMatchObject({ prescriberName: null, source: 'from_pack' });
     expect(live.flags).toEqual([`Paracetamol in Dolo 650 and Crocin Advance 500. ${DUPLICATE_WORDING}`]);
@@ -59,10 +60,10 @@ describe('the live passport', () => {
   it('recent changes: the last 90 days, newest first, a replacement told once', async () => {
     const live = await services.passport.live(IDS.ramesh);
     expect(live.recentChanges).toEqual([
-      { kind: 'started', text: 'Started Crocin Advance 500', on: '2026-11-10' },
-      { kind: 'started', text: 'Started Dolo 650', on: '2026-11-10' },
-      { kind: 'started', text: 'Started Rosuvastatin 10 mg', on: '2026-10-30' },
-      { kind: 'changed', text: 'Amlodipine 5 mg replaced by Amlodipine 10 mg', on: '2026-10-30' },
+      { kind: 'started', text: 'Reported taking Crocin Advance 500', on: '2026-11-10' },
+      { kind: 'started', text: 'Reported taking Dolo 650', on: '2026-11-10' },
+      { kind: 'started', text: 'Reported taking Rosuvastatin 10 mg', on: '2026-10-30', prescribedOn: '2026-10-28' },
+      { kind: 'changed', text: 'Amlodipine 5 mg replaced by Amlodipine 10 mg', on: '2026-10-30', prescribedOn: '2026-10-28' },
     ]);
     // Older than 90 days before the sample's today: left out.
     expect(live.recentChanges.some((c) => c.on < '2026-08-16')).toBe(false);
