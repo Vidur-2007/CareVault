@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_IMAGE_BYTES, SYSTEM_INSTRUCTION, userPrompt } from './extract.ts';
-import { createApp } from './index.ts';
+import { createApp, limitsFromEnv, type AppOptions } from './index.ts';
 import { createSupabaseShareStore, hashToken, MAX_CIPHERTEXT_CHARS, type ShareRow, type SupabaseLike } from './share.ts';
 
 /** A stand-in for the Supabase client: just the query shapes share.ts uses, over an array. */
@@ -35,6 +35,15 @@ function fakeSupabase(rows: ShareRow[] = []) {
             limit: async () => ({ data: failing ? null : rows.slice(0, 1), error: error() }),
           };
         },
+        delete() {
+          return {
+            lt: async (column: string, before: string) => {
+              expect(column).toBe('expires_at');
+              if (!failing) for (let i = rows.length - 1; i >= 0; i -= 1) if (rows[i].expires_at < before) rows.splice(i, 1);
+              return { error: error() };
+            },
+          };
+        },
         update(patch: Partial<ShareRow>) {
           return {
             eq: async (_column: string, id: string) => {
@@ -49,20 +58,24 @@ function fakeSupabase(rows: ShareRow[] = []) {
   return { client: client as unknown as SupabaseLike, rows, fail: (value: boolean) => (failing = value) };
 }
 
-function setup(over: { extractor?: Parameters<typeof createApp>[0]['extractor']; rateLimit?: number } = {}) {
+const CODE = 'a-long-test-code';
+
+function setup(over: Partial<AppOptions> = {}) {
   const db = fakeSupabase();
   let time = new Date('2026-11-14T10:00:00.000Z');
   const app = createApp({
-    extractor: over.extractor === undefined ? null : over.extractor,
+    extractor: null,
+    accessCode: CODE,
     shareStore: createSupabaseShareStore(db.client),
     now: () => time,
-    rateLimit: over.rateLimit ?? 1000,
+    rateLimit: 1000,
     staticRoot: null,
+    ...over,
   });
   const json = (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
     app.request(path, {
       method,
-      headers: { 'content-type': 'application/json', ...headers },
+      headers: { 'content-type': 'application/json', 'x-access-code': CODE, ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   return { app, db, json, setTime: (iso: string) => (time = new Date(iso)) };
@@ -149,6 +162,25 @@ describe('share routes', () => {
     expect(db.rows).toHaveLength(1);
   });
 
+  it('deletes passports a week after they expired when a new link is made, and a failure there does not matter', async () => {
+    const { json, db, setTime } = setup();
+    const { id } = (await (await json('POST', '/api/share', share())).json()) as { id: string };
+    setTime('2026-11-20T10:00:00.000Z');
+    await json('POST', '/api/share', share('2026-11-20T12:00:00.000Z'));
+    expect(db.rows).toHaveLength(2);
+    expect((await json('GET', `/api/share/${id}`)).status).toBe(410); // still says that it expired
+    setTime('2026-11-22T10:00:00.000Z');
+    await json('POST', '/api/share', share('2026-11-22T12:00:00.000Z'));
+    expect(db.rows.map((r) => r.id)).not.toContain(id);
+    expect(db.rows).toHaveLength(2);
+  });
+
+  it('stops making links at the daily limit', async () => {
+    const { json } = setup({ sharesPerDay: 1 });
+    expect((await json('POST', '/api/share', share())).status).toBe(201);
+    expect((await json('POST', '/api/share', share())).status).toBe(429);
+  });
+
   it('answers 500 without detail when the database fails, and 503 when sharing is not set up', async () => {
     const { json, db } = setup();
     db.fail(true);
@@ -211,6 +243,34 @@ describe('extract route', () => {
     expect((await json('POST', '/api/extract', image)).status).toBe(503);
   });
 
+  it('refuses a request without the access code, before anything is read', async () => {
+    const extractor = vi.fn(async () => answer);
+    const { json } = setup({ extractor });
+    expect((await json('POST', '/api/extract', image, { 'x-access-code': '' })).status).toBe(401);
+    expect((await json('POST', '/api/extract', image, { 'x-access-code': 'wrong' })).status).toBe(401);
+    const noCode = setup({ extractor, accessCode: null });
+    expect((await noCode.json('POST', '/api/extract', image)).status).toBe(503);
+    expect(extractor).not.toHaveBeenCalled();
+  });
+
+  it('stops at the hourly budget of a caller and the daily budget of everyone', async () => {
+    const extractor = vi.fn(async () => answer);
+    const caller = setup({ extractor, extractPerHour: 2 });
+    for (const status of [200, 200, 429]) expect((await caller.json('POST', '/api/extract', image)).status).toBe(status);
+    caller.setTime('2026-11-14T11:00:00.000Z');
+    expect((await caller.json('POST', '/api/extract', image)).status).toBe(200);
+
+    const everyone = setup({ extractor, extractPerDay: 2, trustedProxies: 1 });
+    const statuses = [];
+    for (const ip of ['1.1.1.1', '2.2.2.2', '3.3.3.3']) statuses.push((await everyone.json('POST', '/api/extract', image, { 'x-forwarded-for': ip })).status);
+    expect(statuses).toEqual([200, 200, 429]);
+  });
+
+  it('gives up on a reader that does not answer', async () => {
+    const { json } = setup({ extractor: () => new Promise(() => {}), extractTimeoutMs: 10 });
+    expect((await json('POST', '/api/extract', image)).status).toBe(504);
+  });
+
   it('logs nothing about a request', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -234,20 +294,51 @@ describe('health, rate limit and unknown routes', () => {
     const down = await app.request('/api/health');
     expect(down.status).toBe(200);
     expect(await down.json()).toMatchObject({ ok: true, shareStore: false });
-    const bare = createApp({ extractor: async () => ({}), shareStore: null, staticRoot: null });
+    const bare = createApp({ extractor: async () => ({}), shareStore: null, accessCode: CODE, staticRoot: null });
     expect(await (await bare.request('/api/health')).json()).toEqual({ ok: true, shareStore: false, cloudReading: true });
+    const noCode = createApp({ extractor: async () => ({}), shareStore: null, staticRoot: null });
+    expect(await (await noCode.request('/api/health')).json()).toMatchObject({ cloudReading: false });
   });
 
-  it('limits each client per minute on every /api route', async () => {
+  const from = (app: ReturnType<typeof createApp>, forwarded: string) => app.request('/api/health', { headers: { 'x-forwarded-for': forwarded } });
+
+  it('limits each client per minute on every /api route, and a made-up forwarding header changes nothing', async () => {
     const { app, setTime } = setup({ rateLimit: 3 });
-    const from = (ip: string) => app.request('/api/health', { headers: { 'x-forwarded-for': `${ip}, 10.0.0.1` } });
-    expect([(await from('1.1.1.1')).status, (await from('1.1.1.1')).status, (await from('1.1.1.1')).status]).toEqual([200, 200, 200]);
-    const blocked = await from('1.1.1.1');
+    for (const ip of ['1.1.1.1', '2.2.2.2', '3.3.3.3']) expect((await from(app, ip)).status).toBe(200);
+    const blocked = await from(app, '4.4.4.4');
     expect(blocked.status).toBe(429);
     expect(blocked.headers.get('retry-after')).toBe('60');
-    expect((await from('2.2.2.2')).status).toBe(200);
     setTime('2026-11-14T10:01:00.000Z');
-    expect((await from('1.1.1.1')).status).toBe(200);
+    expect((await from(app, '1.1.1.1')).status).toBe(200);
+  });
+
+  it('behind one trusted proxy, counts the address that proxy saw, whatever the client wrote before it', async () => {
+    const { app } = setup({ rateLimit: 2, trustedProxies: 1 });
+    expect((await from(app, 'made-up-1, 1.1.1.1')).status).toBe(200);
+    expect((await from(app, 'made-up-2, 1.1.1.1')).status).toBe(200);
+    expect((await from(app, 'made-up-3, 1.1.1.1')).status).toBe(429);
+    expect((await from(app, '2.2.2.2')).status).toBe(200);
+  });
+
+  it('every answer carries the security headers', async () => {
+    const { app } = setup();
+    for (const path of ['/api/health', '/api/nothing', '/api/share/x']) {
+      const { headers } = await app.request(path);
+      const policy = headers.get('content-security-policy') ?? '';
+      expect(policy).toContain("default-src 'self'");
+      expect(policy).toContain("frame-ancestors 'none'");
+      expect(policy).not.toMatch(/'unsafe-eval'|script-src[^;]*'unsafe-inline'|\*/);
+      expect(headers.get('x-content-type-options')).toBe('nosniff');
+      expect(headers.get('referrer-policy')).toBe('no-referrer');
+      expect(headers.get('strict-transport-security')).toContain('max-age=');
+    }
+  });
+
+  it('reads the limits from the environment, and refuses a short access code', () => {
+    expect(limitsFromEnv({})).toMatchObject({ accessCode: null, trustedProxies: 0 });
+    expect(limitsFromEnv({ EXTRACT_ACCESS_CODE: 'short' }).accessCode).toBeNull();
+    expect(limitsFromEnv({ EXTRACT_ACCESS_CODE: ` ${CODE} `, TRUSTED_PROXIES: '1', EXTRACT_PER_DAY: '50' })).toMatchObject({ accessCode: CODE, trustedProxies: 1, extractPerDay: 50 });
+    expect(limitsFromEnv({ TRUSTED_PROXIES: 'yes' }).trustedProxies).toBe(0);
   });
 
   it('unknown API routes give a JSON 404', async () => {

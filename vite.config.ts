@@ -1,8 +1,40 @@
-import { loadEnv } from 'vite';
+import { createReadStream, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { basename, dirname, join } from 'node:path';
+import { loadEnv, type Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
+
+/**
+ * Serves the on-device reader (Tesseract.js worker, engine, English data) from this app at /ocr, in
+ * development and in the build, so no photo is ever read with code from another server.
+ */
+function ocrAssets(): Plugin {
+  const require = createRequire(import.meta.url);
+  const core = dirname(require.resolve('tesseract.js-core/package.json'));
+  const files = [
+    require.resolve('tesseract.js/dist/worker.min.js'),
+    // One of the three is loaded, whichever the phone supports.
+    ...['relaxedsimd-lstm', 'simd-lstm', 'lstm'].map((kind) => join(core, `tesseract-core-${kind}.wasm.js`)),
+    join(dirname(require.resolve('@tesseract.js-data/eng/package.json')), '4.0.0_best_int/eng.traineddata.gz'),
+  ];
+  return {
+    name: 'carevault-ocr-assets',
+    configureServer(server) {
+      server.middlewares.use('/ocr', (req, res, next) => {
+        const file = files.find((f) => `/${basename(f)}` === (req.url ?? '').split('?')[0]);
+        if (!file) return next();
+        res.setHeader('content-type', file.endsWith('.js') ? 'text/javascript' : 'application/octet-stream');
+        createReadStream(file).pipe(res);
+      });
+    },
+    generateBundle() {
+      for (const file of files) this.emitFile({ type: 'asset', fileName: `ocr/${basename(file)}`, source: readFileSync(file) });
+    },
+  };
+}
 
 // FROZEN after Phase 0. Request changes in docs/contract-requests-<side>.md.
 export default defineConfig(({ mode }) => {
@@ -13,6 +45,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
+      ocrAssets(),
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['favicon.svg'],
@@ -31,12 +64,18 @@ export default defineConfig(({ mode }) => {
           ],
         },
         workbox: {
-          // App shell only. OCR models, wasm and sample documents load on demand.
-          globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
-          // The OCR engine (onnxruntime-web worker, OpenCV.js; over 10 MB each) loads on the first
-          // scan and is never precached. Contract request ui #3.
-          globIgnores: ['**/worker-entry-*.js', '**/dist-*.js'],
-          navigateFallbackDenylist: [/^\/api\//],
+          // App shell only: the sample documents and the on-device reader (about 7 MB) load on demand.
+          globPatterns: ['**/*.{js,mjs,css,html,svg,png,ico,woff2}'],
+          globIgnores: ['ocr/**'],
+          navigateFallbackDenylist: [/^\/api\//, /^\/ocr\//],
+          // Once the reader was loaded it stays on the device, so photos are read offline too.
+          runtimeCaching: [
+            {
+              urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/ocr/'),
+              handler: 'CacheFirst',
+              options: { cacheName: 'carevault-ocr', expiration: { maxEntries: 8 } },
+            },
+          ],
         },
       }),
     ],

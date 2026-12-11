@@ -8,6 +8,8 @@ import { z } from 'zod';
 
 export const MAX_CIPHERTEXT_CHARS = 200 * 1024;
 export const MAX_SHARE_MS = 7 * 24 * 60 * 60 * 1000;
+/** How long an expired row stays, so its link can still say that it expired. */
+export const KEEP_EXPIRED_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface ShareRow {
   id: string;
@@ -22,6 +24,8 @@ export interface ShareStore {
   create(row: Omit<ShareRow, 'id' | 'revoked'>): Promise<string>;
   get(id: string): Promise<ShareRow | null>;
   revoke(id: string): Promise<void>;
+  /** Deletes the rows that expired before this time. */
+  prune?(before: string): Promise<void>;
   /** One cheap query, so the free Supabase project is not paused for inactivity. */
   ping(): Promise<boolean>;
 }
@@ -45,6 +49,10 @@ export function createSupabaseShareStore(client: SupabaseLike): ShareStore {
     async revoke(id) {
       const { error } = await client.from('shares').update({ revoked: true }).eq('id', id);
       if (error) throw new Error('The share could not be revoked.');
+    },
+    async prune(before) {
+      const { error } = await client.from('shares').delete().lt('expires_at', before);
+      if (error) throw new Error('Expired shares could not be deleted.');
     },
     async ping() {
       const { error } = await client.from('shares').select('id').limit(1);
@@ -81,9 +89,11 @@ const uuid = z.uuid();
 export interface ShareRouteOptions {
   store: ShareStore | null;
   now?: () => Date;
+  /** False when too many links were made lately, by everyone together. */
+  allowCreate?: () => boolean;
 }
 
-export function shareRoutes({ store, now = () => new Date() }: ShareRouteOptions): Hono {
+export function shareRoutes({ store, now = () => new Date(), allowCreate = () => true }: ShareRouteOptions): Hono {
   const app = new Hono();
 
   app.use('*', async (c, next) => {
@@ -106,6 +116,7 @@ export function shareRoutes({ store, now = () => new Date() }: ShareRouteOptions
       // Never longer than seven days, whatever was asked for.
       const expires = new Date(Math.min(requested, current + MAX_SHARE_MS));
 
+      if (!allowCreate()) return c.json({ error: 'Too many links were made today. Please try again tomorrow.' }, 429);
       const revokeToken = randomBytes(32).toString('base64url');
       const id = await store!.create({
         ciphertext,
@@ -113,6 +124,9 @@ export function shareRoutes({ store, now = () => new Date() }: ShareRouteOptions
         expires_at: expires.toISOString(),
         revoke_token_hash: hashToken(revokeToken),
       });
+      // Expired passports are not kept: for a week the link says it expired, then the row is gone.
+      // Best effort, and never a reason to fail the new link.
+      await store!.prune?.(new Date(current - KEEP_EXPIRED_MS).toISOString()).catch(() => {});
       return c.json({ id, revokeToken, expiresAt: expires.toISOString() }, 201);
     },
   );
