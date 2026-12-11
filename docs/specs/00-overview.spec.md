@@ -947,7 +947,7 @@ Laptop A produces this file. The smudge must make the parser flag the strength.
 
 ## 11. UI summary (detail in `02-ui.spec.md`)
 
-Navigation: **Home**, **Records**, **Passport**, **Ask**, and **Settings** behind the profile menu. Phones get a bottom tab bar (Home, Records, Passport, Ask); desktop gets a top bar.
+Navigation: **Home**, **Records**, **Passport**, and **Settings** behind the profile menu. Phones get a bottom tab bar; desktop gets a top bar. **Ask** keeps its route but is not linked in the first release: search covers finding a record.
 
 Routes:
 - `/` (Home);

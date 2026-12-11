@@ -1306,3 +1306,10 @@ Branch `feature/profile-picker`. Asked for: a main page from which any profile c
 
 **Browser check** (real services, 1280 and 390 px, after loading the sample profiles and clearing the session): `/passport` opened on the chooser; axe found nothing; no horizontal scroll; every tap target at least 44 px; opening Lakshmi returned to `/passport`, and a reload stayed in her profile.
 
+## A clearer first use (2026-12-10, branch `feature/audit-fixes`)
+
+- **Understanding the app:** Welcome shows the three steps, a new person's Home says what to do first, and the navigation is Home, Records and Passport.
+- **Adding a record:** one check per medicine with the piece of the photo beside an unclear value; "Check later" and a closed app both lead back through "Finish adding it"; Continue also saves a doctor typed in the form.
+- **Passport, print and share:** unsettled prescription lines are shown apart from the medicines reported as taken, and the share dialog lists what the link shows before it is made.
+- **Backup:** Home reminds after three records, Settings shows the last backup, and Welcome restores one on a new device.
+- **Browser check** (production build, real services): photo to shared passport, erase, restore, resume an interrupted record, reading with the server off, and every page at 320 px without sideways scrolling.
