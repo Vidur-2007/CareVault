@@ -1,6 +1,6 @@
 // Home (UI spec 4.2). Only four attention kinds may appear, each with one primary action. Nothing
 // about a medicine's status or a prescription review is ever shown here. Pure, unit-tested.
-import type { AttentionItem, AttentionKind, Passport, Profile } from '../../../contract/types';
+import type { AttentionItem, AttentionKind, DocumentRecord, Passport, Profile } from '../../../contract/types';
 import type { PillSpec } from '../../components/pills';
 import { stillTakes } from '../passport/passportText';
 
@@ -31,8 +31,18 @@ export const ATTENTION_PILL: Record<AttentionKind, PillSpec> = {
   legacy_routine_review: { tone: 'amber', label: 'Previously listed' },
 };
 
-/** "6 medicines being taken". */
-export const takenLine = (n: number) => (n === 0 ? 'No medicines recorded as taken' : n === 1 ? '1 medicine being taken' : `${n} medicines being taken`);
+/** "6 medicines reported as taken": what the family said, not what was seen. */
+export const takenLine = (n: number) => (n === 0 ? 'No medicines reported as taken' : n === 1 ? '1 medicine reported as taken' : `${n} medicines reported as taken`);
+
+/** "1 more not confirmed": listed, but nobody has said whether it is taken. */
+export const waitingLine = (n: number) => `${n} more not confirmed`;
+
+/** How many records were added since the last backup, once there are three or more; otherwise 0. */
+export function backupDue(docs: Pick<DocumentRecord, 'addedAt'>[], lastBackupAt: string | null): number {
+  const since = lastBackupAt ? Date.parse(lastBackupAt) : 0;
+  const n = docs.filter((d) => Date.parse(d.addedAt) > since).length;
+  return n >= 3 ? n : 0;
+}
 
 /** The allergy line of the passport card, in its three states. */
 export function allergyLine(a: Passport['allergies']): string {

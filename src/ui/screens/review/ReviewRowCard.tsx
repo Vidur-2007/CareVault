@@ -4,10 +4,11 @@ import { TriangleAlert } from 'lucide-react';
 import type { FieldEvidence, PrescriptionLine, ProposalChoice, ProposalRow, RoutineMedicine } from '../../../contract/types';
 import { Button } from '../../components/Button';
 import { Card, Panel } from '../../components/Card';
+import { Field } from '../../components/Field';
 import { Pill } from '../../components/Pill';
 import { cx } from '../../lib/cx';
 import { howTaken } from '../passport/passportText';
-import { blockedText, choiceLabel, kindPill, questionFor, rowName, shownChoices, type Voice } from './reviewText';
+import { askConsequence, blockedText, choiceLabel, kindPill, questionFor, rowName, shownChoices, type Voice } from './reviewText';
 
 function Side({ label, medicine, empty }: { label: string; medicine: Pick<RoutineMedicine, 'productName' | 'instruction' | 'dosesPerDay' | 'form'> | PrescriptionLine | null; empty: string }) {
   return (
@@ -33,9 +34,15 @@ export interface ReviewRowCardProps {
   /** The flagged values of the row's line, when it is blocked. */
   flagged: FieldEvidence[];
   verifyHref: string;
+  /** The day of the next visit, when one is saved. */
+  visitDay: string | null;
+  /** Medicines the line can be linked to, when CareVault does not know which one it is. */
+  listed: Pick<RoutineMedicine, 'id' | 'productName'>[];
+  linkedTo: string | null;
+  onLink: (medicineId: string) => void;
 }
 
-export function ReviewRowCard({ row, voice, chosen, onChoose, flagged, verifyHref }: ReviewRowCardProps) {
+export function ReviewRowCard({ row, voice, chosen, onChoose, flagged, verifyHref, visitDay, listed, linkedTo, onLink }: ReviewRowCardProps) {
   const titleId = `review-row-${row.id}`;
   const blocked = row.blockedByVerification ? blockedText(flagged) : null;
   return (
@@ -46,7 +53,7 @@ export function ReviewRowCard({ row, voice, chosen, onChoose, flagged, verifyHre
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <Side label="In the routine now" medicine={row.medicine} empty={row.kind === 'uncertain_match' ? 'No matching medicine found' : 'Not in the routine'} />
+        <Side label="On the list now" medicine={row.medicine} empty={row.kind === 'uncertain_match' ? 'No matching medicine found' : 'Not on the list'} />
         <Side label="On this prescription" medicine={row.line} empty="Not listed on it" />
       </div>
 
@@ -63,7 +70,7 @@ export function ReviewRowCard({ row, voice, chosen, onChoose, flagged, verifyHre
       <fieldset className="mt-5">
         <legend className="text-[17px] font-semibold text-ink">{questionFor(row, voice)}</legend>
         <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-          {shownChoices(row).map((c) => {
+          {shownChoices(row).filter((c) => c !== 'same_medicine' || row.medicine || listed.length > 0).map((c) => {
             const checked = chosen === c;
             return (
               <label
@@ -87,6 +94,17 @@ export function ReviewRowCard({ row, voice, chosen, onChoose, flagged, verifyHre
             );
           })}
         </div>
+        {chosen === 'same_medicine' && !row.medicine && (
+          <Field
+            as="select"
+            className="mt-4"
+            label="Which medicine on the list is it?"
+            value={linkedTo ?? ''}
+            onChange={(e) => onLink(e.target.value)}
+            options={[{ value: '', label: 'Choose one' }, ...listed.map((m) => ({ value: m.id, label: m.productName }))]}
+          />
+        )}
+        {chosen === 'ask_doctor' && <p className="mt-3 text-ink-2">{askConsequence(row, visitDay)}</p>}
       </fieldset>
     </Card>
   );

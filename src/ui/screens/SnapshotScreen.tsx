@@ -26,7 +26,7 @@ export function SnapshotScreen() {
   const query = useServiceQuery((s) => s.passport.getSnapshot(id), [id]);
   const snapshot = query.data && query.data.profileId === pid ? query.data : null;
   const links = useServiceQuery((s) => s.sharing.list(pid), [pid], { enabled: snapshot !== null });
-  useDocumentTitle(snapshot ? `Passport ${snapshot.revision}` : 'Passport snapshot');
+  useDocumentTitle(snapshot ? `Passport ${snapshot.revision}` : 'Saved passport');
 
   const back = (
     <Link to="/passport" className="inline-flex min-h-11 items-center gap-2 font-semibold text-teal hover:text-teal-ink">
@@ -39,7 +39,7 @@ export function SnapshotScreen() {
     return (
       <div className="page-gutter py-6 md:py-12">
         {back}
-        <h1 className="mt-2 text-page-sm md:text-page">Passport snapshot</h1>
+        <h1 className="mt-2 text-page-sm md:text-page">Saved passport</h1>
         <div className="mt-8"><SkeletonList count={3} label="Loading the passport" /></div>
       </div>
     );
@@ -49,7 +49,7 @@ export function SnapshotScreen() {
     return (
       <div className="page-gutter py-6 md:py-12">
         {back}
-        <h1 className="mt-2 text-page-sm md:text-page">{notFound ? 'Passport not found' : 'Passport snapshot'}</h1>
+        <h1 className="mt-2 text-page-sm md:text-page">{notFound ? 'Passport not found' : 'Saved passport'}</h1>
         <ErrorPanel
           className="mt-6"
           title={notFound ? 'This passport is not in these records' : 'This passport could not be loaded'}
@@ -79,7 +79,7 @@ function Saved({ snapshot, links, reloadLinks, back }: {
           <p className="mt-2 text-[18px] text-ink-2">
             Passport {snapshot.revision} · prepared {formatDate(snapshot.passport.preparedOn)} · {REASON[snapshot.reason]}
           </p>
-          <p className="mt-1 text-ink-3">A saved copy. It does not change when the routine or the records change.</p>
+          <p className="mt-1 text-ink-3">A saved copy. It does not change when the medicine list or the records change.</p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
           <Button icon={<Printer aria-hidden className="size-5" />} onClick={() => void outputs.print()} loading={outputs.pending}>Print</Button>

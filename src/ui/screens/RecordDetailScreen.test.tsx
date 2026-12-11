@@ -1,5 +1,5 @@
 import '../test/configureTesting';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,7 +9,7 @@ import { App } from '../app/App';
 import { routes } from '../app/routes';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
 import { placeholderPdf } from '../mock/placeholderPdf';
-import { detailsPatch, groupByMonth, isQuestionLike, matchedText, toQuery, validateDetails, NO_FILTERS, detailsFrom } from './records/recordsText';
+import { detailsPatch, groupByMonth, matchedText, toQuery, validateDetails, NO_FILTERS, detailsFrom } from './records/recordsText';
 import { dateSourceText, pagesText } from '../lib/labels';
 
 const D = IDS.documents;
@@ -34,16 +34,16 @@ describe('record detail: metadata and actions', () => {
     expect(document.title).toBe('HbA1c report · CareVault');
     expect(row('Date on the document')).toBe('Date not known · received by email on 12 Nov 2026');
     expect(row('Patient on the document')).toBe('Ramesh Iyer · matches Ramesh Iyer');
-    expect(row('Facility')).toBe('Lakeside Diagnostics');
+    expect(row('Hospital or lab')).toBe('Lakeside Diagnostics');
     expect(row('Tests')).toBe('HbA1c');
     expect(row('Pages')).toBe('Read 1 of 1 page');
     expect(row('How it was added')).toBe('PDF from email, 12 Nov 2026');
-    expect(screen.getAllByText('Not yet filed').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Not added yet').length).toBeGreaterThan(0);
 
-    await userEvent.click(screen.getByRole('button', { name: 'File it' }));
-    expect(await screen.findByText('Filed in the records')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add to the records' }));
+    expect(await screen.findByText('Added to the records')).toBeInTheDocument();
     expect((await services.documents.get(D.hba1c)).state).toBe('filed');
-    expect(await screen.findByText('Filed', { selector: 'span' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('Not added yet')).toBeNull());
   });
 
   it('shows "Read 2 of 5 pages" and a mismatched patient name', async () => {
@@ -55,7 +55,7 @@ describe('record detail: metadata and actions', () => {
     await screen.findByRole('heading', { level: 1 });
     expect(row('Pages')).toBe('Read 2 of 5 pages');
     expect(row('Patient on the document')).toBe('Sunita Rao · does not match Ramesh Iyer');
-    expect(screen.getByText('Name does not match')).toBeInTheDocument();
+    expect(screen.getByText('Whose record?')).toBeInTheDocument();
   });
 
   it('edits the details; a typed date becomes "Date set by you"', async () => {
@@ -172,10 +172,6 @@ describe('records helpers', () => {
       .toEqual({ sort: 'newest', text: 'lipid', kinds: ['lab_report'], facility: 'Lakeside Diagnostics', from: '2026-01-01' });
     expect(matchedText(['test name', 'doctor'])).toBe('Matched: test name, doctor');
     expect(matchedText([])).toBeNull();
-    expect(isQuestionLike('latest lipid profile')).toBe(true);
-    expect(isQuestionLike('prescriptions from my cardiologist')).toBe(true);
-    expect(isQuestionLike('lipid profile')).toBe(false);
-    expect(isQuestionLike('lipid')).toBe(false);
   });
 
   it('validates and patches the details', async () => {

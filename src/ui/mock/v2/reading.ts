@@ -6,13 +6,13 @@
 // - 'lipid', 'hba1c', 'thyroid', 'ecg', 'kidney', 'cbc', 'x-ray': reports, dated from the file name;
 // - 'locked': a password-protected PDF (locked_pdf);
 // - 'pages': a scanned PDF of 5 pages, 2 read;
-// - 'mismatch': the patient name on it is someone else's;
+// - 'mismatch': the patient name on it is someone else's; 'surname': only a title and the surname;
 // - the seeded sample documents: their stored details and lines, with no field evidence.
 import * as T from '../../../contract/types';
 import { SAMPLE_DOCUMENT_FILES } from '../../../contract/fixtures/sampleCase';
 import type { MockCtx } from './state';
 import { applyEvidence } from './routine';
-import { patientMatch } from './text';
+import { COMPARE_REASONS, matchPatient } from '../../../contract/review';
 
 type Draft = Omit<T.FieldEvidence, 'id' | 'profileId' | 'documentId' | 'reviewedAt' | 'region' | 'page'> & { page?: number };
 
@@ -106,7 +106,6 @@ function packPhoto(source: 'ocr' | 'cloud'): Scenario {
     lineIndex: 0, productName: 'Dolo 650', ingredients: mg('paracetamol', 650), form: 'tablet', dosesPerDay: null,
     instruction: '', warnings: ['How often it is taken is not printed on the pack'],
   };
-  const look = 'Read from a photo: strengths and units always need a look';
   const base = { lineIndex: 0, status: 'extracted' as const, reasons: [] as string[], source };
   return {
     kind: 'medicine_pack', title: 'Dolo 650 pack', clinicalDate: null, prescriberName: null, facility: null, patientNameRead: null,
@@ -114,8 +113,8 @@ function packPhoto(source: 'ocr' | 'cloud'): Scenario {
     fields: [
       { ...base, field: 'medicine_name', ingredientIndex: null, raw: 'DOLO 650', value: 'Dolo 650', confidence: 0.93 },
       { ...base, field: 'ingredient', ingredientIndex: 0, raw: 'Paracetamol', value: 'paracetamol', confidence: 0.9 },
-      { ...base, field: 'strength', ingredientIndex: 0, raw: '650 mg', value: '650', confidence: 0.88, status: 'needs_verification', reasons: [look] },
-      { ...base, field: 'unit', ingredientIndex: 0, raw: 'mg', value: 'mg', confidence: 0.88, status: 'needs_verification', reasons: [look] },
+      { ...base, field: 'strength', ingredientIndex: 0, raw: '650 mg', value: '650', confidence: 0.88, status: 'needs_verification', reasons: [COMPARE_REASONS.fromPhoto] },
+      { ...base, field: 'unit', ingredientIndex: 0, raw: 'mg', value: 'mg', confidence: 0.88, status: 'needs_verification', reasons: [COMPARE_REASONS.fromPhoto] },
     ],
     engine: source === 'cloud' ? 'cloud' : 'on_device', pageCount: 1, pagesRead: 1, needsCloud: false,
   };
@@ -123,7 +122,7 @@ function packPhoto(source: 'ocr' | 'cloud'): Scenario {
 
 function scenarioFor(ctx: MockCtx, doc: T.DocumentRecord, profileName: string, allowCloud: boolean): Scenario {
   const name = scenarioName(ctx, doc);
-  const patient = name.includes('mismatch') ? OTHER_PATIENT : profileName;
+  const patient = name.includes('mismatch') ? OTHER_PATIENT : name.includes('surname') ? `Mr. ${profileName.split(' ').at(-1)}` : profileName;
 
   if (name.includes('rx-rao-2026-11-13') || name.includes('demo-prescription')) return demoPrescription(patient);
 
@@ -197,13 +196,13 @@ export function readDocument(ctx: MockCtx, doc: T.DocumentRecord, opts: { allowC
     .filter((f) => !keptKeys.has(evidenceKey(f)))
     .map((f): T.FieldEvidence => ({
       ...f,
-      ...(cloud ? { status: 'needs_verification', source: 'cloud', reasons: [...f.reasons, 'Read by the cloud reader: always checked'] } : {}),
+      ...(cloud ? { status: 'needs_verification', source: 'cloud', reasons: [...f.reasons, COMPARE_REASONS.cloud] } : {}),
       id: `ev-${doc.id}-${evidenceKey(f)}`, profileId: doc.profileId, documentId: doc.id, page: f.page ?? 1, region: null, reviewedAt: null,
     }));
   state.evidence = [...state.evidence.filter((e) => e.documentId !== doc.id), ...kept, ...fresh];
   const fields = state.evidence.filter((e) => e.documentId === doc.id);
 
-  const match = patientMatch(s.patientNameRead, profileName);
+  const match = matchPatient(s.patientNameRead, profileName);
   Object.assign(doc, { patientNameRead: s.patientNameRead, patientMatch: match, pageCount: s.pageCount, pagesRead: s.pagesRead });
 
   const lines = s.lines.map((l) => applyEvidence(l, fields));
@@ -269,6 +268,6 @@ export function attachmentDetails(a: MockAttachment, profileName: string) {
     facility: a.candidate.from.includes('lakeside') ? 'Lakeside Diagnostics' : 'Riverside Clinic',
     clinicalDate: isoFromName(name),
     patientNameRead,
-    patientMatch: patientMatch(patientNameRead, profileName),
+    patientMatch: matchPatient(patientNameRead, profileName),
   };
 }

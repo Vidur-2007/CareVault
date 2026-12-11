@@ -108,8 +108,37 @@ const MEAL_WORDS: [RegExp, string][] = [
 
 export interface Dose {
   dosesPerDay: number | null;
-  /** Words for the instruction, without the form: 'morning', 'twice a day'. */
+  /** Words for the instruction, without the form: 'morning', 'twice a day', '½ morning, ½ night'. */
   when: string;
+  /** The schedule as printed, or null when none was found. */
+  raw: string | null;
+  /** A schedule was printed that is not a plain number a day ("alternate days"): its wording is kept. */
+  unclear: boolean;
+}
+
+// One slot of 'morning-afternoon-night': 1, 0.5, ½, 1½, 1/2.
+const SLOT = '(?:\\d\\/\\d|\\d?[½¼¾]|\\d(?:\\.\\d+)?)';
+const SLOTS = new RegExp(`(?<![\\d/.½¼¾-])${SLOT}(?:\\s?-\\s?${SLOT}){2,}(?![\\d/½¼¾-])`);
+// A schedule that a number a day would misstate.
+const OTHER_SCHEDULE =
+  /\b(?:(?:on\s+)?alternate\s+days?|every\s+other\s+day|(?:once|twice|thrice)\s+(?:(?:a|per|in\s+a)\s+)?(?:week|month|weekly|monthly)|weekly|monthly|sos|prn|(?:as|when(?:ever)?|if)\s+(?:needed|required)|every\s+\d+\s*(?:hours?|hrs?|days?)|q\d+h|stat)\b/i;
+const GLYPH: Record<string, number> = { '½': 0.5, '¼': 0.25, '¾': 0.75 };
+
+/** '1/2' → 0.5, '1½' → 1.5. Null when it is not an amount a tablet is taken in. */
+function slotAmount(slot: string): number | null {
+  const fraction = slot.match(/^(\d)\/(\d)$/);
+  if (fraction) {
+    const [top, bottom] = [Number(fraction[1]), Number(fraction[2])];
+    return top < bottom && [2, 4].includes(bottom) ? top / bottom : null;
+  }
+  const glyph = slot.match(/^(\d?)([½¼¾])$/);
+  return glyph ? Number(glyph[1] || 0) + GLYPH[glyph[2]] : Number(slot);
+}
+
+/** 0.5 → '½', 1.5 → '1½', 2 → '2'. */
+export function amountText(n: number): string {
+  const glyph = Object.entries(GLYPH).find(([, v]) => v === n % 1)?.[0];
+  return glyph ? `${Math.floor(n) || ''}${glyph}` : String(n);
 }
 
 /** '1-0-1', 'BD', 'twice a day' and the like. Null per day when nothing is stated. */
@@ -117,22 +146,34 @@ export function findDose(text: string): Dose {
   const meal = MEAL_WORDS.find(([pattern]) => pattern.test(text))?.[1];
   const withMeal = (when: string) => [when, meal].filter(Boolean).join(', ');
 
-  const slots = text.match(/(?<![\d-])(\d(?:\.5)?|½)\s?-\s?(\d(?:\.5)?|½)\s?-\s?(\d(?:\.5)?|½)(?![\d-])/);
+  const slots = text.match(SLOTS);
+  const word = FREQUENCY_WORDS.find(([pattern]) => pattern.test(text));
+  const other = text.match(OTHER_SCHEDULE);
+  const printed = [slots, word ? text.match(word[0]) : null, other].filter((m): m is RegExpMatchArray => m !== null);
+  // Everything that was printed about the schedule, from its first word to its last.
+  const raw = printed.length === 0 ? null
+    : text.slice(Math.min(...printed.map((m) => m.index!)), Math.max(...printed.map((m) => m.index! + m[0].length))).trim();
+  const amounts = slots ? slots[0].split('-').map((s) => slotAmount(s.trim())) : [];
+  // '1 1/2-0-1' would read as a half: the number before it belongs to it.
+  const cut = slots !== null && /^\d\//.test(slots[0]) && /\d\s+$/.test(text.slice(0, slots.index));
+  if (other || cut || (slots && (amounts.length !== 3 || amounts.includes(null)))) {
+    return { dosesPerDay: null, when: withMeal(raw!), raw, unclear: true };
+  }
+
   if (slots) {
-    const counts = slots.slice(1, 4).map((s) => (s === '½' ? 0.5 : Number(s)));
+    const counts = amounts as number[];
     const total = counts.reduce((sum, n) => sum + n, 0);
     const taken = counts.map((n, i) => ({ n, time: TIMES[i] })).filter((slot) => slot.n > 0);
     let when = '';
     if (taken.length === 0) when = '';
-    else if (taken.length === 1) when = taken[0].time;
-    else if (taken.every((slot) => slot.n === taken[0].n)) when = taken.length === 2 ? 'twice a day' : 'three times a day';
-    else when = taken.map((slot) => `${slot.n} ${slot.time}`).join(', ');
-    return { dosesPerDay: total > 0 ? total : null, when: withMeal(when) };
+    else if (taken.length === 1 && taken[0].n === 1) when = taken[0].time;
+    else if (taken.length > 1 && taken.every((slot) => slot.n === 1)) when = taken.length === 2 ? 'twice a day' : 'three times a day';
+    else when = taken.map((slot) => `${amountText(slot.n)} ${slot.time}`).join(', ');
+    return { dosesPerDay: total > 0 ? total : null, when: withMeal(when), raw: slots[0].trim(), unclear: false };
   }
 
-  const word = FREQUENCY_WORDS.find(([pattern]) => pattern.test(text));
-  if (word) return { dosesPerDay: word[1], when: withMeal(word[2]) };
-  return { dosesPerDay: null, when: withMeal('') };
+  if (word) return { dosesPerDay: word[1], when: withMeal(word[2]), raw, unclear: false };
+  return { dosesPerDay: null, when: withMeal(''), raw: null, unclear: false };
 }
 
 // ---------- header fields ----------
@@ -203,7 +244,7 @@ export function findDocumentType(text: string): DocumentType {
   if (/\bdischarge summary\b/.test(t)) return 'discharge_summary';
   const reportWords = /\b(lab(oratory)? report|test report|pathology|reference (range|interval)|specimen|sample collected|lipid profile|hba1c|haemoglobin|hemoglobin|blood (sugar|glucose)|cbc|thyroid profile|creatinine)\b/;
   const testWords = /\b(ecg|electrocardiogram|echocardiogra\w+|x-?ray|ultrasound|usg|ct scan|mri|radiology|impression)\b/;
-  const rxWords = /(\brx\b|℞|\bprescription\b|\b\d\s?-\s?\d\s?-\s?\d\b|\b(tab|cap|syp)\.)/;
+  const rxWords = /(\brx\b|℞|\bprescription\b|\b\d\s?-\s?\d\s?-\s?\d\b|(?:½|1\/2)\s?-|\b(tab|cap|syp)\.)/;
   if (rxWords.test(t)) return 'prescription';
   if (testWords.test(t) && !reportWords.test(t)) return 'test';
   if (reportWords.test(t)) return 'lab_report';

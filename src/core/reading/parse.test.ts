@@ -62,22 +62,23 @@ describe('parse helpers', () => {
   });
 
   it('reads dose patterns', () => {
-    expect(findDose('1-0-0')).toEqual({ dosesPerDay: 1, when: 'morning' });
-    expect(findDose('0-1-0')).toEqual({ dosesPerDay: 1, when: 'afternoon' });
-    expect(findDose('0 - 0 - 1')).toEqual({ dosesPerDay: 1, when: 'night' });
-    expect(findDose('1-0-1')).toEqual({ dosesPerDay: 2, when: 'twice a day' });
-    expect(findDose('1-1-1 after food')).toEqual({ dosesPerDay: 3, when: 'three times a day, after food' });
-    expect(findDose('2-0-1')).toEqual({ dosesPerDay: 3, when: '2 morning, 1 night' });
-    expect(findDose('½-0-½')).toEqual({ dosesPerDay: 1, when: 'twice a day' });
-    expect(findDose('0-0-0')).toEqual({ dosesPerDay: null, when: '' });
-    expect(findDose('BD')).toEqual({ dosesPerDay: 2, when: 'twice a day' });
-    expect(findDose('TDS x 5 days')).toEqual({ dosesPerDay: 3, when: 'three times a day' });
-    expect(findDose('OD before breakfast')).toEqual({ dosesPerDay: 1, when: 'once a day, before breakfast' });
-    expect(findDose('twice a day')).toEqual({ dosesPerDay: 2, when: 'twice a day' });
-    expect(findDose('QID')).toEqual({ dosesPerDay: 4, when: 'four times a day' });
-    expect(findDose('HS')).toEqual({ dosesPerDay: 1, when: 'night' });
-    expect(findDose('as directed, before food')).toEqual({ dosesPerDay: null, when: 'before food' });
-    expect(findDose('phone 080-555-0142, 2026-10-28')).toEqual({ dosesPerDay: null, when: '' });
+    const dose = (text: string) => { const { dosesPerDay, when } = findDose(text); return { dosesPerDay, when }; };
+    expect(dose('1-0-0')).toEqual({ dosesPerDay: 1, when: 'morning' });
+    expect(dose('0-1-0')).toEqual({ dosesPerDay: 1, when: 'afternoon' });
+    expect(dose('0 - 0 - 1')).toEqual({ dosesPerDay: 1, when: 'night' });
+    expect(dose('1-0-1')).toEqual({ dosesPerDay: 2, when: 'twice a day' });
+    expect(dose('1-1-1 after food')).toEqual({ dosesPerDay: 3, when: 'three times a day, after food' });
+    expect(dose('2-0-1')).toEqual({ dosesPerDay: 3, when: '2 morning, 1 night' });
+    expect(dose('½-0-½')).toEqual({ dosesPerDay: 1, when: '½ morning, ½ night' });
+    expect(dose('0-0-0')).toEqual({ dosesPerDay: null, when: '' });
+    expect(dose('BD')).toEqual({ dosesPerDay: 2, when: 'twice a day' });
+    expect(dose('TDS x 5 days')).toEqual({ dosesPerDay: 3, when: 'three times a day' });
+    expect(dose('OD before breakfast')).toEqual({ dosesPerDay: 1, when: 'once a day, before breakfast' });
+    expect(dose('twice a day')).toEqual({ dosesPerDay: 2, when: 'twice a day' });
+    expect(dose('QID')).toEqual({ dosesPerDay: 4, when: 'four times a day' });
+    expect(dose('HS')).toEqual({ dosesPerDay: 1, when: 'night' });
+    expect(dose('as directed, before food')).toEqual({ dosesPerDay: null, when: 'before food' });
+    expect(dose('phone 080-555-0142, 2026-10-28')).toEqual({ dosesPerDay: null, when: '' });
   });
 
   it('reads dates day first, and skips manufacturing, expiry and birth dates', () => {

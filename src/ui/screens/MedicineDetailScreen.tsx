@@ -68,7 +68,7 @@ export function MedicineDetailScreen() {
       <div className="page-gutter py-6 md:py-12">
         {back}
         <h1 className="mt-2 text-page-sm md:text-page">{notFound ? 'Medicine not found' : 'Medicine'}</h1>
-        <ErrorPanel className="mt-6" title={notFound ? 'This medicine is not in the routine' : 'This medicine could not be loaded'} message={notFound ? 'It may have been removed by an Undo, or the link is for another profile.' : med.error?.message} onRetry={notFound ? undefined : med.reload} />
+        <ErrorPanel className="mt-6" title={notFound ? 'This medicine is not in the medicine list' : 'This medicine could not be loaded'} message={notFound ? 'It may have been removed by an Undo, or the link is for another profile.' : med.error?.message} onRetry={notFound ? undefined : med.reload} />
       </div>
     );
   }
@@ -169,7 +169,7 @@ export function MedicineDetailScreen() {
           )}
           {history.loading ? <SkeletonList count={2} label="Loading the history" /> : (
             <ol aria-label="History, newest first" className="flex flex-col gap-3">
-              {[...events].reverse().map((e) => {
+              {events.map((e) => {
                 const changes = eventChanges(e);
                 return (
                   <li key={e.id} className="rounded-panel border border-line bg-surface px-4 py-3">

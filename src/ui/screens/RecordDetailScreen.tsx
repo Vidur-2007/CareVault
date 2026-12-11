@@ -1,6 +1,6 @@
 // Record detail, UI spec 4.5: the original with pages and zoom, the metadata (date source, patient
 // match, pages read), edit, star, file and delete, Check the values, and for prescriptions
-// "Review changes to the current routine", which reopens a skipped or put-off review.
+// "Review changes to the current medicine list", which reopens a skipped or put-off review.
 import { ArrowLeft, CircleCheck, Pencil, Star, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
@@ -11,7 +11,7 @@ import { ErrorPanel } from '../components/ErrorPanel';
 import { Pill } from '../components/Pill';
 import { SectionHeader } from '../components/SectionHeader';
 import { Skeleton, SkeletonList } from '../components/Skeleton';
-import { useProfile } from '../hooks/useContexts';
+import { useProfile, useToast } from '../hooks/useContexts';
 import { useOriginal } from '../hooks/useOriginal';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceAction } from '../hooks/useServiceAction';
@@ -19,6 +19,9 @@ import { useServiceQuery } from '../hooks/useServiceQuery';
 import { cx } from '../lib/cx';
 import { formatDate } from '../lib/format';
 import { dateSourceText, KIND_LABEL, pagesText, sourceLabel } from '../lib/labels';
+import { needsOwnAnswer } from '../../contract/review';
+import { isWaiting } from './records/checkText';
+import { OwnerQuestion } from './records/OwnerQuestion';
 import { DeleteRecordDialog } from './records/DeleteRecordDialog';
 import { DocumentPreview } from './records/DocumentPreview';
 import { EditDetailsDialog } from './records/EditDetailsDialog';
@@ -32,20 +35,20 @@ function patientText(doc: DocumentRecord, profile: Profile, confirmed: boolean):
   if (doc.patientMatch === 'not_found' || !doc.patientNameRead) return 'No patient name found on it';
   if (doc.patientMatch === 'match') return `${doc.patientNameRead} · matches ${profile.name}`;
   // Contract request v2-7: the name stays a mismatch; the user's answer is shown with it.
-  return confirmed
-    ? `${doc.patientNameRead} · does not match ${profile.name} · you confirmed it is ${profile.name}'s record`
-    : `${doc.patientNameRead} · does not match ${profile.name}`;
+  const printed = `${doc.patientNameRead} · ${doc.patientMatch === 'uncertain' ? 'not enough to tell whose it is' : `does not match ${profile.name}`}`;
+  return confirmed ? `${printed} · you confirmed it is ${profile.name}'s record` : printed;
 }
 
 const reviewText = (open: number) =>
-  open === 0 ? 'Every difference with the routine has an answer.'
-    : open === 1 ? '1 medicine on this prescription differs from the current routine and has no answer yet.'
-      : `${open} medicines on this prescription differ from the current routine and have no answer yet.`;
+  open === 0 ? 'Every difference with the medicine list has an answer.'
+    : open === 1 ? '1 medicine on this prescription differs from the current medicine list and has no answer yet.'
+      : `${open} medicines on this prescription differ from the current medicine list and have no answer yet.`;
 
 export function RecordDetailScreen() {
   const { id = '' } = useParams();
   const { profile, prescribers, today } = useProfile();
   const navigate = useNavigate();
+  const toast = useToast();
   const { hash } = useLocation();
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -59,8 +62,9 @@ export function RecordDetailScreen() {
   const allDocs = useServiceQuery((s) => s.documents.list(profile!.id), [profile!.id, isPrescription], { enabled: isPrescription });
   const review = useServiceQuery((s) => s.routine.proposalFor(id), [id, isPrescription], { enabled: isPrescription });
   const fields = useServiceQuery((s) => s.documents.fields(id), [id], { enabled: mine !== null });
-  const toCheck = (fields.data ?? []).filter((e) => e.status === 'needs_verification' || e.status === 'extracted');
-  const flagged = toCheck.filter((e) => e.status === 'needs_verification').length;
+  const toCheck = (fields.data ?? []).filter(isWaiting);
+  const flagged = toCheck.filter((e) => e.status === 'needs_verification' && needsOwnAnswer(e)).length;
+  const uncheckedLines = new Set(toCheck.filter((e) => e.lineIndex !== null).map((e) => e.lineIndex)).size;
   useDocumentTitle(mine?.title ?? 'Record');
   const hasResults = mine?.kind === 'lab_report' || mine?.kind === 'test';
   // "/records/:id#results" (from Test results) opens at the results once they are shown.
@@ -71,7 +75,7 @@ export function RecordDetailScreen() {
   const star = useServiceAction((s, on: boolean) => s.documents.update(id, { starred: on }), {
     success: (d) => (d.starred ? 'Starred' : 'Removed the star'),
   });
-  const fileIt = useServiceAction((s) => s.documents.fileRecord(id), { success: 'Filed in the records' });
+  const fileIt = useServiceAction((s) => s.documents.fileRecord(id), { success: 'Added to the records' });
 
   const back = (
     <Link to="/records" className="inline-flex min-h-11 items-center gap-2 font-semibold text-teal hover:text-teal-ink">
@@ -112,18 +116,21 @@ export function RecordDetailScreen() {
   const prescriber = prescribers.find((p) => p.id === d.prescriberId) ?? null;
   const pending = d.state === 'pending_review';
   const pages = pagesText(d);
+  // Medicines on it still have to be gone through, or its details were never saved (the kind is still
+  // "other"): that is done in the add flow, which reads it again, not by one button.
+  const resumable = pending && !d.ownerPending && (d.kind === 'prescription' || d.kind === 'medicine_pack' || d.kind === 'other' || uncheckedLines > 0);
 
   const rows: [string, string][] = [
-    ['Kind', KIND_LABEL[d.kind]],
+    ['Type of record', KIND_LABEL[d.kind]],
     ['Date on the document', d.clinicalDate ? `${formatDate(d.clinicalDate)} · ${dateSourceText(d)}` : dateSourceText(d)],
     ['Doctor', prescriber ? [prescriber.name, prescriber.specialty].filter(Boolean).join(', ') : 'Not from a doctor'],
-    ['Facility', d.facility ?? 'Not known'],
+    ['Hospital or lab', d.facility ?? 'Not known'],
     ['Tests', d.testNames.length ? d.testNames.join(', ') : 'None listed'],
     ['Labels', d.tags.length ? d.tags.join(', ') : 'None'],
     ['Patient on the document', patientText(d, profile!, (fields.data ?? []).some((e) => e.field === 'patient_name' && e.status === 'user_confirmed'))],
     ...(pages ? [['Pages', pages] as [string, string]] : []),
     ['How it was added', `${sourceLabel(d)[0].toUpperCase()}${sourceLabel(d).slice(1)}, ${formatDate(d.addedAt)}`],
-    ['Status', pending ? 'Not yet filed' : 'Filed'],
+    ['Status', pending ? 'Not added yet' : 'In the records'],
   ];
 
   return (
@@ -134,9 +141,9 @@ export function RecordDetailScreen() {
           <h1 className="text-page-sm md:text-page">{d.title}</h1>
           <div className="mt-3 flex flex-wrap gap-2">
             <Pill tone="grey">{KIND_LABEL[d.kind]}</Pill>
-            {pending ? <Pill tone="amber">Not yet filed</Pill> : <Pill tone="teal">Filed</Pill>}
+            {pending && <Pill tone="amber">Not added yet</Pill>}
             {!d.clinicalDate && <Pill tone="grey">Date not known</Pill>}
-            {d.patientMatch === 'mismatch' && !(fields.data ?? []).some((e) => e.field === 'patient_name' && e.status === 'user_confirmed') && <Pill tone="red">Name does not match</Pill>}
+            {d.ownerPending && <Pill tone="red">Whose record?</Pill>}
             {d.starred && <Pill tone="amber">Starred</Pill>}
           </div>
         </div>
@@ -169,11 +176,34 @@ export function RecordDetailScreen() {
         />
 
         <div className="flex min-w-0 flex-col gap-6">
-          {flagged > 0 ? (
+          {d.ownerPending && (
+            <OwnerQuestion
+              record={d}
+              onConfirmed={doc.reload}
+              onGone={(message) => {
+                toast.show({ message, tone: 'success' });
+                navigate('/records');
+              }}
+            />
+          )}
+
+          {d.ownerPending ? null : flagged > 0 || uncheckedLines > 0 ? (
             <Card tone="action">
-              <h2 className="font-sans text-card-sm font-semibold">{flagged === 1 ? 'One value needs a check' : `${flagged} values need a check`}</h2>
-              <p className="mt-2 text-ink-2">Compare them with the original. Nothing unchecked reaches the routine or the passport.</p>
-              <Button className="mt-4" to={`/records/${d.id}/verify`}>Check the values</Button>
+              <h2 className="font-sans text-card-sm font-semibold">
+                {flagged === 1 ? 'One value is not clear' : flagged > 1 ? `${flagged} values are not clear` : uncheckedLines === 1 ? 'One medicine is not checked yet' : `${uncheckedLines} medicines are not checked yet`}
+              </h2>
+              <p className="mt-2 text-ink-2">
+                Compare {flagged + uncheckedLines === 1 ? 'it' : 'them'} with the original. What is not checked is kept here, but is not added to the medicine list.
+              </p>
+              <Button className="mt-4" to={resumable ? `/records/add?resume=${d.id}` : `/records/${d.id}/verify`}>
+                {resumable ? 'Finish adding it' : 'Check the values'}
+              </Button>
+            </Card>
+          ) : resumable ? (
+            <Card tone="action">
+              <h2 className="font-sans text-card-sm font-semibold">Not added yet</h2>
+              <p className="mt-2 text-ink-2">Go through the last steps to add it. The answers you gave are kept.</p>
+              <Button className="mt-4" to={`/records/add?resume=${d.id}`}>Finish adding it</Button>
             </Card>
           ) : toCheck.length > 0 ? (
             <Button variant="quiet" className="-ml-1 self-start" to={`/records/${d.id}/verify`}>
@@ -181,14 +211,14 @@ export function RecordDetailScreen() {
             </Button>
           ) : null}
 
-          {pending && (
+          {pending && !resumable && !d.ownerPending && (
             <Card tone="action">
-              <h2 className="font-sans text-card-sm font-semibold">Not yet filed</h2>
+              <h2 className="font-sans text-card-sm font-semibold">Not added yet</h2>
               <p className="mt-2 text-ink-2">
-                {d.source === 'email' ? 'It came from email. ' : ''}Check the details, then file it with the other records.
+                {d.source === 'email' ? 'It came from email. ' : ''}Check the details, then add it to the records.
               </p>
               <Button className="mt-4" icon={<CircleCheck aria-hidden className="size-5" />} onClick={() => void fileIt.run()} loading={fileIt.pending}>
-                File it
+                Add to the records
               </Button>
             </Card>
           )}
@@ -226,7 +256,7 @@ export function RecordDetailScreen() {
                         <span className="font-semibold text-ink">{l.productName}</span>
                         <span className="block text-secondary text-ink-2">{l.instruction || 'No instruction entered'}</span>
                       </span>
-                      {l.verified ? <Pill tone="teal">Checked</Pill> : <Pill tone="check">Check this value</Pill>}
+                      {l.verified ? <Pill tone="teal">Checked</Pill> : <Pill tone="check">Not checked yet</Pill>}
                     </li>
                   ))}
                 </ul>
@@ -234,18 +264,18 @@ export function RecordDetailScreen() {
             </section>
           )}
 
-          {isPrescription && !review.loading && !review.error && (lines.data ?? []).length > 0 && (
+          {isPrescription && !pending && !review.loading && !review.error && (lines.data ?? []).length > 0 && (
             <section aria-labelledby="rx-review-title" className="rounded-panel bg-surface px-4 py-4">
-              <h2 id="rx-review-title" className="font-sans text-card-sm font-semibold">Changes to the current routine</h2>
+              <h2 id="rx-review-title" className="font-sans text-card-sm font-semibold">Changes to the current medicine list</h2>
               {review.data ? (
                 <>
                   <p className="mt-2 text-ink-2">{reviewText(offeredRows(review.data.rows, true).length)}</p>
                   <Button className="mt-4" variant={offeredRows(review.data.rows, true).length ? 'primary' : 'secondary'} to={`/records/${d.id}/review`}>
-                    Review changes to the current routine
+                    Review changes to the current medicine list
                   </Button>
                 </>
               ) : (
-                <p className="mt-2 text-ink-2">No differences with the current routine.</p>
+                <p className="mt-2 text-ink-2">No differences with the current medicine list.</p>
               )}
             </section>
           )}

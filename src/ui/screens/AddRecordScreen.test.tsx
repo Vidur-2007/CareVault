@@ -66,7 +66,7 @@ describe('add a record: saved first, duplicates', () => {
     expect(await services.documents.list(IDS.ramesh)).toHaveLength(count);
   });
 
-  it('leaving the flow keeps the original as "Not yet filed"', async () => {
+  it('leaving the flow keeps the original as "Not added yet"', async () => {
     const { services } = renderAdd();
     await choose(pdf('lipid-profile-2026-11-20.pdf'));
     expect(await h1('The details')).toBeInTheDocument();
@@ -75,7 +75,7 @@ describe('add a record: saved first, duplicates', () => {
     const left = (await services.documents.list(IDS.ramesh)).find((d) => d.title === 'lipid profile 2026 11 20')!;
     expect(left.state).toBe('pending_review');
     expect(await screen.findByRole('link', { name: 'lipid profile 2026 11 20' })).toBeInTheDocument();
-    expect(screen.getAllByText('Not yet filed').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Not added yet').length).toBeGreaterThanOrEqual(2);
   });
 });
 
@@ -122,7 +122,7 @@ describe('add a record: the demo prescription and Check the values', () => {
     const ctx = renderAdd();
     await choose(pdf('rx-rao-2026-11-13.pdf'));
     expect(await h1('The details')).toBeInTheDocument();
-    expect(screen.getByLabelText('Kind')).toHaveValue('prescription');
+    expect(screen.getByLabelText('Type of record')).toHaveValue('prescription');
     expect(screen.getByLabelText('Doctor')).toHaveValue(IDS.prescribers.rao);
     expect(screen.getByLabelText('Date on the document')).toHaveValue('2026-11-13');
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
@@ -132,26 +132,31 @@ describe('add a record: the demo prescription and Check the values', () => {
 
   it('corrects "7? mg" to 75 mg, then saves the prescription with "Aspirin 75 mg"', async () => {
     const { services, router } = await toCheckStep();
-    const strength = card('Strength not clear');
-    expect(within(strength).getByText('7? mg', { selector: 'code' })).toBeInTheDocument();
-    expect(within(strength).getByText('Unclear digit')).toBeInTheDocument();
-    expect(within(strength).getByText(/Page 1/)).toBeInTheDocument();
-    expect(within(strength).getByRole('button', { name: 'It is right' })).toBeDisabled();
-    await userEvent.click(within(strength).getByRole('button', { name: 'Show on the original' }));
+    const aspirin = screen.getByRole('article', { name: /^Aspirin/ });
+    const contains = within(aspirin).getByRole('group', { name: 'Contains' });
+    expect(within(contains).getByText('7? mg', { selector: 'code' })).toBeInTheDocument();
+    expect(within(contains).getByText('Unclear digit')).toBeInTheDocument();
+    expect(within(contains).queryByRole('button', { name: 'It is right' })).toBeNull(); // nothing was read to confirm
+    await userEvent.click(within(aspirin).getByRole('button', { name: 'Show the original (page 1)' }));
 
-    await userEvent.click(within(strength).getByRole('button', { name: 'Correct' }));
-    await userEvent.click(within(strength).getByRole('button', { name: 'Use this value' }));
-    expect(within(strength).getByLabelText('Correct strength')).toHaveAccessibleDescription(/Please type the correct value/);
-    await userEvent.type(within(strength).getByLabelText('Correct strength'), '75');
-    await userEvent.selectOptions(within(strength).getByLabelText('Unit'), 'mg');
-    await userEvent.click(within(strength).getByRole('button', { name: 'Use this value' }));
-    expect(within(strength).getByText('Corrected to 75 mg')).toBeInTheDocument();
+    // The three clear lines take one comparison each.
+    for (const name of ['Amlodipine 10 mg', 'Telmisartan 80 mg', 'Rosuvastatin 10 mg']) {
+      await userEvent.click(within(card(name)).getByRole('button', { name: 'This line matches the paper' }));
+      expect(within(card(name)).getByText('Checked')).toBeInTheDocument();
+    }
+    await userEvent.click(within(contains).getByRole('button', { name: 'Edit the value' }));
+    await userEvent.click(within(contains).getByRole('button', { name: 'Use this' }));
+    expect(within(contains).getByLabelText('Strength')).toHaveAccessibleDescription(/Type it from the paper/);
+    await userEvent.type(within(contains).getByLabelText('Strength'), '75');
+    await userEvent.click(within(contains).getByRole('button', { name: 'Use this' }));
+    expect(within(card('Aspirin 75 mg')).getByText('Aspirin 75 mg', { selector: 'span' })).toBeInTheDocument();
+    await userEvent.click(within(card('Aspirin 75 mg')).getByRole('button', { name: 'This line matches the paper' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save the checks and continue' }));
 
     expect(await h1('Save the prescription')).toBeInTheDocument();
     expect(screen.getByText('Aspirin 75 mg')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Save prescription' }));
-    expect(await screen.findByText('Prescription saved. Some medicines differ from the current routine. Review them now?')).toBeInTheDocument();
+    expect(await screen.findByText('Prescription saved. Nothing on the medicine list changed. Say now which of these medicines are really taken?')).toBeInTheDocument();
 
     const id = router.state.location.pathname === '/records/add'
       ? (await services.documents.list(IDS.ramesh)).find((d) => d.clinicalDate === '2026-11-13')!.id : '';
@@ -171,19 +176,17 @@ describe('add a record: the demo prescription and Check the values', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Not now' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/records/${id}`));
     expect(dismiss).toHaveBeenCalledTimes(1);
-    expect(await screen.findByRole('link', { name: 'Review changes to the current routine' })).toHaveAttribute('href', `/records/${id}/review`);
+    expect(await screen.findByRole('link', { name: 'Review changes to the current medicine list' })).toHaveAttribute('href', `/records/${id}/review`);
   });
 
-  it('"Leave unknown" keeps the line unverified', async () => {
+  it('"Keep as unknown" keeps the line unverified', async () => {
     const { services } = await toCheckStep();
-    // The group's clean values can be confirmed together; the flagged one is left for its own answer.
-    await userEvent.click(screen.getByRole('button', { name: 'Medicine 4: Aspirin 7? mg: the 5 values read automatically look right' }));
-    const aspirinGroup = screen.getByRole('region', { name: 'Medicine 4: Aspirin 7? mg' });
-    // The answer shows as a pill on each card (the flagged card still has its own "It is right" button).
-    expect(within(aspirinGroup).getAllByText('It is right').filter((el) => !el.closest('button'))).toHaveLength(5);
-    expect(within(card('Strength not clear')).getByText('Check this value')).toBeInTheDocument();
-    await userEvent.click(within(card('Strength not clear')).getByRole('button', { name: 'Leave unknown' }));
-    expect(within(card('Strength not clear')).getByText('Left unknown')).toBeInTheDocument();
+    const aspirin = screen.getByRole('article', { name: /^Aspirin/ });
+    // The clear values are confirmed together; the one that is not clear is left for its own answer.
+    await userEvent.click(within(aspirin).getByRole('button', { name: 'The rest matches the paper' }));
+    expect(within(aspirin).getByText('1 value not clear')).toBeInTheDocument();
+    await userEvent.click(within(aspirin).getByRole('button', { name: 'Keep as unknown' }));
+    expect(within(aspirin).getByText('Kept as unknown')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Save the checks and continue' }));
     expect(await h1('Save the prescription')).toBeInTheDocument();
     expect(screen.getByText('Aspirin 7? mg')).toBeInTheDocument();
@@ -194,12 +197,30 @@ describe('add a record: the demo prescription and Check the values', () => {
     expect((await services.prescriptions.lines(doc.id)).find((l) => l.lineIndex === 3)?.verified).toBe(false);
   });
 
-  it('"Check later" leaves the record not yet filed, with the check offered on its page', async () => {
-    const { router } = await toCheckStep();
+  it('"Check later" keeps the answers given, and the record page takes the user back to finish', async () => {
+    const { services, router } = await toCheckStep();
+    await userEvent.click(within(card('Amlodipine 10 mg')).getByRole('button', { name: 'This line matches the paper' }));
     await userEvent.click(screen.getByRole('button', { name: 'Check later' }));
-    expect(await screen.findByRole('heading', { name: 'One value needs a check' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Check the values' })).toHaveAttribute('href', `${router.state.location.pathname}/verify`);
-    expect(screen.getAllByText('Not yet filed').length).toBeGreaterThan(0);
+    expect(await screen.findByRole('heading', { name: 'One value is not clear' })).toBeInTheDocument();
+    expect(screen.getAllByText('Not added yet').length).toBeGreaterThan(0);
+    const id = router.state.location.pathname.split('/').at(-1)!;
+    expect((await services.documents.fields(id)).filter((f) => f.lineIndex === 0).every((f) => f.status === 'user_confirmed')).toBe(true);
+
+    await userEvent.click(screen.getByRole('link', { name: 'Finish adding it' }));
+    expect(await h1('The details')).toBeInTheDocument();
+    expect(screen.getByLabelText('Doctor')).toHaveValue(IDS.prescribers.rao);
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await h1('Check the values')).toBeInTheDocument();
+    expect(screen.getByText('1 of 4 medicines checked.')).toBeInTheDocument();
+  });
+
+  it('a record left before its details were saved can be finished too', async () => {
+    const { services, router } = renderAdd();
+    const { record } = await services.documents.add(IDS.ramesh, pdf('something-new.pdf'), { source: 'upload' });
+    expect(record.kind).toBe('other');
+    await router.navigate(`/records/${record.id}`);
+    expect(await screen.findByRole('link', { name: 'Finish adding it' })).toHaveAttribute('href', `/records/add?resume=${record.id}`);
+    expect(screen.queryByRole('button', { name: 'Add to the records' })).toBeNull();
   });
 });
 
@@ -213,15 +234,14 @@ describe('add a record: pack photos and retaking', () => {
     return ctx;
   }
 
-  it('ends with "Add it to the routine?" and adds the pack as taken after the checks', async () => {
+  it('ends with "Add it to the medicine list?" and adds the pack as taken after the checks', async () => {
     const { services } = await packAtCheck();
-    await userEvent.click(within(card('Strength not clear')).getByRole('button', { name: 'It is right' }));
-    await userEvent.click(within(card('Unit not clear')).getByRole('button', { name: 'It is right' }));
+    await userEvent.click(within(card('Dolo 650')).getByRole('button', { name: 'This line matches the paper' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save the checks and continue' }));
-    expect(await h1('Add it to the routine?')).toBeInTheDocument();
+    expect(await h1('Add it to the medicine list?')).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Doses a day (optional)'), '3');
     await userEvent.click(screen.getByRole('button', { name: 'He takes it' }));
-    expect(await screen.findByText('Dolo 650 is now in the routine.')).toBeInTheDocument();
+    expect(await screen.findByText('Dolo 650 is now in the medicine list.')).toBeInTheDocument();
     const added = (await services.routine.list(IDS.ramesh)).filter((m) => m.productName === 'Dolo 650');
     expect(added.map((m) => [m.source, m.status, m.dosesPerDay])).toEqual([['from_pack', 'taking', 3], ['from_pack', 'taking', 3]]);
   });
@@ -235,16 +255,14 @@ describe('add a record: pack photos and retaking', () => {
 
   it('"Retake the photo" keeps the earlier decisions on the new photo', async () => {
     const { services } = await packAtCheck();
-    const strength = card('Strength not clear');
-    await userEvent.click(within(strength).getByRole('button', { name: 'Correct' }));
+    const contains = within(card('Dolo 650')).getByRole('group', { name: 'Contains' });
+    await userEvent.click(within(contains).getByRole('button', { name: /^Edit/ }));
     // The box starts with the value read, so a small fix is quick.
-    expect(within(strength).getByLabelText('Correct strength')).toHaveValue('650');
-    await userEvent.clear(within(strength).getByLabelText('Correct strength'));
-    await userEvent.type(within(strength).getByLabelText('Correct strength'), '500');
-    await userEvent.click(within(strength).getByRole('button', { name: 'Use this value' }));
-    // Choosing "mg" with the strength answered the unit too.
-    expect(within(card('Unit not clear')).getByText('It is right')).toBeInTheDocument();
-    await userEvent.click(within(card('Medicine name read automatically')).getByRole('button', { name: 'Retake the photo' }));
+    expect(within(contains).getByLabelText('Strength')).toHaveValue('650');
+    await userEvent.clear(within(contains).getByLabelText('Strength'));
+    await userEvent.type(within(contains).getByLabelText('Strength'), '500');
+    await userEvent.click(within(contains).getByRole('button', { name: 'Use this' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Retake the photo' }));
 
     expect(await screen.findByRole('heading', { name: /Retake the photo of/ })).toBeInTheDocument();
     const earlier = (await services.documents.list(IDS.ramesh)).find((d) => d.mimeType === 'image/jpeg')!;
@@ -271,29 +289,29 @@ describe('add a record: patient and doctor', () => {
   it('a mismatch must be answered; "Yes" confirms the name and goes on', async () => {
     const { services } = renderAdd();
     await choose(pdf('ecg-mismatch-2026-11-01.pdf'));
-    expect(await screen.findByRole('heading', { name: 'This looks like a record for Sunita Rao. Is it for Ramesh Iyer?' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'The name on it is Sunita Rao. Is it Ramesh Iyer’s record?' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByText('Please say whose record this is first.')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, it is Ramesh’s even so' }));
     expect(await screen.findByText(/Noted: it is Ramesh Iyer/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(await h1('File it?')).toBeInTheDocument();
+    expect(await h1('Add it to the records?')).toBeInTheDocument();
     const doc = (await services.documents.list(IDS.ramesh)).find((d) => d.patientNameRead === 'Sunita Rao')!;
     expect((await services.documents.fields(doc.id)).find((f) => f.field === 'patient_name')?.status).toBe('user_confirmed');
-    await userEvent.click(screen.getByRole('button', { name: 'File it' }));
-    expect(await screen.findByText(/is filed\./)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add it' }));
+    expect(await screen.findByText(/is in the records\./)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: 'Open the record' }));
     expect(await screen.findByText("Sunita Rao · does not match Ramesh Iyer · you confirmed it is Ramesh Iyer's record")).toBeInTheDocument();
-    expect(screen.queryByText('Name does not match')).toBeNull();
+    expect(screen.queryByText('Whose record?')).toBeNull();
   });
 
-  it('"It is for another profile" moves the record', async () => {
+  it('"It is someone else’s here" moves the record', async () => {
     const { services, router } = renderAdd();
     await choose(pdf('ecg-mismatch-2026-11-01.pdf'));
-    await userEvent.click(await screen.findByRole('button', { name: 'It is for another profile' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'It is someone else’s here' }));
     await userEvent.selectOptions(screen.getByLabelText('Whose record is it?'), 'Lakshmi Iyer (Mother)');
     await userEvent.click(screen.getByRole('button', { name: 'Move it' }));
-    expect(await screen.findByText("Moved to Lakshmi Iyer's records, as not yet filed")).toBeInTheDocument();
+    expect(await screen.findByText(/^Moved to Lakshmi Iyer's records/)).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/records');
     expect((await services.documents.list(IDS.lakshmi)).some((d) => d.patientNameRead === 'Sunita Rao')).toBe(true);
     expect((await services.documents.list(IDS.ramesh)).some((d) => d.patientNameRead === 'Sunita Rao')).toBe(false);
@@ -302,7 +320,7 @@ describe('add a record: patient and doctor', () => {
   it('"Not ours" removes the record', async () => {
     const { services } = renderAdd();
     await choose(pdf('ecg-mismatch-2026-11-01.pdf'));
-    await userEvent.click(await screen.findByRole('button', { name: 'Not ours' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Not ours: remove it' }));
     expect(await screen.findByText(/^Removed /)).toBeInTheDocument();
     expect((await services.documents.list(IDS.ramesh)).some((d) => d.patientNameRead === 'Sunita Rao')).toBe(false);
   });
@@ -319,6 +337,18 @@ describe('add a record: patient and doctor', () => {
     const added = (await services.profiles.prescribers(IDS.lakshmi)).find((p) => p.name === 'Dr. Kavita Rao')!;
     await waitFor(() => expect(screen.getByLabelText('Doctor')).toHaveValue(added.id));
     expect(added.specialty).toBe('Cardiology');
+  });
+});
+
+describe('add a record: a doctor typed but not saved', () => {
+  it('Continue saves the doctor too', async () => {
+    localStorage.setItem('cv.profileId', IDS.lakshmi);
+    const { services } = renderAdd();
+    await choose(pdf('rx-rao-2026-11-13.pdf'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add this doctor' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(async () => expect((await services.profiles.prescribers(IDS.lakshmi)).map((p) => p.name)).toContain('Dr. Kavita Rao'));
+    expect(screen.queryByText(/Please choose the doctor/)).toBeNull();
   });
 });
 
@@ -354,21 +384,19 @@ describe('Check the values page', () => {
     const { router } = renderAdd({ services, path: `/records/${record.id}/verify` });
     expect(await h1('Check the values')).toBeInTheDocument();
     expect(document.title).toBe('Check the values · CareVault');
-    await userEvent.click(within(await screen.findByRole('article', { name: 'Unit not clear' })).getByRole('button', { name: 'It is right' }));
-    await userEvent.click(within(screen.getByRole('article', { name: 'Medicine name read automatically' })).getByRole('button', { name: 'Leave unknown' }));
+    await userEvent.click(within(await screen.findByRole('article', { name: 'Dolo 650' })).getByRole('button', { name: 'This line matches the paper' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save the checks' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/records/${record.id}`));
     // One call with every decision.
     expect(review).toHaveBeenCalledTimes(1);
-    expect(review.mock.calls[0][1].map((d) => d.action).sort()).toEqual(['confirm', 'leave_unknown']);
+    expect(new Set(review.mock.calls[0][1].map((d) => d.action))).toEqual(new Set(['confirm']));
     expect(await screen.findByText('Checks saved')).toBeInTheDocument();
   });
 
   it('"Retake the photo" opens the add flow for that record', async () => {
     const { services, record } = await packRecord();
     const { router } = renderAdd({ services, path: `/records/${record.id}/verify` });
-    const strength = await screen.findByRole('article', { name: 'Strength not clear' });
-    await userEvent.click(within(strength).getByRole('button', { name: 'Retake the photo' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Retake the photo' }));
     await waitFor(() => expect(router.state.location.search).toBe(`?retake=${record.id}`));
     expect(await screen.findByRole('heading', { name: /Retake the photo of pack/ })).toBeInTheDocument();
   });

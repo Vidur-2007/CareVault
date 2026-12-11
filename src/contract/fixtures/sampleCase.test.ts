@@ -141,10 +141,11 @@ describe('sample case v2: expected values agree with the rows', () => {
     const aspirin = (rows: readonly { kind: string; lineProductName: string | null; blockedByVerification: boolean }[]) => rows.find((r) => r.kind === 'new')!;
     expect(aspirin(demo.proposalRows)).toMatchObject({ lineProductName: `Aspirin ${demo.aspirinStrengthAsRead}`, blockedByVerification: true });
     expect(aspirin(demo.proposalRowsAfterCheck)).toMatchObject({ lineProductName: 'Aspirin 75 mg', blockedByVerification: false });
-    // Nothing else differs between the two states, and nothing else is ever blocked.
-    const others = (rows: readonly { kind: string }[]) => rows.filter((r) => r.kind !== 'new');
+    // Nothing else differs between the two states.
+    const others = (rows: readonly { kind: string; blockedByVerification: boolean }[]) => rows.filter((r) => r.kind !== 'new').map((r) => ({ ...r, blockedByVerification: false }));
     expect(others(demo.proposalRowsAfterCheck)).toEqual(others(demo.proposalRows));
-    expect(demo.proposalRows.filter((r) => r.blockedByVerification)).toHaveLength(1);
+    // Before anything is checked, every asked row that has a line waits for the comparison with the paper.
+    expect(demo.proposalRows.filter((r) => r.blockedByVerification).map((r) => r.kind).sort()).toEqual(['changed', 'new']);
     expect(demo.proposalRowsAfterCheck.some((r) => r.blockedByVerification)).toBe(false);
     // The decision on Aspirin is made on the checked line.
     expect(demo.decisions.some((d) => 'lineProductName' in d && d.lineProductName === 'Aspirin 75 mg')).toBe(true);

@@ -15,7 +15,7 @@ import { useServiceAction } from '../../hooks/useServiceAction';
 import { useServiceQuery } from '../../hooks/useServiceQuery';
 import { formatLocalDateTime } from '../../lib/format';
 import {
-  copyText, EXPIRY_HOURS, linksOfSnapshot, SHARE_EXPLANATION, SHARE_UPLOAD_MESSAGE, snapshotTitle, type ExpiryHours,
+  copyText, EXPIRY_HOURS, linksOfSnapshot, REVOKE_LIMIT, sharedContents, SHARE_EXPLANATION, SHARE_UPLOAD_MESSAGE, snapshotTitle, type ExpiryHours,
 } from './shareLinks';
 
 export interface ShareDialogProps {
@@ -81,6 +81,20 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
 
         {!shown ? (
           <>
+            {snapshot && (
+              <section aria-labelledby="share-contents-title">
+                <h3 id="share-contents-title" className="text-[17px]">What the link shows</h3>
+                <dl className="mt-2 max-h-72 overflow-y-auto rounded-panel border border-line px-4 py-2" tabIndex={0} aria-labelledby="share-contents-title">
+                  {sharedContents(snapshot.passport).map((c) => (
+                    <div key={c.label} className="border-b border-line py-2 last:border-0 sm:grid sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-3">
+                      <dt className="text-secondary font-semibold text-ink-3">{c.label}</dt>
+                      <dd className="text-ink [overflow-wrap:anywhere]">{c.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="mt-2 text-secondary text-ink-3">Something should not be there? Change it on the passport first, then share again.</p>
+              </section>
+            )}
             <div>
               <p className="mb-2 font-semibold text-ink">The link expires after</p>
               <SegmentedControl
@@ -102,7 +116,7 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
           </>
         ) : shown.revoked ? (
           <p role="status" className="rounded-panel bg-grey-tint px-4 py-3 text-ink-2">
-            This link is turned off. Anyone who opens it sees that it was revoked.
+            This link is turned off. Anyone who opens it now is told so. {REVOKE_LIMIT}
           </p>
         ) : (
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
@@ -130,9 +144,10 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
                   loading={revoke.pending}
                   className="!border-red-line !text-red-ink hover:!bg-red-tint"
                 >
-                  Revoke
+                  Turn off
                 </Button>
               </div>
+              <p className="mt-3 text-secondary text-ink-3">{REVOKE_LIMIT} Find this link again under Active links on the Passport page.</p>
             </div>
           </div>
         )}

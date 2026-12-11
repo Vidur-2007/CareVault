@@ -16,6 +16,7 @@ import { describeStrength } from '../../rules/normalize';
 import {
   buildProposal,
   GATED_CHOICES,
+  inReview,
   isFrozen,
   type ProposalInput,
   type StoredProposal,
@@ -63,12 +64,34 @@ export function questionText(row: ProposalRow): string {
     case 'changed':
       return `${medicine} or ${line} (${row.note}): which should be taken?`;
     case 'new':
+      // A name whose ingredient is not known cannot be weighed against the list: ask what it is.
+      if (row.line?.ingredients.length === 0) return `Which medicine is "${line}"?`;
       return `Should ${line} be started?`;
     case 'not_mentioned':
       return `${medicine} was not on the prescription. Should it still be taken?`;
     default:
+      if (row.overlap?.length) return `${line} and ${medicine} both contain ${row.overlap.join(' and ')}: should both be taken?`;
       return medicine ? `Is ${line} the same medicine as ${medicine}?` : `Which medicine is "${line}"?`;
   }
+}
+
+/**
+ * "Not sure, ask the doctor" answered while no visit was saved: the questions wait in the reviews and
+ * join the next visit when it is added. One asked at an earlier visit is not asked again.
+ */
+export function keptQuestions(proposals: readonly StoredProposal[], visits: readonly Visit[], newId: () => ID): Question[] {
+  const asked = new Set(visits.flatMap((v) => v.questions.map((q) => q.text.toLowerCase())));
+  const out: Question[] = [];
+  for (const p of proposals) {
+    for (const row of p.rows) {
+      if (row.decision !== 'ask_doctor') continue;
+      const text = questionText(row);
+      if (asked.has(text.toLowerCase())) continue;
+      asked.add(text.toLowerCase());
+      out.push({ id: newId(), text, source: 'review', medicineId: row.medicine?.id ?? null, documentId: p.documentId });
+    }
+  }
+  return out;
 }
 
 const valuesOf = (line: PrescriptionLine) => ({
@@ -106,12 +129,17 @@ export function planDecisions(input: DecideInput, ctx: RuleContextV2): DecideRes
     const row = proposal.rows.find((r) => r.id === decision.rowId);
     if (!row) throw new ServiceError('not_found', 'This row is not part of this review.');
     if (row.decision === decision.choice) continue;
+    if (decision.choice === 'same_medicine') {
+      const named = decision.medicineId ?? row.medicine?.id;
+      const entry = named ? entries.get(named) : undefined;
+      if (!entry || !inReview(entry)) throw new ServiceError('unknown', 'Choose which medicine in the list it is.');
+    }
     if (!row.choices.includes(decision.choice)) throw new ServiceError('unknown', 'This choice is not available for this medicine.');
     if (isFrozen(row)) {
       throw new ServiceError('unknown', 'This medicine was already decided. Undo that change from its history first.');
     }
     if (GATED_CHOICES.includes(decision.choice) && (row.blockedByVerification || !row.line?.verified)) {
-      throw new ServiceError('verification_required', 'Check the highlighted value first.');
+      throw new ServiceError('verification_required', 'Check this line against the original first.');
     }
   }
 
@@ -124,7 +152,7 @@ export function planDecisions(input: DecideInput, ctx: RuleContextV2): DecideRes
 
     if (choice === 'same_medicine' || choice === 'different_medicine') {
       // The row is compared again and offered again; the routine is not touched.
-      proposal.memory.matches[row.line!.lineIndex] = choice === 'same_medicine' ? medicine!.id : null;
+      proposal.memory.matches[row.line!.lineIndex] = choice === 'same_medicine' ? decision.medicineId ?? medicine!.id : null;
       proposal = input.rebuild(proposal, [...entries.values()]);
       continue;
     }
@@ -141,7 +169,7 @@ export function planDecisions(input: DecideInput, ctx: RuleContextV2): DecideRes
       case 'started_new': {
         const entry = newEntry(proposal.profileId, valuesOf(row.line!), 'taking', 'from_prescription', { prescriberId: proposal.prescriberId, documentId: proposal.documentId }, ctx);
         const stopped: RoutineMedicine = { ...medicine!, status: 'stopped', replacedByMedicineId: entry.id, legacyReviewPending: false, updatedAt: ctx.now };
-        write(medicine, stopped, 'replaced', `Replaced: ${describeStrength(medicine!.ingredients)} to ${describeStrength(entry.ingredients)}`);
+        write(medicine, stopped, 'replaced', entry.ingredients.length === 0 ? `Replaced by ${entry.productName}` : `Replaced: ${describeStrength(medicine!.ingredients)} to ${describeStrength(entry.ingredients)}`);
         write(null, entry, 'added', `Started, replacing ${medicine!.productName}`);
         remember(row.id, [medicine!.id, entry.id]);
         break;

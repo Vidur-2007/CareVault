@@ -31,6 +31,7 @@ afterEach(() => {
   localStorage.removeItem('cv.profileId');
 });
 
+const SEARCH = 'Search by test, doctor, hospital or medicine';
 const ALL_NEWEST = ['Lipid profile', 'Cardiology prescription', 'ECG report', 'Cardiology prescription', 'Diabetes prescription', 'HbA1c report'];
 
 describe('Records: search and filters', () => {
@@ -48,7 +49,7 @@ describe('Records: search and filters', () => {
   it('searches by test, and says what matched', async () => {
     renderRecords();
     await expectTitles(ALL_NEWEST);
-    await userEvent.type(screen.getByLabelText('Search records'), 'HbA1c');
+    await userEvent.type(screen.getByLabelText(SEARCH), 'HbA1c');
     await expectTitles(['HbA1c report']);
     expect(screen.getByText('Matched: title, test name')).toBeInTheDocument();
   });
@@ -61,7 +62,7 @@ describe('Records: search and filters', () => {
     expect(screen.getAllByText('Matched: doctor')).toHaveLength(2);
     // Text also finds a doctor by specialty.
     await userEvent.selectOptions(screen.getByLabelText('Doctor'), 'Any doctor');
-    await userEvent.type(screen.getByLabelText('Search records'), 'diabetology');
+    await userEvent.type(screen.getByLabelText(SEARCH), 'diabetology');
     await expectTitles(['Diabetes prescription']);
     expect(screen.getByText('Matched: tag, specialty')).toBeInTheDocument();
   });
@@ -69,9 +70,9 @@ describe('Records: search and filters', () => {
   it('filters by facility', async () => {
     renderRecords();
     await expectTitles(ALL_NEWEST);
-    await userEvent.selectOptions(screen.getByLabelText('Facility'), 'Lakeside Diagnostics');
+    await userEvent.selectOptions(screen.getByLabelText('Hospital or lab'), 'Lakeside Diagnostics');
     await expectTitles(['Lipid profile', 'ECG report', 'HbA1c report']);
-    expect(screen.getAllByText('Matched: facility')).toHaveLength(3);
+    expect(screen.getAllByText('Matched: hospital or lab')).toHaveLength(3);
   });
 
   it('filters by date range, leaving undated records out', async () => {
@@ -99,17 +100,35 @@ describe('Records: search and filters', () => {
     await expectTitles(['Lipid profile']);
   });
 
-  it('offers Ask for a question-like phrase, and clears an empty search', async () => {
+  it('says how many match beside the search box, and clears an empty search', async () => {
     renderRecords();
     await expectTitles(ALL_NEWEST);
-    await userEvent.type(screen.getByLabelText('Search records'), 'latest lipid profile');
-    expect(await screen.findByRole('link', { name: 'Ask CareVault: “latest lipid profile”' })).toHaveAttribute('href', '/ask?q=latest%20lipid%20profile');
+    expect(screen.getByText('6 records', { selector: 'p' })).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(SEARCH), 'lipid');
+    expect(await screen.findByText('1 record matches')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Ask CareVault/ })).toBeNull();
 
-    await userEvent.clear(screen.getByLabelText('Search records'));
-    await userEvent.type(screen.getByLabelText('Search records'), 'zzz');
+    await userEvent.clear(screen.getByLabelText(SEARCH));
+    await userEvent.type(screen.getByLabelText(SEARCH), 'zzz');
     expect(await screen.findByRole('heading', { name: 'No records match' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Clear the search and filters' }));
     await expectTitles(ALL_NEWEST);
+  });
+
+  it('understands the words used at home: "cholesterol" finds the lipid profile, "sugar test" does not', async () => {
+    renderRecords();
+    await expectTitles(ALL_NEWEST);
+    await userEvent.type(screen.getByLabelText(SEARCH), 'cholesterol');
+    await expectTitles(['Lipid profile']);
+    await userEvent.clear(screen.getByLabelText(SEARCH));
+    await userEvent.type(screen.getByLabelText(SEARCH), 'sugar test');
+    await expectTitles(['HbA1c report']);
+  });
+
+  it('opens with the search typed on Home', async () => {
+    render(<App services={createMockServicesV2({ delayMs: 0, fail: () => null })} router={createMemoryRouter(routes, { initialEntries: ['/records?q=HbA1c'] })} />);
+    await expectTitles(['HbA1c report']);
+    expect(screen.getByLabelText(SEARCH)).toHaveValue('HbA1c');
   });
 });
 
@@ -125,7 +144,7 @@ describe('Records: timeline', () => {
     const undated = within(region).getByRole('heading', { name: 'Date not known' }).closest('section')!;
     expect(within(undated).getByRole('link', { name: 'HbA1c report' })).toHaveAttribute('href', `/records/${IDS.documents.hba1c}`);
     expect(within(undated).getByText('Added 12 Nov from email')).toBeInTheDocument();
-    expect(within(undated).getByText(/Lab report · PDF from email · not yet filed/)).toBeInTheDocument();
+    expect(within(undated).getByText(/Lab report · PDF from email · not added yet/)).toBeInTheDocument();
 
     // Oldest first still keeps the undated group last.
     await userEvent.click(screen.getByRole('radio', { name: 'Oldest first' }));

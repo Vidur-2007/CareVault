@@ -1,5 +1,7 @@
 // Records search and the deterministic Ask parser for the v2 mock (overview 9.8). No language model.
 import type * as T from '../../../contract/types';
+import { householdTests } from '../../../contract/recordSearch';
+import { ownDocuments } from './passport';
 import type { MockCtx } from './state';
 import { nextVisit } from './routine';
 import { longDate, norm } from './text';
@@ -31,12 +33,15 @@ export function searchRecords(ctx: MockCtx, profileId: T.ID, query: T.RecordQuer
       ['title', [d.title]],
       ['tag', d.tags],
       ['test name', d.testNames],
-      ['facility', d.facility ? [d.facility] : []],
+      ['hospital or lab', d.facility ? [d.facility] : []],
       ['doctor', p ? [p.name] : []],
       ['specialty', p?.specialty ? [p.specialty] : []],
     ];
     const phrase = fields.filter(([, values]) => values.some((v) => includesCI(v, text))).map(([name]) => name);
     if (phrase.length) return phrase;
+    // 'cholesterol' is a lipid profile: the names people use at home.
+    const tests = householdTests(query.text ?? '');
+    if (tests) return [d.title, ...d.testNames].some((t) => tests.some((x) => includesCI(t, x))) ? ['test name'] : [];
     // Every word must match somewhere.
     const words = text.split(' ').filter((w) => w.length > 1);
     const perWord = words.map((w) => fields.filter(([, values]) => values.some((v) => includesCI(v, w))).map(([name]) => name));
@@ -44,11 +49,11 @@ export function searchRecords(ctx: MockCtx, profileId: T.ID, query: T.RecordQuer
   };
 
   const hits: T.RecordHit[] = [];
-  for (const d of state.documents.filter((x) => x.profileId === profileId)) {
+  for (const d of ownDocuments(ctx, profileId)) {
     const matchedOn: string[] = [];
     if (query.kinds?.length) {
       if (!query.kinds.includes(d.kind)) continue;
-      matchedOn.push('kind');
+      matchedOn.push('type of record');
     }
     if (query.tags?.length) {
       if (!query.tags.every((t) => d.tags.some((x) => norm(x) === norm(t)))) continue;
@@ -65,7 +70,7 @@ export function searchRecords(ctx: MockCtx, profileId: T.ID, query: T.RecordQuer
     }
     if (query.facility) {
       if (!includesCI(d.facility, query.facility)) continue;
-      matchedOn.push('facility');
+      matchedOn.push('hospital or lab');
     }
     if (query.from || query.to) {
       if (!d.clinicalDate || (query.from && d.clinicalDate < query.from) || (query.to && d.clinicalDate > query.to)) continue;

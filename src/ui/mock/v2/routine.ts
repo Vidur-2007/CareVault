@@ -1,6 +1,7 @@
 // Routine rules for the v2 mock: revisions, events, field-evidence gate, proposals (overview 9.2 to 9.5).
 // Simple, deterministic versions of the core rules; the real ones live in src/core.
 import * as T from '../../../contract/types';
+import { lineReviewed } from '../../../contract/review';
 import type { MockCtx, StoredProposal } from './state';
 import { ACTIVE_FOR_REVIEW, changeNote, firstWord, identical, ingredientKey, isMass, longDate, norm, round3, toMg } from './text';
 
@@ -164,7 +165,7 @@ export function applyEvidence(line: T.ExtractedLine, evidence: T.FieldEvidence[]
 
 /** A line is verified when all its critical fields are confirmed or corrected. A line with no evidence was typed or seeded. */
 export const lineVerified = (lineIndex: number, evidence: T.FieldEvidence[]) =>
-  evidence.filter((e) => e.lineIndex === lineIndex).every((e) => HUMAN.includes(e.status));
+  !evidence.some((e) => e.lineIndex === lineIndex) || lineReviewed(evidence, lineIndex);
 
 /** Rebuilds a document's saved prescription lines from the lines passed to save and the current evidence. */
 export function rebuildLines(ctx: MockCtx, documentId: T.ID): T.PrescriptionLine[] {
@@ -195,7 +196,7 @@ const CHOICES: Record<T.ProposalRowKind, T.ProposalChoice[]> = {
 };
 
 /** Choices that write values from the line into the routine: these are behind the gate. */
-const WRITES_VALUES: T.ProposalChoice[] = ['started', 'not_started', 'started_new'];
+const WRITES_VALUES: T.ProposalChoice[] = ['started', 'started_new'];
 
 const ORDER: T.ProposalRowKind[] = ['changed', 'new', 'not_mentioned', 'uncertain_match', 'same'];
 
@@ -203,17 +204,20 @@ const lineRowId = (proposalId: T.ID, lineIndex: number) => `${proposalId}-line-$
 const medRowId = (proposalId: T.ID, medicineId: T.ID) => `${proposalId}-med-${medicineId}`;
 
 function row(
-  id: T.ID, kind: T.ProposalRowKind, line: T.PrescriptionLine | null, medicine: T.RoutineMedicine | null, note: string,
+  id: T.ID, kind: T.ProposalRowKind, line: T.PrescriptionLine | null, medicine: T.RoutineMedicine | null, note: string, overlap: string[] = [],
 ): T.ProposalRow {
+  // As in the core: a name whose ingredient is not known can be linked to a medicine the user names.
+  const unknown = kind === 'new' && line !== null && line.ingredients.length === 0;
   return {
     id, kind, line, medicine, asked: kind !== 'same', blockedByVerification: line !== null && !line.verified && kind !== 'same',
-    choices: CHOICES[kind], decision: null, decidedAt: null, note,
+    choices: unknown ? ['started', 'same_medicine', ...CHOICES.new.slice(1)] : CHOICES[kind], decision: null, decidedAt: null, note,
+    ...(overlap.length ? { overlap } : {}),
   };
 }
 
 interface Computed { rows: T.ProposalRow[]; passiveIds: T.ID[] }
 
-/** Computes the rows of a proposal against the current routine (9.3). */
+/** Computes the rows of a proposal against the current medicine list (9.3). */
 export function computeRows(
   ctx: MockCtx, proposalId: T.ID, profileId: T.ID, prescriberId: T.ID | null, lines: T.PrescriptionLine[],
   overrides: StoredProposal['overrides'],
@@ -227,7 +231,7 @@ export function computeRows(
     const id = lineRowId(proposalId, line.lineIndex);
     const forced = overrides[line.lineIndex];
     if (forced === 'new') {
-      rows.push(row(id, 'new', line, null, 'Not in the current routine'));
+      rows.push(row(id, 'new', line, null, 'Not in the current medicine list'));
       continue;
     }
     const forcedMed = forced ? active.find((m) => m.id === forced) : undefined;
@@ -244,17 +248,28 @@ export function computeRows(
       continue;
     }
     const byName = active.find((m) => !used.has(m.id) && firstWord(m.productName) === firstWord(line.productName));
-    if (!key || byName) {
-      if (byName) used.add(byName.id);
-      rows.push(row(id, 'uncertain_match', line, byName ?? null, byName
-        ? `Same name as ${byName.productName}, but the ingredients differ or are unknown`
-        : 'The active ingredients could not be read'));
+    // A combination that shares an ingredient may replace it or be taken as well: only the user knows.
+    const names = new Set(line.ingredients.map((i) => norm(i.name)));
+    const sharing = active.filter((m) => m.ingredients.some((i) => names.has(norm(i.name))));
+    const sharedWith = sharing.find((m) => m === byName) ?? sharing[0];
+    if (sharedWith) {
+      for (const m of sharing) used.add(m.id);
+      const overlap = [...names].filter((n) => sharing.some((m) => m.ingredients.some((i) => norm(i.name) === n))).sort();
+      rows.push(row(id, 'uncertain_match', line, sharedWith, `${line.productName} and ${sharing.map((m) => m.productName).join(' and ')} both contain ${overlap.join(' and ')}`, overlap));
       continue;
     }
-    rows.push(row(id, 'new', line, null, 'Not in the current routine'));
+    if (byName) {
+      used.add(byName.id);
+      rows.push(row(id, 'uncertain_match', line, byName, `Same name as ${byName.productName}, but the ingredients differ or are not known`));
+      continue;
+    }
+    rows.push(row(id, 'new', line, null, key ? 'New on this prescription' : 'New on this prescription. Its ingredient is not known, so overlap could not be checked'));
   }
 
-  const missing = active.filter((m) => !used.has(m.id));
+  // Nothing is missing from a prescription that was not read, or only in part.
+  const doc = ctx.state.documents.find((d) => d.id === lines[0]?.documentId);
+  const sawAll = lines.length > 0 && (doc?.pageCount == null || doc.pagesRead === null || doc.pagesRead >= doc.pageCount);
+  const missing = sawAll ? active.filter((m) => !used.has(m.id)) : [];
   const passiveIds: T.ID[] = [];
   const notMentioned: T.ProposalRow[] = [];
   for (const m of missing) {
@@ -269,7 +284,7 @@ export function computeRows(
 }
 
 /**
- * Brings a stored proposal up to date: undecided rows are recomputed against the current routine and
+ * Brings a stored proposal up to date: undecided rows are recomputed against the current medicine list and
  * lines; decided rows are kept as they were answered.
  */
 export function refreshProposal(ctx: MockCtx, stored: StoredProposal): T.RoutineProposal {
@@ -298,7 +313,9 @@ function questionFor(ctx: MockCtx, p: T.RoutineProposal, r: T.ProposalRow): stri
     case 'changed': return `The prescription${on} says ${r.line!.productName}. Should ${who} take it instead of ${r.medicine!.productName}?`;
     case 'new': return `Should ${who} start ${r.line!.productName}, as on the prescription${on}?`;
     case 'not_mentioned': return `${r.medicine!.productName} is not on the prescription${on}. Should ${who} keep taking it?`;
-    default: return `Is ${r.line?.productName ?? 'this medicine'} the same medicine as ${r.medicine?.productName ?? 'one already taken'}?`;
+    default:
+      if (r.overlap?.length) return `${r.line!.productName} and ${r.medicine!.productName} both contain ${r.overlap.join(' and ')}. Should ${who} take both?`;
+      return `Is ${r.line?.productName ?? 'this medicine'} the same medicine as ${r.medicine?.productName ?? 'one already taken'}?`;
   }
 }
 
@@ -318,12 +335,13 @@ export function decide(
       throw new T.ServiceError('unknown', 'This medicine was already answered. Use Undo in its history to change it.');
     }
     if (WRITES_VALUES.includes(d.choice) && (r.blockedByVerification || options.gateAll)) {
-      throw new T.ServiceError('verification_required', 'Check the highlighted value first.');
+      throw new T.ServiceError('verification_required', 'Check this line against the original first.');
     }
-    if (d.choice === 'same_medicine' && !r.medicine) {
-      throw new T.ServiceError('unknown', 'Choose the medicine it is the same as.');
+    const named = d.medicineId ?? r.medicine?.id ?? null;
+    if (d.choice === 'same_medicine' && !state.routine.some((m) => m.id === named && ACTIVE_FOR_REVIEW.includes(m.status))) {
+      throw new T.ServiceError('unknown', 'Choose which medicine in the list it is.');
     }
-    return { r, choice: d.choice };
+    return { r, choice: d.choice, named };
   });
 
   const changed = new Map<T.ID, T.RoutineMedicine>();
@@ -331,10 +349,10 @@ export function decide(
   const at = ctx.now();
   const extra = { documentId: p.documentId, proposalId: p.id };
   const prescriberName = state.prescribers.find((x) => x.id === p.prescriberId)?.name;
-  const startedDetail = prescriberName ? `Started, as on the prescription of ${prescriberName}` : 'Started, as on the prescription';
+  const startedDetail = prescriberName ? `Reported taking it, as on the prescription of ${prescriberName}` : 'Reported taking it, as on the prescription';
   const visit = nextVisit(ctx, p.profileId);
 
-  for (const { r, choice } of work) {
+  for (const { r, choice, named } of work) {
     if (r.decision === choice) continue; // idempotent: nothing changes, no event
     const eventsBefore = state.events.length;
     const line = r.line;
@@ -397,7 +415,7 @@ export function decide(
         break;
       }
       case 'same_medicine':
-        stored.overrides[line!.lineIndex] = r.medicine!.id;
+        stored.overrides[line!.lineIndex] = named!;
         continue; // offered again, undecided
       case 'different_medicine':
         stored.overrides[line!.lineIndex] = 'new';
@@ -418,6 +436,23 @@ export function decide(
 }
 
 // ---------- visits ----------
+
+/** Questions answered "ask the doctor" while no visit was saved: they join the next visit when it is added. */
+export function keptQuestions(ctx: MockCtx, visit: T.Visit): T.Question[] {
+  const visits = [...ctx.state.visits.filter((v) => v.profileId === visit.profileId), visit];
+  const asked = new Set(visits.flatMap((v) => v.questions.map((q) => q.text)));
+  const out: T.Question[] = [];
+  for (const p of ctx.state.proposals.filter((x) => x.proposal.profileId === visit.profileId)) {
+    for (const r of p.proposal.rows) {
+      if (r.decision !== 'ask_doctor') continue;
+      const text = questionFor(ctx, p.proposal, r);
+      if (asked.has(text)) continue;
+      asked.add(text);
+      out.push({ id: ctx.newId(), text, source: 'review', medicineId: r.medicine?.id ?? null, documentId: p.proposal.documentId });
+    }
+  }
+  return out;
+}
 
 export function nextVisit(ctx: MockCtx, profileId: T.ID): T.Visit | null {
   const today = ctx.today(profileId);

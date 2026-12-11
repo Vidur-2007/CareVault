@@ -19,6 +19,7 @@ import {
 } from '../../../contract/types';
 import { describeChange } from '../../rules/diff';
 import { normalizeIngredientName, normalizeIngredients } from '../../rules/normalize';
+import { isReviewed } from '../../../contract/review';
 import { applyEvidence, lineVerified } from './verify';
 
 export interface RuleContextV2 {
@@ -108,20 +109,14 @@ export function newEntry(
 }
 
 /**
- * The verification gate (overview 9.2) for values taken from a document: refused while any
- * critical field of the line still needs verification or was left unknown. Values the user
- * saw and did not flag count as reviewed.
+ * The verification gate (overview 9.2) for values taken from a document: refused until the user
+ * has checked every value that is printed on the line. Seeing a value is not checking it.
  */
 export function assertLineReviewable(evidence: readonly FieldEvidence[], lineIndex: number): void {
-  const blocking = evidence.filter((e) => e.lineIndex === lineIndex && (e.status === 'needs_verification' || e.status === 'unknown'));
+  const blocking = evidence.filter((e) => e.lineIndex === lineIndex && !isReviewed(e));
   if (blocking.length > 0) {
-    throw new ServiceError('verification_required', 'Check the highlighted value first.');
+    throw new ServiceError('verification_required', 'Check this line against the original first.');
   }
-}
-
-/** Marks every 'extracted' value as confirmed by the user, who saw them all (a pack photo). */
-export function confirmExtracted(evidence: readonly FieldEvidence[], now: ISODateTime): FieldEvidence[] {
-  return evidence.filter((e) => e.status === 'extracted').map((e) => ({ ...e, status: 'user_confirmed' as const, reviewedAt: now }));
 }
 
 /** The value a line shows for one evidenced field, in the evidence's own format (overview 9.2). */
@@ -148,8 +143,9 @@ export const sameValue = (field: FieldEvidence['field'], a: string | null, b: st
  * - a value the user already confirmed or corrected keeps its evidence value;
  * - a value still flagged ('needs_verification') or left 'unknown' keeps its evidence value,
  *   whatever the lines say, so an unchecked value can never be slipped in by the caller;
- * - an 'extracted' value the user saw in the line form becomes 'user_confirmed', or
- *   'user_corrected' with the line's value when the user changed it there.
+ * - an 'extracted' value the user changed in the line form becomes 'user_corrected' with the
+ *   line's value; one that was not changed stays 'extracted'. Saving confirms nothing: only
+ *   checking a line against the paper does (documents.reviewFields).
  * Fields without evidence come from the lines. Returns the lines rebuilt from the evidence
  * and the evidence rows that changed.
  */
@@ -164,8 +160,8 @@ export function reconcileSavedLines(
     const line = e.lineIndex === null ? undefined : byIndex.get(e.lineIndex);
     if (!line || e.status !== 'extracted') continue;
     const shown = lineValue(line, e);
-    const edited = shown !== undefined && !sameValue(e.field, shown, e.value);
-    changed.push(edited ? { ...e, value: shown, status: 'user_corrected', reviewedAt: now } : { ...e, status: 'user_confirmed', reviewedAt: now });
+    if (shown === undefined || sameValue(e.field, shown, e.value)) continue;
+    changed.push({ ...e, value: shown, status: shown === null ? 'unknown' : 'user_corrected', reviewedAt: now });
   }
   const merged = evidence.map((e) => changed.find((c) => c.id === e.id) ?? e);
 
@@ -198,8 +194,7 @@ export function reconcileSavedLines(
 }
 
 /** A line is verified when it has no evidence (typed by the user) or all of it was reviewed. */
-export function isLineVerified(evidence: readonly FieldEvidence[], line: Pick<PrescriptionLine, 'lineIndex' | 'ingredients'>): boolean {
-  if (line.ingredients.length === 0) return false;
+export function isLineVerified(evidence: readonly FieldEvidence[], line: Pick<PrescriptionLine, 'lineIndex'>): boolean {
   const mine = evidence.filter((e) => e.lineIndex === line.lineIndex);
   return mine.length === 0 || lineVerified(evidence, line.lineIndex);
 }
@@ -254,6 +249,12 @@ export function planSetStatus(entry: RoutineMedicine, status: RoutineStatus, ctx
   return { upserts: [after], deleteIds: [], events: [routineEvent(type, entry, after, detail, ctx)] };
 }
 
+/** The record an entry came from was filed under another person: its use is not certain until the user says so. */
+export function planSourceMoved(entry: RoutineMedicine, documentId: ID, ctx: RuleContextV2): RoutinePlan {
+  const after: RoutineMedicine = { ...entry, status: entry.status === 'taking' ? 'uncertain' : entry.status, sourceDocumentId: null, updatedAt: ctx.now };
+  return { upserts: [after], deleteIds: [], events: [routineEvent('marked_uncertain', entry, after, 'The record it came from belongs to someone else', ctx, { documentId })] };
+}
+
 /** The batch review of migrated entries: each pending entry is either taken or not. */
 export function planResolveLegacy(entries: readonly RoutineMedicine[], takingIds: readonly ID[], notTakingIds: readonly ID[], ctx: RuleContextV2): RoutinePlan {
   const plan = emptyRoutinePlan();
@@ -281,6 +282,10 @@ export function planResolveLegacy(entries: readonly RoutineMedicine[], takingIds
   }
   return plan;
 }
+
+/** `a` came after `b`. Events stored without an order fall back to time, and a tie counts as later. */
+const happenedAfter = (a: RoutineEvent, b: RoutineEvent) =>
+  (a.seq !== undefined && b.seq !== undefined ? a.seq > b.seq : a.seq !== undefined && b.seq === undefined ? true : a.seq === undefined && b.seq !== undefined ? false : Date.parse(a.at) >= Date.parse(b.at));
 
 /**
  * Undo: restores the entry as it was before the event. A replacement (one decision that
@@ -310,7 +315,8 @@ export function planUndo(
 
   const plan = emptyRoutinePlan();
   for (const event of group) {
-    const later = events.filter((e) => e.medicineId === event.medicineId && Date.parse(e.at) > Date.parse(event.at) && !group.includes(e));
+    // The order of the changes decides, not the clock: two changes can carry the same time.
+    const later = events.filter((e) => e.medicineId === event.medicineId && !group.includes(e) && happenedAfter(e, event));
     if (later.length > 0) {
       throw new ServiceError('stale', 'A later change was made to this medicine. See its history instead.');
     }

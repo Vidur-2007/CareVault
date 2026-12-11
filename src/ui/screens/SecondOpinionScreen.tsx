@@ -17,7 +17,9 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceQuery } from '../hooks/useServiceQuery';
 import { toServiceError } from '../hooks/toServiceError';
 import { ageFrom, formatDate } from '../lib/format';
+import { unresolvedText } from '../lib/changes';
 import { KIND_LABEL } from '../lib/labels';
+import { owned, uncheckedNote } from '../lib/records';
 import { howTaken } from './passport/passportText';
 import { buildSeries, changeText, formatValue } from './results/resultsText';
 
@@ -44,7 +46,8 @@ export function SecondOpinionScreen() {
   const routine = useServiceQuery((s) => s.routine.list(pid), [pid]);
   const labs = useServiceQuery((s) => s.labs.list(pid), [pid]);
   const documents = useServiceQuery((s) => s.documents.list(pid), [pid]);
-  const prescriptions = (documents.data ?? []).filter((d) => d.kind === 'prescription');
+  const records = owned(documents.data ?? []);
+  const prescriptions = records.filter((d) => d.kind === 'prescription');
   const lines = useServiceQuery(
     async (s) => Object.fromEntries(await Promise.all(prescriptions.map(async (d) => [d.id, await s.prescriptions.lines(d.id)] as const))),
     [pid, prescriptions.map((d) => d.id).join(',')],
@@ -79,7 +82,7 @@ export function SecondOpinionScreen() {
   }
 
   const passport = live.data;
-  const reports = (documents.data ?? []).filter((d) => d.kind !== 'prescription' && d.state === 'filed');
+  const reports = records.filter((d) => d.kind !== 'prescription' && d.state === 'filed');
   // By default every filed report is included; the user can untick any.
   const selected = chosen ?? new Set(reports.map((d) => d.id));
   const toggle = (id: string, on: boolean) => {
@@ -165,10 +168,11 @@ export function SecondOpinionScreen() {
 
         <Block id="so-medicines" title="Medicines now">
           <ul className="flex flex-col gap-0.5">
-            {(routine.data ?? []).filter((m) => m.status === 'taking').sort((a, b) => a.productName.localeCompare(b.productName)).map((m) => (
+            {(routine.data ?? []).filter((m) => m.status === 'taking' && !m.legacyReviewPending).sort((a, b) => a.productName.localeCompare(b.productName)).map((m) => (
               <li key={m.id}><span className="font-semibold text-ink">{m.productName}</span>: {howTaken(m)}{doctor(m.prescriberId) ? ` · ${doctor(m.prescriberId)!.name}` : ''}</li>
             ))}
           </ul>
+          {(passport.unresolved ?? []).length > 0 && <p className="mt-2">On a prescription, not settled: {passport.unresolved!.map(unresolvedText).join('; ')}.</p>}
           {passport.unconfirmed.length > 0 && <p className="mt-2">Current use not confirmed: {passport.unconfirmed.map((u) => u.productName).join(', ')}.</p>}
         </Block>
 
@@ -191,7 +195,7 @@ export function SecondOpinionScreen() {
               {[...prescriptions].sort((a, b) => (b.clinicalDate ?? '').localeCompare(a.clinicalDate ?? '')).map((d) => (
                 <li key={d.id}>
                   <span className="font-semibold text-ink">{d.clinicalDate ? formatDate(d.clinicalDate) : 'Date not known'} · {doctor(d.prescriberId)?.name ?? 'No doctor recorded'}</span>
-                  <span className="block">{(lines.data?.[d.id] ?? []).map((l) => `${l.productName} (${howTaken(l)})`).join('; ') || 'No medicines saved from it.'}</span>
+                  <span className="block">{(lines.data?.[d.id] ?? []).map((l) => `${l.productName} (${howTaken(l)}${uncheckedNote(l)})`).join('; ') || 'No medicines saved from it.'}</span>
                 </li>
               ))}
             </ul>

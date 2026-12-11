@@ -1,6 +1,7 @@
-// OCR engines for reading v2. Same engines as v1 (Tesseract.js first, PaddleOCR.js as
-// fallback) but they return lines with word-level confidence and boxes, which the field
-// evidence uses. Both are loaded on first use only.
+// OCR engines for reading v2. They return lines with word-level confidence and boxes, which the
+// field evidence uses, and are loaded on first use only. The app reads with Tesseract.js; its worker,
+// engine and language data come from this app's own server (/ocr, see vite.config.ts), so a photo is
+// read without any other company's server. PaddleOCR.js (paddle.ts) is for the developer benchmark only.
 import type { OcrLineInfo, OcrWordInfo } from '../rules/verify';
 
 export interface OcrPage {
@@ -15,6 +16,9 @@ export interface OcrEngineV2 {
   recognize(image: Blob): Promise<OcrPage>;
   dispose(): Promise<void>;
 }
+
+/** Where vite.config.ts serves the Tesseract.js files. */
+export const OCR_PATH = '/ocr';
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 
@@ -42,7 +46,12 @@ export function linesFromTesseract(blocks: readonly TesseractBlock[] | null): Oc
 export function createTesseractEngineV2(): OcrEngineV2 {
   type Worker = Awaited<ReturnType<(typeof import('tesseract.js'))['createWorker']>>;
   let worker: Promise<Worker> | null = null;
-  const start = () => (worker ??= import('tesseract.js').then(({ createWorker }) => createWorker('eng')));
+  const start = () => (worker ??= import('tesseract.js').then(({ createWorker }) => createWorker('eng', undefined, {
+    workerPath: `${OCR_PATH}/worker.min.js`,
+    corePath: OCR_PATH,
+    langPath: OCR_PATH,
+    workerBlobURL: false, // a worker from this site, not from a blob: the security policy allows only that
+  })));
   return {
     name: 'tesseract',
     async recognize(image) {
@@ -62,7 +71,7 @@ export function createTesseractEngineV2(): OcrEngineV2 {
   };
 }
 
-interface PaddleItem { poly: number[][]; text: string; score: number }
+export interface PaddleItem { poly: number[][]; text: string; score: number }
 
 /** PaddleOCR.js items (one per text line) → lines in reading order, top to bottom, left to right. */
 export function linesFromPaddle(items: readonly PaddleItem[]): OcrPage['lines'] {
@@ -92,31 +101,4 @@ export function linesFromPaddle(items: readonly PaddleItem[]): OcrPage['lines'] 
     const words = row.sort((a, b) => a.word.box.x - b.word.box.x).map((b) => b.word);
     return { text: words.map((w) => w.text).join(' '), confidence: Math.min(...words.map((w) => w.confidence)), words };
   });
-}
-
-export function createPaddleEngineV2(): OcrEngineV2 {
-  type Paddle = Awaited<ReturnType<(typeof import('@paddleocr/paddleocr-js'))['PaddleOCR']['create']>>;
-  let ocr: Promise<Paddle> | null = null;
-  const start = () =>
-    (ocr ??= import('@paddleocr/paddleocr-js').then(({ PaddleOCR }) =>
-      PaddleOCR.create({ lang: 'en', ocrVersion: 'PP-OCRv5', ortOptions: { backend: 'auto' } }),
-    ));
-  return {
-    name: 'paddle',
-    async recognize(image) {
-      const [result] = await (await start()).predict(image);
-      const lines = linesFromPaddle((result?.items ?? []) as PaddleItem[]);
-      const scores = lines.flatMap((l) => l.words.map((w) => w.confidence));
-      return {
-        text: lines.map((l) => l.text).join('\n'),
-        confidence: scores.length ? scores.reduce((sum, s) => sum + s, 0) / scores.length : 0,
-        lines,
-      };
-    },
-    async dispose() {
-      const current = ocr;
-      ocr = null;
-      if (current) await (await current).dispose();
-    },
-  };
 }

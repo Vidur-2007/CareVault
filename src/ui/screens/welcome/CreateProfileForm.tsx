@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { Profile } from '../../../contract/types';
 import { Button } from '../../components/Button';
-import { Checkbox } from '../../components/Checkbox';
 import { Field } from '../../components/Field';
 import { useServiceAction } from '../../hooks/useServiceAction';
 import { BLOOD_GROUPS, EMPTY_PROFILE_FORM, PROFILE_FIELD_ORDER, validateProfile, valuesFromProfile } from './validateProfile';
@@ -59,17 +58,22 @@ export function CreateProfileForm({ onCreated, onCancel, editing }: CreateProfil
       <h2 id="create-profile-title" className="text-card-sm md:text-card">
         {editing ? `Edit ${editing.name}` : 'Create a profile'}
       </h2>
-      <Checkbox
-        label="I manage my own records"
-        description="For your own medicines and records. The caregiver details are left out."
-        checked={self}
-        onChange={(e) => update({ ...values, selfManaged: e.target.checked })}
-      />
+      <fieldset>
+        <legend className="mb-2 font-semibold text-ink">Whose medicines and records are these?</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {[{ value: false, label: 'Someone I look after' }, { value: true, label: 'Mine' }].map((o) => (
+            <label key={o.label} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-button border border-line-strong px-4 font-semibold text-ink has-[:checked]:border-teal has-[:checked]:bg-teal-tint">
+              <input type="radio" name="profile-for" checked={self === o.value} onChange={() => update({ ...values, selfManaged: o.value })} className="size-5 accent-teal" />
+              {o.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <fieldset className="flex flex-col gap-5">
-        <legend className="mb-1 font-semibold text-ink-3">{self ? 'You' : 'The person you care for'}</legend>
+        <legend className="mb-1 font-semibold text-ink-3">{self ? 'You' : 'The person you look after'}</legend>
         <Field
           id={fieldId('name')}
-          label={self ? 'Your name' : 'Name'}
+          label={self ? 'Your name' : 'Their name'}
           autoComplete={self ? 'name' : 'off'}
           value={values.name}
           onChange={set('name')}
@@ -78,8 +82,8 @@ export function CreateProfileForm({ onCreated, onCancel, editing }: CreateProfil
         {!self && (
           <Field
             id={fieldId('relation')}
-            label="Relation to you"
-            hint="For example: Father"
+            label="They are my…"
+            hint="For example: father"
             autoComplete="off"
             value={values.relation}
             onChange={set('relation')}
@@ -118,11 +122,11 @@ export function CreateProfileForm({ onCreated, onCancel, editing }: CreateProfil
       </fieldset>
       {!self && (
         <fieldset className="flex flex-col gap-5">
-          <legend className="mb-1 font-semibold text-ink-3">You, the caregiver</legend>
+          <legend className="mb-1 font-semibold text-ink-3">You</legend>
           <Field
             id={fieldId('caregiverName')}
             label="Your name"
-            hint='Shown as "Prepared by" on the passport.'
+            hint="The passport says who prepared it."
             autoComplete="name"
             value={values.caregiverName}
             onChange={set('caregiverName')}
@@ -130,8 +134,8 @@ export function CreateProfileForm({ onCreated, onCancel, editing }: CreateProfil
           />
           <Field
             id={fieldId('caregiverRelation')}
-            label="Your relation to them"
-            hint="For example: daughter"
+            label="What you are to them (optional)"
+            hint="For example: daughter. Shown after your name."
             autoComplete="off"
             value={values.caregiverRelation}
             onChange={set('caregiverRelation')}

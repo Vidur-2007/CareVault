@@ -8,6 +8,7 @@ import { useProfile, useToast } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceQuery } from '../hooks/useServiceQuery';
 import { CheckValues } from './records/CheckValues';
+import { OwnerQuestion } from './records/OwnerQuestion';
 
 /** Only paths inside the app, so the parameter cannot send the user elsewhere. */
 const safeReturn = (value: string | null) => (value && value.startsWith('/') && !value.startsWith('//') ? value : null);
@@ -37,9 +38,20 @@ export function VerifyScreen() {
       ) : (
         <>
           <p className="mt-3 max-w-2xl text-ink-2">
-            {mine.title}. Compare each value with the original. Nothing read automatically reaches the routine or the passport until it is checked.
+            {mine.title}. Compare each line with the original. What was read automatically is not used until you have checked it.
           </p>
-          <div className="mt-8">
+          {mine.ownerPending ? (
+            <div className="mt-8 max-w-2xl">
+              <OwnerQuestion
+                record={mine}
+                onConfirmed={doc.reload}
+                onGone={(message) => {
+                  toast.show({ message, tone: 'success' });
+                  navigate('/records');
+                }}
+              />
+            </div>
+          ) : <div className="mt-8">
             <CheckValues
               documentId={id}
               onSaved={() => {
@@ -48,7 +60,7 @@ export function VerifyScreen() {
               }}
               onRetake={() => navigate(`/records/add?retake=${encodeURIComponent(id)}`)}
             />
-          </div>
+          </div>}
         </>
       )}
     </div>

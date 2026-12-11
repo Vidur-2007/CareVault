@@ -29,12 +29,17 @@ export interface ParsedLine {
   /** The text line the medicine was read from. */
   sourceText: string;
   productName: string;
+  /** Empty when the composition is not known: a brand name is never taken for an ingredient. */
   ingredients: ParsedIngredient[];
+  /** The amount printed after a name whose ingredient is not known ('Thyronorm 50 mcg'). */
+  printedStrength: { raw: string; value: number | null; unit: DoseUnit } | null;
   form: MedicineForm;
   dosesPerDay: number | null;
   instruction: string;
   /** The dose text as printed ('1-0-1', 'BD'), or null. */
   doseRaw: string | null;
+  /** The schedule is not a plain number a day, so its wording is kept and checked. */
+  scheduleUnclear: boolean;
   warnings: string[];
   reference: DrugEntry | null;
 }
@@ -59,6 +64,8 @@ export interface ParsedDocument {
 export const WARNING_FROM_REFERENCE = (product: string) =>
   `The ingredients were not printed. They were filled in from the drug reference for ${product}. Please check.`;
 export const WARNING_NO_FREQUENCY = 'How often it is taken was not found.';
+export const WARNING_SCHEDULE = 'This schedule is kept in its own words. It is not a plain number a day.';
+export const WARNING_COMPOSITION = 'The active ingredient is not known, so overlap with other medicines could not be checked.';
 
 const UNIT_WORDS: Record<string, DoseUnit> = {
   mcg: 'mcg', 'µg': 'mcg', 'μg': 'mcg', ug: 'mcg', mg: 'mg', g: 'g', gm: 'g', ml: 'ml', iu: 'IU', 'i.u': 'IU', 'i.u.': 'IU',
@@ -68,7 +75,8 @@ const UNIT_WORDS: Record<string, DoseUnit> = {
 // A unit followed by '/' is a concentration or a lab value ('180 mg/dL'), not a strength.
 const STRENGTH = /(?<![\w?])(\d[\d?]*(?:\.\d+)?|\?+\d[\d?]*|\?+)\s?(mcg|µg|μg|ug|mg|gm|g|ml|i\.u\.?|iu)(?![a-z/])/gi;
 const PREFIX = /^\s*(?:\d+[.)]\s*)?(?:tab|cap|syp|syr|inj)\b\.?\s*/i;
-const DOSE_START = /(?:\b|^)(?:\d(?:\.5)?|½)\s?-\s?(?:\d(?:\.5)?|½)\s?-\s?(?:\d(?:\.5)?|½)|\b(?:od|bd|tds|qid|hs|once|twice|thrice)\b/i;
+const SLOT = '(?:\\d\\/\\d|\\d?[½¼¾]|\\d(?:\\.\\d+)?)';
+const DOSE_START = new RegExp(`(?<![\\d/.])${SLOT}\\s?-\\s?${SLOT}\\s?-\\s?${SLOT}|\\b(?:od|bd|tds|tid|qid|hs|sos|once|twice|thrice|every|alternate|weekly)\\b`, 'i');
 
 interface RawStrength {
   start: number;
@@ -152,14 +160,9 @@ export function titleCase(text: string): string {
 
 function instructionFor(form: MedicineForm, when: string): string {
   if (!when) return '';
-  if (/^\d/.test(when)) return when;
+  if (/^[\d½¼¾]/.test(when)) return when;
   const unit = form === 'other' || form === 'syrup' ? 'dose' : form;
   return `1 ${unit}, ${when}`;
-}
-
-function doseRawOf(text: string): string | null {
-  const m = text.match(DOSE_START);
-  return m ? m[0].trim() : null;
 }
 
 function fromReference(entry: DrugEntry): ParsedIngredient[] {
@@ -173,7 +176,10 @@ function prescriptionLine(page: number, raw: string): ParsedLine | null {
   const text = raw.trim();
   if (!text) return null;
   const product = findProductsInText(text)[0] ?? null;
-  const printed = findIngredients(text).filter((i) => isKnownIngredient(i.name));
+  // A name the reference does not know is an ingredient only where a composition is printed, in
+  // brackets. Anywhere else it may be a brand, which says nothing about what is in the tablet.
+  const bracketed = new Set([...text.matchAll(/\(([^)]*)\)/g)].flatMap((m) => findIngredients(m[1]).map((i) => i.name)));
+  const printed = findIngredients(text).filter((i) => isKnownIngredient(i.name) || bracketed.has(i.name));
   const prefixed = PREFIX.test(text);
   if (!product && printed.length === 0 && !prefixed) return null;
 
@@ -181,6 +187,7 @@ function prescriptionLine(page: number, raw: string): ParsedLine | null {
   const warnings: string[] = [];
   let ingredients: ParsedIngredient[];
   let productName: string;
+  let printedStrength: ParsedLine['printedStrength'] = null;
 
   if (printed.length > 0) {
     ingredients = printed;
@@ -193,9 +200,9 @@ function prescriptionLine(page: number, raw: string): ParsedLine | null {
   } else {
     // 'Tab. Something …' with no known product: keep what is printed.
     const strengths = findStrengths(rest);
-    const any = findIngredients(rest);
-    if (any.length > 0) {
-      ingredients = any;
+    if (strengths.length > 0) {
+      ingredients = [];
+      printedStrength = { raw: strengths[0].raw, value: strengths[0].value, unit: strengths[0].unit };
     } else {
       // A name with no readable strength: 'Tab. Aspirin 0-1-0' or 'Tab. Aspirin 75'.
       const beforeDose = rest.split(DOSE_START)[0];
@@ -207,14 +214,16 @@ function prescriptionLine(page: number, raw: string): ParsedLine | null {
         ? [{ name, nameRaw, strength: null, unit: null, strengthRaw: bareNumber, unclear: bareNumber !== null, fromReference: false }]
         : [];
     }
-    const end = strengths.at(-1)?.end ?? rest.split(DOSE_START)[0].trimEnd().length;
+    if (ingredients.length === 0) warnings.push(WARNING_COMPOSITION);
+    const end = strengths[0]?.end ?? rest.split(DOSE_START)[0].trimEnd().length;
     productName = titleCase(rest.slice(0, end));
     // 'Tab.' followed only by a dose is not a medicine line.
     if (!productName) return null;
   }
 
   const dose = findDose(text);
-  if (dose.dosesPerDay === null) warnings.push(WARNING_NO_FREQUENCY);
+  if (dose.unclear) warnings.push(WARNING_SCHEDULE);
+  else if (dose.dosesPerDay === null) warnings.push(WARNING_NO_FREQUENCY);
   // The contract has no injection form, so an injection is 'other'.
   const form = findForm(text) ?? product?.entry.form ?? (/^\s*(?:\d+[.)]\s*)?inj\b/i.test(text) ? 'other' : 'tablet');
   return {
@@ -222,10 +231,12 @@ function prescriptionLine(page: number, raw: string): ParsedLine | null {
     sourceText: text,
     productName,
     ingredients,
+    printedStrength,
     form,
     dosesPerDay: dose.dosesPerDay,
-    instruction: instructionFor(form, dose.when),
-    doseRaw: doseRawOf(text),
+    instruction: dose.unclear ? dose.when : instructionFor(form, dose.when),
+    doseRaw: dose.raw,
+    scheduleUnclear: dose.unclear,
     warnings,
     reference: product?.entry ?? null,
   };
@@ -260,10 +271,12 @@ function packLine(pages: ParsedPage[]): ParsedLine | null {
     sourceText,
     productName: product?.entry.productName ?? titleCase(firstLine).slice(0, 60),
     ingredients,
+    printedStrength: null,
     form,
     dosesPerDay: dose.dosesPerDay,
-    instruction: instructionFor(form, dose.when),
-    doseRaw: doseRawOf(text),
+    instruction: dose.unclear ? dose.when : instructionFor(form, dose.when),
+    doseRaw: dose.raw,
+    scheduleUnclear: dose.unclear,
     warnings,
     reference: product?.entry ?? null,
   };

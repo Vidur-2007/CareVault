@@ -53,7 +53,12 @@ export const lastConfirmedText = (m: Pick<RoutineMedicine, 'lastConfirmedAt'>) =
   m.lastConfirmedAt ? `Last confirmed ${formatShortDate(m.lastConfirmedAt)}` : 'Not confirmed yet';
 
 export const ingredientsText = (m: Pick<RoutineMedicine, 'ingredients'>) =>
-  m.ingredients.length ? m.ingredients.map((i, n) => `${n === 0 ? capitalize(i.name) : i.name} ${i.strength} ${i.unit}`).join(' + ') : 'Active ingredient not entered';
+  m.ingredients.length ? m.ingredients.map((i, n) => `${n === 0 ? capitalize(i.name) : i.name}${i.strength > 0 ? ` ${i.strength} ${i.unit}` : ', strength not known'}`).join(' + ') : 'Active ingredient not entered';
+
+const letters = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '');
+/** The ingredients, only when they say more than the product's name does ("Dolo 650": paracetamol 650 mg). */
+export const extraIngredients = (m: Pick<RoutineMedicine, 'ingredients' | 'productName'>): string | null =>
+  letters(ingredientsText(m)) === letters(m.productName) ? null : ingredientsText(m);
 
 const FORM_UNIT: Record<MedicineForm, [string, string]> = {
   tablet: ['tablet', 'tablets'], capsule: ['capsule', 'capsules'], syrup: ['dose', 'doses'], other: ['dose', 'doses'],
@@ -133,9 +138,9 @@ export function eventChanges(e: Pick<RoutineEvent, 'before' | 'after'>): { label
   return rows;
 }
 
-/** The event that Undo applies to: the latest one (history is oldest first), unless it is itself an undo. */
+/** The event that Undo applies to: the latest one (history is newest first), unless it is itself an undo. */
 export function undoable(events: RoutineEvent[]): RoutineEvent | null {
-  const latest = events.at(-1);
+  const latest = events[0];
   if (!latest || latest.type === 'undone' || latest.type === 'migrated') return null;
   return events.some((e) => e.undoesEventId === latest.id) ? null : latest;
 }

@@ -840,3 +840,12 @@ The v2 app and server no longer load any v1 code. An import trace from `src/main
 - **Which store the server uses:** Supabase when it is set up; otherwise the local file when `SHARE_STORE=local`; otherwise sharing is off and the server says how to turn it on. This is for one machine only, not for a deployment.
 - **Tests:** `server/localShareStore.test.ts`, 6 tests: the store, its file contents and mode, the store selection, and the real share routes (create, open, wrong token, revoke, health) running on it. The real server was also started with it, and `/api/health` reports `shareStore: true`.
 - `.env.example` documents `SHARE_STORE`; `.gitignore` ignores `.carevault-local/`.
+
+## Safety, durability and public exposure (2026-12-10, branch `feature/audit-fixes`)
+
+- **Reading:** an unknown brand keeps its printed name and gets no guessed ingredient; fractions and half doses are read as such; saving confirms nothing.
+- **Ownership and order:** an unclear patient name asks whose record it is; older papers and undo follow the real order; questions kept without a visit join the next one.
+- **Durability:** delete one person or everything, storage status, date of the last backup, stored readings re-checked after an upgrade or restore.
+- **Server:** access code, hourly and daily budgets and a timeout for cloud reading; forwarding headers ignored unless a proxy is declared; security headers; expired shares deleted after a week.
+- **Reading files served by the app:** no other company's server is needed to read a photo, and it works offline after the first one.
+- **Not checked here:** a deployed address, real Gmail and Gemini accounts, real phones, and how people other than us find the app.

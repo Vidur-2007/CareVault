@@ -327,7 +327,7 @@ describe('uncertain matches', () => {
     const before = await routineOf();
     const { proposal } = await review([DOLO_NO_INGREDIENTS], P.menon);
     const row = lineRow(proposal!, 'Dolo');
-    expect(row).toMatchObject({ kind: 'uncertain_match', asked: true, blockedByVerification: true, choices: ['same_medicine', 'different_medicine', 'ask_doctor', 'skip'] });
+    expect(row).toMatchObject({ kind: 'uncertain_match', asked: true, blockedByVerification: false, choices: ['same_medicine', 'different_medicine', 'ask_doctor', 'skip'] });
     expect(row.medicine!.id).toBe(M.dolo650);
     expect(row.note).toBe('Same name as Dolo 650, but the ingredients differ or are not known');
     expect(await routineOf()).toEqual(before);
@@ -356,7 +356,7 @@ describe('uncertain matches', () => {
 
   it('a line with no ingredients and no name match cannot be called the same as anything', async () => {
     const { proposal } = await review([line(0, 'Xyzzy', [], 1)], P.menon);
-    expect(lineRow(proposal!, 'Xyzzy')).toMatchObject({ kind: 'uncertain_match', medicine: null, choices: ['different_medicine', 'ask_doctor', 'skip'] });
+    expect(lineRow(proposal!, 'Xyzzy')).toMatchObject({ kind: 'new', medicine: null, choices: ['started', 'same_medicine', 'not_started', 'not_taking', 'ask_doctor', 'skip'] });
     const asked = await decide(proposal!, [lineRow(proposal!, 'Xyzzy'), 'ask_doctor']);
     expect(asked.questionsAdded.map((q) => q.text)).toEqual(['Which medicine is "Xyzzy"?']);
   });
@@ -382,12 +382,12 @@ describe('the verification gate', () => {
     return review([AMLODIPINE, TELMISARTAN_80, ROSUVASTATIN, unclear], P.rao, documentId);
   }
 
-  it('saving confirms the values the user saw; flagged values keep the line blocked', async () => {
+  it('saving confirms nothing; unchecked values keep the line blocked', async () => {
     const { documentId, lines, proposal } = await withUnclearStrength();
     expect(lines[3].verified).toBe(false);
     expect(lineRow(proposal!, 'Aspirin 7? mg').blockedByVerification).toBe(true);
     const fields = await services.documents.fields(documentId);
-    expect(fields.map((f) => [f.field, f.status])).toEqual([['medicine_name', 'user_confirmed'], ['strength', 'needs_verification']]);
+    expect(fields.map((f) => [f.field, f.status])).toEqual([['medicine_name', 'extracted'], ['strength', 'needs_verification']]);
   });
 
   it('started is refused until the strength is checked, then succeeds with the corrected line', async () => {
@@ -398,6 +398,9 @@ describe('the verification gate', () => {
     expect(await codeOf(decide(proposal!, [aspirin, 'skip']))).toBe('resolved');
 
     await services.documents.reviewFields(documentId, [{ evidenceId: 'ev-aspirin-strength', action: 'correct', value: '75' }]);
+    // The name on that line was never compared with the paper, so the line is still waiting.
+    expect((await services.prescriptions.lines(documentId))[3]).toMatchObject({ productName: 'Aspirin 75 mg', verified: false });
+    await services.documents.reviewFields(documentId, [{ evidenceId: 'ev-aspirin-name', action: 'confirm' }]);
     expect((await services.prescriptions.lines(documentId))[3]).toMatchObject({ productName: 'Aspirin 75 mg', ingredients: mg('aspirin', 75), verified: true });
     const fresh = await services.routine.proposalFor(documentId);
     const row = lineRow(fresh!, 'Aspirin 75 mg');
@@ -441,11 +444,11 @@ describe('the verification gate', () => {
     const strength: FieldEvidence = { ...base, id: 'ev-st', field: 'strength', ingredientIndex: 0, raw: '10 mg', value: '10' };
     await db.fieldEvidence.bulkPut([base, strength]);
     const { lines } = await review([{ ...AMLODIPINE, instruction: '1 tablet, night' }], P.rao, documentId);
-    expect(lines[0]).toMatchObject({ instruction: '1 tablet, night', verified: true });
+    expect(lines[0]).toMatchObject({ instruction: '1 tablet, night', verified: false });
     const fields = await services.documents.fields(documentId);
     expect(fields.find((f) => f.id === 'ev-i')).toMatchObject({ status: 'user_corrected', value: '1 tablet, night' });
-    // Unchanged values are confirmed as they were read.
-    expect(fields.find((f) => f.id === 'ev-st')).toMatchObject({ status: 'user_confirmed', value: '10' });
+    // Unchanged values still wait for the user to compare them with the paper.
+    expect(fields.find((f) => f.id === 'ev-st')).toMatchObject({ status: 'extracted', value: '10' });
   });
 
   it('routine.add from a pack photo is gated by its document', async () => {
@@ -460,6 +463,8 @@ describe('the verification gate', () => {
     const opts = { status: 'uncertain' as const, source: 'from_pack' as const, documentId: record.id };
     expect(await codeOf(services.routine.add(IDS.ramesh, input, opts))).toBe('verification_required');
     await services.documents.reviewFields(record.id, [{ evidenceId: 'ev-pack', action: 'correct', value: '40' }]);
+    expect(await codeOf(services.routine.add(IDS.ramesh, input, opts))).toBe('verification_required');
+    await services.documents.reviewFields(record.id, [{ evidenceId: 'ev-pack-name', action: 'confirm' }]);
     const added = await services.routine.add(IDS.ramesh, input, opts);
     expect(added).toMatchObject({ status: 'uncertain', source: 'from_pack', sourceDocumentId: record.id, lastConfirmedAt: null });
     expect((await services.documents.fields(record.id)).find((f) => f.id === 'ev-pack-name')!.status).toBe('user_confirmed');

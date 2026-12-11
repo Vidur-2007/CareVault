@@ -12,6 +12,7 @@ import { SkeletonList } from '../components/Skeleton';
 import { useProfile } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceQuery } from '../hooks/useServiceQuery';
+import { unresolvedText } from '../lib/changes';
 import { ageFrom, formatDate, formatLocalDateTime } from '../lib/format';
 import { qrLinkFor } from './passport/shareLinks';
 import { usePassportOutputs } from './passport/usePassportOutputs';
@@ -90,13 +91,19 @@ export function EmergencyCardScreen() {
             <dd className="font-semibold text-ink">{allergies}</dd>
           </div>
           <div className="col-span-2">
-            <dt className="text-secondary font-semibold text-ink-3">Medicines taken</dt>
+            <dt className="text-secondary font-semibold text-ink-3">Medicines reported as taken</dt>
             <dd className="text-ink">
               {passport.currentMedicines.length ? (
                 <ul>{passport.currentMedicines.map((m) => <li key={`${m.productName}-${m.instruction}`}><span className="font-semibold">{m.productName}</span>{m.instruction ? `: ${m.instruction}` : ''}</li>)}</ul>
               ) : 'None recorded'}
             </dd>
           </div>
+          {(passport.unresolved ?? []).length > 0 && (
+            <div className="col-span-2">
+              <dt className="text-secondary font-semibold text-ink-3">On a prescription, not settled</dt>
+              <dd className="text-ink">{passport.unresolved!.map(unresolvedText).join('; ')}</dd>
+            </div>
+          )}
           {passport.unconfirmed.length > 0 && (
             <div className="col-span-2">
               <dt className="text-secondary font-semibold text-ink-3">Current use not confirmed</dt>

@@ -57,7 +57,7 @@ describe('review changes: the demo prescription', () => {
     const s = make();
     const { id, proposal } = await demoSaved(s);
     expect(proposal.rows.map((r) => ({ kind: r.kind, medicineId: r.medicine?.id ?? null, asked: r.asked, blockedByVerification: r.blockedByVerification })))
-      .toEqual(demo.proposalRows.map((r) => ({ kind: r.kind, medicineId: r.medicineId, asked: r.asked, blockedByVerification: r.blockedByVerification })));
+      .toEqual(demo.proposalRows.map((r) => ({ kind: r.kind, medicineId: r.medicineId, asked: r.asked, blockedByVerification: r.kind === 'new' })));
 
     renderAt(`/records/${id}/review`, s);
     expect(await h1('What changed on this prescription')).toBeInTheDocument();
@@ -78,9 +78,9 @@ describe('review changes: the demo prescription', () => {
     expect(radios(cards[0])).toEqual(['Yes, he has started 80 mg', 'No, still 40 mg', 'He is not taking it', 'Not sure, ask the doctor', 'Skip']);
 
     // New, blocked until the strength is checked: no choice that writes a value.
-    expect(within(cards[1]).getByText('Not in the routine')).toBeInTheDocument();
+    expect(within(cards[1]).getByText('Not on the list')).toBeInTheDocument();
     expect(within(cards[1]).getByRole('group', { name: 'Has he started taking Aspirin?' })).toBeInTheDocument();
-    expect(radios(cards[1])).toEqual(['He is not taking it', 'Not sure, ask the doctor', 'Skip']);
+    expect(radios(cards[1])).toEqual(['Not started yet', 'He is not taking it', 'Not sure, ask the doctor', 'Skip']);
     expect(within(cards[1]).getByText(/It reads “7\? mg” on the original/)).toBeInTheDocument();
     expect(within(cards[1]).getByRole('link', { name: 'Check the strength first' }))
       .toHaveAttribute('href', `/records/${id}/verify?return=${encodeURIComponent(`/records/${id}/review`)}`);
@@ -92,9 +92,9 @@ describe('review changes: the demo prescription', () => {
     expect(radios(cards[2])).toEqual(['Yes, still taking', 'No, he has stopped', 'Not sure, ask the doctor', 'Skip']);
 
     // "No change" and passive rows: one line each, without buttons.
-    const same = screen.getByText('2 medicines are the same as in the routine');
+    const same = screen.getByText('2 medicines are the same as in the medicine list');
     expect(same.parentElement).toHaveTextContent('Amlodipine 10 mg, Rosuvastatin 10 mg');
-    const passive = screen.getByText('3 other medicines in the routine are not on this prescription. Nothing changes for them.');
+    const passive = screen.getByText('3 other medicines in the list are not on this prescription. Nothing changes for them.');
     for (const line of [same.parentElement!, passive]) {
       expect(within(line).queryAllByRole('button')).toHaveLength(0);
       expect(within(line).queryAllByRole('radio')).toHaveLength(0);
@@ -112,11 +112,10 @@ describe('review changes: the demo prescription', () => {
     await userEvent.click(within(card('Aspirin')).getByRole('link', { name: 'Check the strength first' }));
     expect(await h1('Check the values')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', `/records/${id}/review`);
-    const strength = await screen.findByRole('article', { name: 'Strength not clear' });
-    await userEvent.click(within(strength).getByRole('button', { name: 'Correct' }));
-    await userEvent.type(within(strength).getByLabelText('Correct strength'), '75');
-    await userEvent.selectOptions(within(strength).getByLabelText('Unit'), 'mg');
-    await userEvent.click(within(strength).getByRole('button', { name: 'Use this value' }));
+    const aspirinCard = await screen.findByRole('article', { name: /^Aspirin/ });
+    await userEvent.click(within(aspirinCard).getByRole('button', { name: 'Edit the value' }));
+    await userEvent.type(within(aspirinCard).getByLabelText('Strength'), '75');
+    await userEvent.click(within(aspirinCard).getByRole('button', { name: 'Use this' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save the checks' }));
 
     // Back on the review: the choice made before is still there, and Aspirin can now be started.
@@ -189,9 +188,9 @@ describe('review changes: the demo prescription', () => {
     expect(await s.attention.list(IDS.ramesh)).toEqual(attentionBefore);
     expect((await s.routine.list(IDS.ramesh)).find((m) => m.id === M.telmisartan40)?.status).toBe('taking');
 
-    const section = await screen.findByRole('region', { name: 'Changes to the current routine' });
-    expect(within(section).getByText('3 medicines on this prescription differ from the current routine and have no answer yet.')).toBeInTheDocument();
-    await userEvent.click(within(section).getByRole('link', { name: 'Review changes to the current routine' }));
+    const section = await screen.findByRole('region', { name: 'Changes to the current medicine list' });
+    expect(within(section).getByText('3 medicines on this prescription differ from the current medicine list and have no answer yet.')).toBeInTheDocument();
+    await userEvent.click(within(section).getByRole('link', { name: 'Review changes to the current medicine list' }));
     expect(await h1('What changed on this prescription')).toBeInTheDocument();
     expect((await screen.findAllByRole('article')).map((c) => within(c).getByRole('heading', { level: 2 }).textContent))
       .toEqual(['Telmisartan', 'Aspirin', 'Atorvastatin']);
@@ -216,7 +215,7 @@ describe('review changes: the demo prescription', () => {
     const decide = vi.spyOn(s.routine, 'decide');
     await save();
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('The routine changed since this review was prepared. It has been refreshed, and your choices are kept where they still apply.');
+    expect(alert).toHaveTextContent('The medicine list changed since this review was prepared. It has been refreshed, and your choices are kept where they still apply.');
     expect(alert).toHaveTextContent('Choose again for Atorvastatin 10 mg: it changed.');
     expect(within(card('Telmisartan')).getByRole('radio', { name: 'Yes, he has started 80 mg' })).toBeChecked();
     expect(within(card('Aspirin')).getByRole('radio', { name: 'Yes, he takes it' })).toBeChecked();
@@ -300,7 +299,7 @@ describe('review changes: the demo prescription', () => {
     expect(within(card('Atorvastatin')).getByRole('radio', { name: 'No, he has stopped' })).toBeChecked();
 
     await pickIn('Aspirin', 'He is not taking it');
-    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Leave Aspirin out of the routine?' })).getByRole('button', { name: 'Leave it out' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Leave Aspirin out of the medicine list?' })).getByRole('button', { name: 'Leave it out' }));
     await pickIn('Telmisartan', 'Not sure, ask the doctor');
     await save();
 
@@ -340,7 +339,7 @@ describe('review changes: the demo prescription', () => {
     ]);
     expect(proposal).toBeNull();
     const router = renderAt(`/records/${record.id}/review`, s);
-    expect(await screen.findByRole('heading', { name: 'No differences with the current routine' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'No differences with the current medicine list' })).toBeInTheDocument();
     expect(screen.queryByRole('article')).toBeNull();
 
     await router.navigate(`/records/${IDS.documents.lakshmiThyroid}/review`);
@@ -380,7 +379,7 @@ describe('review wording', () => {
     expect(choiceLabel(notMentioned, 'not_taking', voiceFor({ relation: 'Myself' }))).toBe('No, I have stopped');
     expect(questionFor(row('new', { line: { ...med('Aspirin 75 mg', 75), id: 'l', documentId: 'd', lineIndex: 3, verified: true } }), voiceFor({ relation: 'Myself' })))
       .toBe('Have you started taking Aspirin?');
-    expect(questionFor(row('uncertain_match'), voiceFor({ relation: 'Father' }))).toBe('These may be the same medicine, but CareVault could not confirm it.');
+    expect(questionFor(row('uncertain_match'), voiceFor({ relation: 'Father' }))).toBe('CareVault does not know which medicine “This medicine” is. Is it one already on the list?');
   });
 
   it('names, doses, counts and summary sentences', () => {
@@ -390,13 +389,13 @@ describe('review wording', () => {
     expect(doseValues(med('A 40 mg', 40), med('A 80 mg', 80))).toEqual(['40 mg', '80 mg']);
     expect(doseValues({ ...med('A', 40), dosesPerDay: 1 }, { ...med('A', 40), dosesPerDay: 2 })).toEqual(['once a day', 'twice a day']);
     expect(doseValues(med('A', 40), med('A', 40))).toBeNull();
-    expect(sameLine(1)).toBe('1 medicine is the same as in the routine');
-    expect(passiveLine(1)).toBe('1 other medicine in the routine is not on this prescription. Nothing changes for it.');
+    expect(sameLine(1)).toBe('1 medicine is the same as in the medicine list');
+    expect(passiveLine(1)).toBe('1 other medicine in the list is not on this prescription. Nothing changes for it.');
     const nm = row('not_mentioned', { medicine: med('Atorvastatin 10 mg', 10) as never });
     expect(summarySentence(nm, 'skip', false)).toBe('Atorvastatin unchanged.');
     expect(summarySentence(nm, 'still_taking', false)).toBe('Atorvastatin confirmed as still taken.');
     expect(summarySentence(row('new', { line: { ...med('Aspirin 75 mg', 75), id: 'l', documentId: 'd', lineIndex: 3, verified: true } }), 'ask_doctor', false))
-      .toBe('Aspirin unchanged. No visit is planned, so no question was saved.');
+      .toBe('Question about Aspirin kept for the next visit you add.');
   });
 
   it('keeps a held choice only while its row still matches and offers it', () => {
@@ -406,12 +405,14 @@ describe('review wording', () => {
     expect(reconcile(held, [open]).kept.get('a')).toBe('started');
     // Blocked again (a value was reopened): the choice that writes values is not kept.
     const blocked = { ...open, blockedByVerification: true };
-    expect(shownChoices(blocked)).toEqual(['not_taking', 'ask_doctor', 'skip']);
+    expect(shownChoices(blocked)).toEqual(['not_started', 'not_taking', 'ask_doctor', 'skip']);
     expect(reconcile(held, [blocked])).toEqual({ kept: new Map(), dropped: ['Aspirin 75 mg'] });
     // The same line now matched against an entry is another question.
     expect(reconcile(held, [{ ...open, kind: 'changed', medicine: med('Aspirin 150 mg', 150) as never }]).dropped).toEqual(['Aspirin 75 mg']);
-    // "Same medicine" needs an entry to be the same as.
-    expect(shownChoices(row('uncertain_match', { choices: ['same_medicine', 'different_medicine', 'ask_doctor', 'skip'] })))
-      .toEqual(['different_medicine', 'ask_doctor', 'skip']);
+    // A name CareVault does not know can be linked to one on the list: which one is asked on the card.
+    const unknown = row('uncertain_match', { line, choices: ['started', 'same_medicine', 'ask_doctor', 'skip'] });
+    expect(choiceLabel(unknown, 'same_medicine', voiceFor({ relation: 'Father' }))).toBe('It is one on the list');
+    const overlap = row('new', { line, medicine: med('Ecosprin 75', 75) as never, overlap: ['aspirin'], kind: 'uncertain_match' });
+    expect(questionFor(overlap, voiceFor({ relation: 'Father' }))).toBe('Aspirin and Ecosprin 75 both contain aspirin. Are they the same medicine?');
   });
 });

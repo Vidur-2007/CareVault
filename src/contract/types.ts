@@ -90,6 +90,7 @@ export interface RoutineEvent {
   after: RoutineMedicine | null;    // the entry after this event
   undoesEventId: ID | null;         // for 'undone'
   detail: string;                   // human-readable: '40 mg to 80 mg'
+  seq?: number;                     // order of the event within its profile; absent on events stored before it existed
 }
 
 // ---------- allergies and history ----------
@@ -115,6 +116,13 @@ export type DocumentKind =
 
 export type DateSource = 'document' | 'email_received' | 'user' | 'unknown';
 
+/**
+ * The name printed on a document against the profile's name.
+ * 'uncertain': it could be this patient, but it is not enough to tell (a surname, an initial and a
+ * surname, one word). Like 'mismatch', the user says whose record it is before it is used.
+ */
+export type PatientMatch = 'match' | 'uncertain' | 'mismatch' | 'not_found';
+
 export interface DocumentRecord {
   id: ID;
   profileId: ID;
@@ -132,11 +140,13 @@ export interface DocumentRecord {
   tags: string[];                   // lowercase labels: ['cardiology', 'blood test']
   testNames: string[];              // ['Lipid profile', 'HbA1c']
   patientNameRead: string | null;   // the patient name found on the document, if any
-  patientMatch: 'match' | 'mismatch' | 'not_found';
+  patientMatch: PatientMatch;
   mimeType: string;
   sha256: string;
   pageCount: number | null;
   pagesRead: number | null;         // pages actually processed; may be less than pageCount
+  /** Computed, never stored: the user has not yet said whose record this is, so nothing uses it. */
+  ownerPending?: boolean;
 }
 
 export interface DuplicateInfo {
@@ -204,7 +214,7 @@ export interface ExtractionCandidate {
   prescriberName: string | null;
   facility: string | null;
   patientNameRead: string | null;
-  patientMatch: 'match' | 'mismatch' | 'not_found';
+  patientMatch: PatientMatch;
   tags: string[];
   testNames: string[];
   lines: ExtractedLine[];
@@ -255,6 +265,7 @@ export interface ProposalRow {
   decision: ProposalChoice | null;
   decidedAt: ISODateTime | null;
   note: string;                     // '40 mg to 80 mg', 'Not on this prescription'
+  overlap?: string[];               // active ingredients this line shares with another reported medicine
 }
 
 export interface RoutineProposal {
@@ -272,6 +283,7 @@ export interface RoutineProposal {
 export interface RowDecision {
   rowId: ID;
   choice: ProposalChoice;
+  medicineId?: ID;                  // for 'same_medicine': the reported medicine the user says it is
 }
 
 // ---------- totals, attention ----------
@@ -282,11 +294,12 @@ export interface IngredientTotal {
   perDay: number;                   // 0 when complete is false
   parts: { medicineId: ID; productName: string; perDay: number }[];
   complete: boolean;
+  unchecked?: string[];             // medicines whose ingredients are not known, so the total may leave them out
 }
 
 export type AttentionKind =
   | 'unverified_fields'             // a document has fields needing verification
-  | 'unassigned_import'             // an email import whose patient did not match
+  | 'unassigned_import'             // a record whose patient name does not settle whose it is
   | 'possible_duplicate_ingredient'
   | 'legacy_routine_review';        // migrated medicines waiting for the batch review
 
@@ -377,15 +390,28 @@ export interface Passport {
   currentMedicines: {
     productName: string; ingredientsText: string; instruction: string;
     prescriberName: string | null; source: RoutineSource; lastConfirmedOn: ISODate | null;
+    // Absent on passports frozen before these were recorded.
+    sourceDocument?: { title: string; clinicalDate: ISODate | null } | null;
+    paperCheck?: 'checked' | 'not_checked' | null; // against the prescription it came from; null: no paper to check
   }[];                              // status 'taking' only
+  // Lines of a prescription whose use is not settled: never counted as taken, never left out in silence.
+  unresolved?: UnresolvedLine[];
   unconfirmed: { productName: string; reason: string }[]; // 'uncertain' and legacy-pending entries
   allergies: { state: 'listed' | 'none_known' | 'not_recorded'; items: string[] };
   conditions: string[];
   procedures: string[];
-  recentChanges: { kind: 'started' | 'changed' | 'stopped' | 'not_started'; text: string; on: ISODate }[];
+  recentChanges: { kind: 'started' | 'changed' | 'stopped' | 'not_started'; text: string; on: ISODate; prescribedOn?: ISODate | null }[];
   flags: string[];                  // possible duplicate ingredients, worded as in section 9.5
   documents: SnapshotDocument[];
   questions: string[];
+}
+
+export interface UnresolvedLine {
+  label: string;                    // 'Aspirin', or 'One medicine name is unreadable'
+  reason: string;                   // 'strength unclear', 'not checked against the paper'
+  documentId: ID;
+  documentTitle: string;
+  documentDate: ISODate | null;
 }
 
 export interface SnapshotDocument {

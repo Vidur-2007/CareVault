@@ -1,5 +1,6 @@
 // "Today" for display. Every date the UI shows goes through todayFor (src/contract/today.ts):
 // the sample profiles keep their own calendar, every other profile uses the device's date.
+import { SAMPLE_PROFILE_IDS } from '../../contract/fixtures/sampleCase';
 import { todayFor } from '../../contract/today';
 import type { ID, ISODate } from '../../contract/types';
 
@@ -14,3 +15,6 @@ export function deviceToday(): ISODate {
 export function todayForProfile(profileId: ID | null): ISODate {
   return todayFor(profileId, deviceToday());
 }
+
+/** One of the two invented people, who live on their own calendar. */
+export const isSampleProfile = (profileId: ID) => (SAMPLE_PROFILE_IDS as readonly string[]).includes(profileId);

@@ -1,12 +1,14 @@
 // Date and number formatting. ISO dates ('YYYY-MM-DD') are parsed by hand so the
-// device time zone never shifts the calendar day.
+// device time zone never shifts the calendar day; instants recorded on the device are shown in
+// its time zone (localDay).
+import { localDay } from '../../contract/today';
 import type { ISODate, ISODateTime } from '../../contract/types';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 function parts(iso: ISODate | ISODateTime) {
-  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  const [y, m, d] = localDay(iso).split('-').map(Number);
   const weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   return { y, m, d, weekday };
 }

@@ -1,11 +1,16 @@
 // POST /api/extract: one image in, structured fields out, read by the Gemini API.
 // Nothing is stored and request bodies are never logged.
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 
 export const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
+/** The reader gets this long for one page; then the caller is told, and can type the values. */
+export const EXTRACT_TIMEOUT_MS = 45_000;
+/** A shorter access code is refused at start: it could be guessed. */
+export const MIN_ACCESS_CODE = 12;
 
 export const SYSTEM_INSTRUCTION = [
   'You transcribe medicine packs, prescriptions and medical reports into structured fields.',
@@ -68,7 +73,7 @@ export function userPrompt(page?: number): string {
 }
 
 export function createGeminiExtractor(apiKey: string, model: string): Extractor {
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: EXTRACT_TIMEOUT_MS } });
   return async (imageBase64, mimeType, page) => {
     const response = await ai.models.generateContent({
       model,
@@ -109,8 +114,39 @@ const answer = z.object({
   lines: z.array(z.unknown()),
 });
 
-export function extractRoutes(extractor: Extractor | null): Hono {
+export interface ExtractRouteOptions {
+  extractor: Extractor | null;
+  /** The code a caller must send in x-access-code. Without one, every request is refused. */
+  accessCode: string | null;
+  /** Null when this caller may read one more page, otherwise the seconds to wait. */
+  budget?: (c: Context) => number | null;
+  timeoutMs?: number;
+}
+
+const digest = (value: string) => createHash('sha256').update(value).digest();
+
+class TimedOut extends Error {}
+
+async function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new TimedOut()), ms); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function extractRoutes({ extractor, accessCode, budget = () => null, timeoutMs = EXTRACT_TIMEOUT_MS }: ExtractRouteOptions): Hono {
   const app = new Hono();
+
+  // Checked before the body is read: each page costs money, so only people with the code can send one.
+  app.use('*', async (c, next) => {
+    if (!extractor || !accessCode) return c.json({ error: 'Cloud reading is not set up on this server.' }, 503);
+    if (!timingSafeEqual(digest(c.req.header('x-access-code') ?? ''), digest(accessCode))) {
+      return c.json({ error: 'Cloud reading needs the access code of this server.' }, 401);
+    }
+    await next();
+  });
 
   app.post(
     '/',
@@ -123,10 +159,17 @@ export function extractRoutes(extractor: Extractor | null): Hono {
       const { imageBase64, mimeType, page } = parsed.data;
       if (Math.floor((imageBase64.length * 3) / 4) > MAX_IMAGE_BYTES) return c.json({ error: 'The image is larger than 6 MB.' }, 413);
 
+      const wait = budget(c);
+      if (wait !== null) {
+        c.header('retry-after', String(wait));
+        return c.json({ error: 'The cloud reader has been used a lot. Please try again later.' }, 429);
+      }
+
       let result: unknown;
       try {
-        result = page === undefined ? await extractor(imageBase64, mimeType) : await extractor(imageBase64, mimeType, page);
-      } catch {
+        result = await within(page === undefined ? extractor(imageBase64, mimeType) : extractor(imageBase64, mimeType, page), timeoutMs);
+      } catch (error) {
+        if (error instanceof TimedOut) return c.json({ error: 'The cloud reader took too long.' }, 504);
         // The cause may quote the request, so it is not logged or returned.
         return c.json({ error: 'The cloud reader could not read this image.' }, 502);
       }
