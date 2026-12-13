@@ -50,7 +50,7 @@ describe('search', () => {
 
   it('filters by every field and says what matched', async () => {
     const search = (q: Parameters<CareVaultServices['records']['search']>[1]) => services.records.search(IDS.ramesh, q);
-    expect((await search({ kinds: ['test'] })).map((h) => [h.document.id, h.matchedOn])).toEqual([[D.ecg, ['kind']]]);
+    expect((await search({ kinds: ['test'] })).map((h) => [h.document.id, h.matchedOn])).toEqual([[D.ecg, ['type of record']]]);
     expect(ids(await search({ tags: ['Cardiology'] }))).toEqual([D.raoLatest, D.ecg, D.raoPrevious]);
     expect(ids(await search({ tags: ['cardiology', 'ecg'] }))).toEqual([D.ecg]);
     expect((await search({ testName: 'hba1c' }))[0].matchedOn).toEqual(['test name']);
@@ -64,7 +64,7 @@ describe('search', () => {
     await services.documents.update(D.ecg, { starred: true });
     expect((await search({ starredOnly: true })).map((h) => [h.document.id, h.matchedOn])).toEqual([[D.ecg, ['starred']]]);
     expect(ids(await search({ limit: 2 }))).toEqual([D.lipidProfile, D.raoLatest]);
-    expect((await search({ kinds: ['prescription'], prescriberId: P.rao, from: '2026-10-01' }))[0].matchedOn).toEqual(['kind', 'doctor', 'date']);
+    expect((await search({ kinds: ['prescription'], prescriberId: P.rao, from: '2026-10-01' }))[0].matchedOn).toEqual(['type of record', 'doctor', 'date']);
   });
 
   it('text matches the title, tags, test names, facility and the doctor', async () => {
@@ -75,7 +75,7 @@ describe('search', () => {
     expect(ids(await search('diabetology'))).toEqual([D.menon]);
     expect((await search('diabetology'))[0].matchedOn).toEqual(['tag', 'specialty']);
     expect(ids(await search('lakeside hba1c'))).toEqual([D.hba1c]);
-    expect((await search('lakeside hba1c'))[0].matchedOn).toEqual(['facility', 'title', 'test name']);
+    expect((await search('lakeside hba1c'))[0].matchedOn).toEqual(['hospital or lab', 'title', 'test name']);
     expect(await search('aspirin')).toEqual([]);
     expect(await search('   ')).toHaveLength(6);
   });
@@ -118,7 +118,7 @@ describe('ask', () => {
   it('"first prescription with Metformin" is the earliest in CareVault, found from its lines', async () => {
     const answer = await services.records.ask(IDS.ramesh, 'first prescription with Metformin');
     expect(ids(answer.documents)).toEqual([D.menon]);
-    expect(answer.documents[0].matchedOn).toEqual(['medicine', 'kind']);
+    expect(answer.documents[0].matchedOn).toEqual(['medicine', 'type of record']);
     expect(answer.text).toBe('Earliest in CareVault: Diabetes prescription, 14 Jul 2026, Sunrise Heart and Diabetes Clinic.');
   });
 
@@ -219,9 +219,9 @@ describe('attention', () => {
     expect(item).toMatchObject({ id: `unassigned_import:${record.id}`, title: 'Whose record is "Thyroid report"?', body: 'The name on it is Lakshmi Iyer. Choose whose record it is, or remove it.', documentId: record.id });
     await db.documents.update(record.id, { patientNameRead: null });
     expect((await services.attention.list(IDS.ramesh)).find((i) => i.kind === 'unassigned_import')!.body).toBe('Choose whose record it is, or remove it.');
-    // An uploaded record with another name is not an import to assign.
+    // An uploaded record with another name is asked about too.
     await db.documents.update(record.id, { source: 'upload' });
-    expect((await services.attention.list(IDS.ramesh)).some((i) => i.kind === 'unassigned_import')).toBe(false);
+    expect((await services.attention.list(IDS.ramesh)).some((i) => i.kind === 'unassigned_import')).toBe(true);
     await db.documents.update(record.id, { source: 'email' });
     await services.documents.assignProfile(record.id, IDS.lakshmi);
     expect((await services.attention.list(IDS.ramesh)).some((i) => i.kind === 'unassigned_import')).toBe(false);

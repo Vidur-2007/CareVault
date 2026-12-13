@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import type { Passport, RoutineSource } from '../../contract/types';
 import { cx } from '../lib/cx';
 import { formatDate, formatLongDate, formatShortDate, formatTime, formatWeekday } from '../lib/format';
-import { changeText } from '../lib/changes';
+import { CHANGE_LABEL, changeDates, changeText, unresolvedSource, unresolvedText } from '../lib/changes';
 import { KIND_LABEL } from '../lib/labels';
 import { Logo } from './Logo';
 import { Pill } from './Pill';
@@ -25,12 +25,14 @@ const SOURCE: Record<RoutineSource, string> = {
   legacy: 'From the earlier version',
 };
 
-const CHANGE: Record<Passport['recentChanges'][number]['kind'], { tone: PillTone; label: string }> = {
-  started: { tone: 'blue', label: 'Started' },
-  changed: { tone: 'amber', label: 'Changed' },
-  stopped: { tone: 'grey', label: 'Stopped' },
-  not_started: { tone: 'grey', label: 'Not started' },
-};
+const CHANGE_TONE: Record<Passport['recentChanges'][number]['kind'], PillTone> = { started: 'blue', changed: 'amber', stopped: 'grey', not_started: 'grey' };
+
+/** Where a medicine on the list was written down, and whether anyone compared it with that paper. */
+function paperText(m: Passport['currentMedicines'][number]): string | null {
+  const from = m.sourceDocument ? `${m.sourceDocument.title}${m.sourceDocument.clinicalDate ? `, ${formatDate(m.sourceDocument.clinicalDate)}` : ''}` : null;
+  const check = m.paperCheck === 'checked' ? 'compared with the paper' : m.paperCheck === 'not_checked' ? 'not checked against the paper' : null;
+  return [from, check].filter(Boolean).join(' · ') || null;
+}
 
 /** The ingredients line, only when it says more than the product name ("Dolo 650": paracetamol 650 mg). */
 const addsToName = (m: Passport['currentMedicines'][number]) =>
@@ -129,9 +131,9 @@ export function PassportView({ passport: p, revision, qr, headingLevel = 1, clas
         </Section>
       )}
 
-      <Section id="pp-current" title="Current medicines">
+      <Section id="pp-current" title="Medicines reported as taken">
         {p.currentMedicines.length === 0 ? (
-          <p className="text-ink-3">No medicine is recorded as being taken.</p>
+          <p className="text-ink-3">No medicine is reported as taken.</p>
         ) : (
           <table className="w-full text-left">
             <thead className="max-sm:sr-only">
@@ -153,8 +155,9 @@ export function PassportView({ passport: p, revision, qr, headingLevel = 1, clas
                   <td className="py-2.5 pr-3 max-sm:py-0.5 print:py-1">{m.prescriberName ?? 'No prescriber'}</td>
                   <td className="py-2.5 max-sm:py-0.5 print:py-1">
                     {SOURCE[m.source]}
+                    {paperText(m) && <span className="block text-secondary text-ink-3 print:text-[8.5pt]">{paperText(m)}</span>}
                     <span className="block text-secondary text-ink-3 print:text-[8.5pt]">
-                      {m.lastConfirmedOn ? `Confirmed ${formatShortDate(m.lastConfirmedOn)}` : 'Not confirmed yet'}
+                      {m.lastConfirmedOn ? `Reported taking on ${formatShortDate(m.lastConfirmedOn)}` : 'No date it was confirmed'}
                     </span>
                   </td>
                 </tr>
@@ -163,6 +166,20 @@ export function PassportView({ passport: p, revision, qr, headingLevel = 1, clas
           </table>
         )}
       </Section>
+
+      {(p.unresolved ?? []).length > 0 && (
+        <Section id="pp-unresolved" title="On a prescription, not settled" tone="alert">
+          <p>Not counted above. Please check these against the original prescription.</p>
+          <ul className="mt-2 flex flex-col gap-1">
+            {p.unresolved!.map((u, i) => (
+              <li key={`${u.documentId}-${i}`}>
+                <span className="font-semibold text-ink">{unresolvedText(u)}</span>
+                <span className="block text-secondary text-ink-3 print:text-[8.5pt]">{unresolvedSource(u)}</span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
 
       {p.unconfirmed.length > 0 && (
         <Section id="pp-unconfirmed" title="Current use not confirmed" tone="alert">
@@ -192,10 +209,12 @@ export function PassportView({ passport: p, revision, qr, headingLevel = 1, clas
         <Section id="pp-changes" title="Recent changes">
           <ul className="flex flex-col gap-2 print:gap-1">
             {p.recentChanges.map((c, i) => (
-              <li key={`${c.on}-${i}`} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 sm:grid-cols-[7.5rem_minmax(0,1fr)_auto] print:grid-cols-[6.5rem_minmax(0,1fr)_auto]">
-                <span><Pill tone={CHANGE[c.kind].tone} className="print:px-2 print:py-0.5 print:text-[8.5pt]">{CHANGE[c.kind].label}</Pill></span>
-                <span className="pt-0.5">{changeText(c)}</span>
-                <span className="col-start-2 text-secondary text-ink-3 sm:col-start-auto sm:pt-0.5 print:col-start-auto print:text-[8.5pt]">{formatDate(c.on)}</span>
+              <li key={`${c.on}-${i}`} className="grid grid-cols-1 items-start gap-x-3 gap-y-0.5 sm:grid-cols-[9.5rem_minmax(0,1fr)] print:grid-cols-[8rem_minmax(0,1fr)]">
+                <span><Pill tone={CHANGE_TONE[c.kind]} className="print:px-2 print:py-0.5 print:text-[8.5pt]">{CHANGE_LABEL[c.kind]}</Pill></span>
+                <span className="pt-0.5">
+                  {changeText(c)}
+                  <span className="block text-secondary text-ink-3 print:text-[8.5pt]">{changeDates(c)}</span>
+                </span>
               </li>
             ))}
           </ul>

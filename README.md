@@ -76,7 +76,7 @@ They leave the device in exactly three cases, each behind an explicit action and
 | **Gmail import** | Read-only requests from this browser to Google's Gmail API, returning the report PDFs you choose | Read-only access for this session only. The token stays in the browser's memory. Nothing passes through CareVault's server. |
 | **Sharing a passport** | One passport snapshot, **encrypted on the device first** (AES-GCM) | The key is only in the link after `#`, which browsers never send to a server. The server stores ciphertext it cannot read. Links expire after 2, 8 or 24 hours and can be revoked. |
 
-Backups are one file encrypted with your passphrase. Backups made with earlier versions can still be restored.
+Backups are one file encrypted with your passphrase, and can be restored on a new phone from the Welcome screen. Settings also shows whether the browser keeps the records, and deletes one person or everything (turning off their share links first). Backups made with earlier versions can still be restored.
 
 ## Run it locally
 
@@ -102,9 +102,16 @@ npm run dev:server   # the API on http://localhost:8787
 npm run dev          # the app; /api is proxied to the server
 ```
 
-The app works without any keys. Cloud reading, sharing and Gmail import need their settings in `.env` (`GEMINI_API_KEY`, `GEMINI_MODEL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `VITE_GOOGLE_CLIENT_ID`). Without them those three features say they are not set up, and everything else keeps working. On your own machine, `SHARE_STORE=local` makes share links work without Supabase: they are kept in `.carevault-local/shares.json`, which git ignores. Never commit a real `.env`.
+The app works without any keys. Cloud reading, sharing and Gmail import need their settings in `.env` (`GEMINI_API_KEY`, `GEMINI_MODEL`, `EXTRACT_ACCESS_CODE`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `VITE_GOOGLE_CLIENT_ID`). Without them those three features say they are not set up, and everything else keeps working. On your own machine, `SHARE_STORE=local` makes share links work without Supabase: they are kept in `.carevault-local/shares.json`, which git ignores. Never commit a real `.env`.
 
 **Production build:** `npm run build`, then `npm start` serves the app and the API on `PORT` (default 8787).
+
+**Before putting it on the internet:**
+
+- `EXTRACT_ACCESS_CODE` (12 characters or more) is required for cloud reading: each page costs money, so the server refuses anyone without the code. Each person enters it once in Settings, under Cloud reading.
+- `TRUSTED_PROXIES` is the number of proxies in front of the server (usually 1 on a hosting platform). Left out, the `x-forwarded-for` header is ignored and the limits count the address that connects.
+- `EXTRACT_PER_HOUR` (per caller, default 30) and `EXTRACT_PER_DAY` (everyone together, default 300) bound the cost of cloud reading.
+- Serve it over HTTPS. The server sends a content security policy and the other security headers itself.
 
 **Checks:** `npm run check` runs the typecheck, every test and the production build. `npm run lint` runs ESLint.
 
@@ -129,7 +136,7 @@ The documents are synthetic PDFs in `public/sample-docs/`.
 | App | Vite, React, TypeScript, React Router, Tailwind CSS, Motion, lucide-react, installable PWA |
 | Local records | Dexie over IndexedDB |
 | Rules | Pure TypeScript, tested with Vitest: matching, totals, review proposals and the verification gate are deterministic, never model output |
-| Reading on the device | pdf.js for text PDFs, OCR for photos, a bundled drug reference |
+| Reading on the device | pdf.js for text PDFs, Tesseract.js for photos (its files are served by this app, and kept for offline use after the first photo), a bundled drug reference |
 | Cloud reading | Gemini with JSON-schema output, called only from the server, only with consent |
 | Sharing | Web Crypto AES-GCM, `qrcode`, one Supabase table holding ciphertext |
 | Server | Node with Hono |

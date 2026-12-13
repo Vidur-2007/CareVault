@@ -53,7 +53,7 @@ function DetailsForm({ doc, onDone }: { doc: DocumentRecord; onDone: () => void 
         <Field
           id={fieldId('kind')}
           as="select"
-          label="Kind"
+          label="Type of record"
           value={values.kind}
           onChange={set('kind')}
           options={KIND_ORDER.map((k) => ({ value: k, label: KIND_LABEL[k] }))}
@@ -77,7 +77,7 @@ function DetailsForm({ doc, onDone }: { doc: DocumentRecord; onDone: () => void 
           onChange={set('prescriberId')}
           options={[{ value: '', label: 'No doctor' }, ...prescribers.map((p) => ({ value: p.id, label: p.specialty ? `${p.name}, ${p.specialty}` : p.name }))]}
         />
-        <Field id={fieldId('facility')} label="Facility (optional)" hint="The lab, clinic or hospital, as printed." value={values.facility} onChange={set('facility')} error={errors.facility} autoComplete="off" />
+        <Field id={fieldId('facility')} label="Hospital or lab (optional)" hint="The lab, clinic or hospital, as printed." value={values.facility} onChange={set('facility')} error={errors.facility} autoComplete="off" />
         <Field id={fieldId('testNames')} label="Tests (optional)" hint="Separate them with commas: Lipid profile, HbA1c" value={values.testNames} onChange={set('testNames')} autoComplete="off" />
         <Field id={fieldId('tags')} label="Labels (optional)" hint="Separate them with commas: blood test, cardiology" value={values.tags} onChange={set('tags')} autoComplete="off" className="sm:col-span-2" />
       </div>

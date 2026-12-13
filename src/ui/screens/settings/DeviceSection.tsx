@@ -1,0 +1,145 @@
+// This device: whether the browser keeps the records, and deleting one person or everything. A
+// deletion turns the share links off first; when that cannot be done, the user chooses what to do.
+import { HardDrive, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { useNavigate } from 'react-router';
+import type { Profile } from '../../../contract/types';
+import { Button } from '../../components/Button';
+import { Card } from '../../components/Card';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { toServiceError } from '../../hooks/toServiceError';
+import { useProfile, useServices, useToast } from '../../hooks/useContexts';
+import { useServiceAction } from '../../hooks/useServiceAction';
+import { useServiceQuery } from '../../hooks/useServiceQuery';
+import { isIosTab } from '../../lib/device';
+
+type Target = { who: Profile } | { who: 'everyone' };
+
+export function DeviceSection() {
+  const services = useServices();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const { profiles, profile } = useProfile();
+  const storage = useServiceQuery((s) => s.device.storage(), []);
+  const keep = useServiceAction((s) => s.device.keepStorage(), {
+    success: (r) => (r.persisted ? 'This browser will keep the records.' : null),
+    errorPrefix: 'The browser could not be asked',
+  });
+  const [refused, setRefused] = useState(false);
+
+  const [target, setTarget] = useState<Target | null>(null);
+  const [linksLeft, setLinksLeft] = useState(false); // the links could not be turned off
+  const [deleting, setDeleting] = useState(false);
+
+  const ask = (t: Target) => {
+    setLinksLeft(false);
+    setTarget(t);
+  };
+
+  const remove = async () => {
+    if (!target) return;
+    setDeleting(true);
+    const person = target.who === 'everyone' ? null : target.who;
+    try {
+      const opts = { leaveLinks: linksLeft };
+      if (person) await services.profiles.remove(person.id, opts);
+      else await services.device.eraseAll(opts);
+      setTarget(null);
+      toast.show({ message: person ? `${person.name} and their records were deleted from this device.` : 'Everything was deleted from this device.', tone: 'success' });
+      // Never slide silently onto another person's records: the next one is chosen.
+      if (!person || profiles.length <= 1) void navigate('/welcome');
+      else if (person.id === profile?.id) void navigate('/profiles');
+    } catch (err) {
+      const e = toServiceError(err);
+      if (e.code === 'network' && !linksLeft) setLinksLeft(true);
+      else {
+        setTarget(null);
+        toast.show({ message: `Nothing was deleted. ${e.message}`, tone: 'error' });
+      }
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const name = target && target.who !== 'everyone' ? target.who.name : null;
+  const persisted = storage.data?.persisted;
+
+  return (
+    <Card as="section" aria-labelledby="device-title">
+      <h2 id="device-title" className="flex items-center gap-2 font-sans text-card-sm font-semibold md:text-card">
+        <HardDrive aria-hidden className="size-6 shrink-0 text-teal" />
+        This device
+      </h2>
+
+      <h3 className="mt-4 text-[18px]">Keeping the records</h3>
+      <p className="mt-2 text-ink-2" role="status">
+        {storage.loading
+          ? 'Asking the browser…'
+          : persisted
+            ? 'This browser has agreed not to clear the records when the device runs low on space. Clearing the browser’s data yourself still deletes them.'
+            : persisted === false
+              ? 'This browser may clear the records if the device runs very low on space.'
+              : 'This browser does not say whether it keeps the records when space runs low.'}{' '}
+        {!storage.loading && 'A backup is the only copy that survives a lost phone.'}
+      </p>
+      {persisted === false && (
+        <>
+          <Button
+            variant="secondary"
+            className="mt-3"
+            loading={keep.pending}
+            onClick={async () => {
+              const r = await keep.run();
+              if (r) setRefused(r.persisted !== true);
+              storage.reload();
+            }}
+          >
+            Ask the browser to keep them
+          </Button>
+          {refused && <p role="status" className="mt-2 text-secondary text-ink-2">The browser did not agree this time. Browsers often agree once the app is used more or installed. Until then, save a backup.</p>}
+        </>
+      )}
+      {isIosTab() && (
+        <p className="mt-3 rounded-panel bg-amber-tint p-4 text-ink">
+          On an iPhone or iPad, Safari can clear a website that is not opened for a while. Tap Share, then Add to Home Screen, and use CareVault
+          from there. The Home Screen app starts empty, so save a backup here first and restore it there.
+        </p>
+      )}
+
+      <h3 className="mt-6 text-[18px]">Delete from this device</h3>
+      <p className="mt-2 text-ink-2">
+        Deleting removes the records, medicines and saved passports, and turns off their share links. Backup files you saved elsewhere are not
+        changed, and nobody can take back what was already seen, printed or saved.
+      </p>
+      <ul aria-label="People on this device" className="mt-3 flex flex-col gap-2">
+        {profiles.map((p) => (
+          <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-panel bg-surface-muted px-4 py-3">
+            <span className="min-w-0 break-words text-ink">{p.name}</span>
+            <Button size="sm" variant="secondary" className="!border-red-line !text-red-ink hover:!bg-red-tint" aria-label={`Delete ${p.name}`} onClick={() => ask({ who: p })}>
+              Delete
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <Button variant="secondary" className="mt-4 !border-red-line !text-red-ink hover:!bg-red-tint" icon={<Trash2 aria-hidden className="size-5" />} onClick={() => ask({ who: 'everyone' })}>
+        Delete everything
+      </Button>
+
+      <ConfirmDialog
+        open={target !== null}
+        title={linksLeft ? 'The share links are still on' : name ? `Delete ${name}?` : 'Delete everything on this device?'}
+        message={
+          linksLeft
+            ? 'CareVault could not reach the server to turn the share links off, so nothing was deleted. Connect to the internet and try again, or delete now: a link then keeps working until it expires.'
+            : `${name ? `Every record, medicine and saved passport of ${name}` : 'Every person, record, medicine and saved passport'} will be deleted from this device. This cannot be undone. If you may need them again, save a backup first.`
+        }
+        confirmLabel={linksLeft ? 'Delete and leave the links' : name ? `Delete ${name}` : 'Delete everything'}
+        cancelLabel="Keep"
+        tone="danger"
+        pending={deleting}
+        onCancel={() => setTarget(null)}
+        onConfirm={() => void remove()}
+      />
+    </Card>
+  );
+}

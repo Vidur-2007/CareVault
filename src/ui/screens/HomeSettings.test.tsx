@@ -8,9 +8,10 @@ import type { CareVaultServices } from '../../contract/services';
 import type { AttentionItem } from '../../contract/types';
 import { App } from '../app/App';
 import { routes } from '../app/routes';
+import { isIosTab } from '../lib/device';
 import { markGmailConnected } from '../lib/gmailSession';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
-import { attentionAction, HOME_KINDS, homeItems } from './home/homeText';
+import { attentionAction, backupDue, HOME_KINDS, homeItems } from './home/homeText';
 
 const make = () => createMockServicesV2({ delayMs: 0, fail: () => null });
 
@@ -82,7 +83,7 @@ const fake = (kind: string, title: string, documentId: string | null = null): At
   ({ id: `${kind}:${title}`, kind, title, body: `${title} body`, documentId, medicineIds: [] }) as AttentionItem;
 
 describe('Home', () => {
-  it('shows the passport card, the next visit, Add a record, the Ask box and the three newest records', async () => {
+  it('shows the passport card, the next visit, Add a record, Find a record and the three newest records', async () => {
     const s = make();
     const router = renderAt('/', s);
     expect(await screen.findByRole('heading', { level: 1, name: 'Ramesh Iyer' })).toBeInTheDocument();
@@ -90,8 +91,8 @@ describe('Home', () => {
     expect(screen.getByText('Father · 71 years · cared for by Anjali Iyer')).toBeInTheDocument();
 
     const passport = screen.getByRole('region', { name: 'Passport' });
-    expect(await within(passport).findByText('6 medicines being taken')).toBeInTheDocument();
-    expect(within(passport).getByText('Atorvastatin 10 mg')).toBeInTheDocument();
+    expect(await within(passport).findByText('6 medicines reported as taken')).toBeInTheDocument();
+    expect(passport).toHaveTextContent('1 more not confirmed: Atorvastatin 10 mg');
     expect(within(passport).getByText('Allergies: Sulfa drugs: rash')).toBeInTheDocument();
     expect(within(passport).getByRole('link', { name: 'Open the passport' })).toHaveAttribute('href', '/passport');
 
@@ -104,10 +105,30 @@ describe('Home', () => {
     const recent = await screen.findByRole('list', { name: 'Recently added records' });
     expect(within(recent).getAllByRole('heading').map((h) => h.textContent)).toEqual(newest.map((d) => d.title));
 
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Your question' }), 'latest lipid profile');
-    await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/ask'));
-    expect(new URLSearchParams(router.state.location.search).get('q')).toBe('latest lipid profile');
+    // The sample profiles never ask for a backup, and one with records has no first steps.
+    expect(screen.queryByRole('region', { name: 'Save a backup' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Start here' })).toBeNull();
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Find a record' }), 'lipid');
+    await userEvent.click(screen.getByRole('button', { name: 'Find' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/records'));
+    expect(new URLSearchParams(router.state.location.search).get('q')).toBe('lipid');
+  });
+
+  it('a new profile is told what to do first, and three records later to save a backup', async () => {
+    const s = make();
+    const p = await s.profiles.create({ name: 'Meera Nair', relation: 'Myself', birthYear: null, caregiverName: '', caregiverRelation: '', emergencyContact: null });
+    localStorage.setItem('cv.profileId', p.id);
+    renderAt('/', s);
+    const start = await screen.findByRole('region', { name: 'Start here' });
+    expect(within(start).getAllByRole('listitem')).toHaveLength(3);
+    expect(start).toHaveTextContent('Nothing is added to the list until you say so.');
+    expect(within(start).getByRole('link', { name: 'Add the first record' })).toHaveAttribute('href', '/records/add');
+
+    const doc = { addedAt: '2026-11-20T10:00:00Z' };
+    expect(backupDue([doc, doc], null)).toBe(0);
+    expect(backupDue([doc, doc, doc], null)).toBe(3);
+    expect(backupDue([doc, doc, doc], '2026-11-21T10:00:00Z')).toBe(0);
   });
 
   it('"Needs attention" shows only the four kinds, each with its one action, and never a medicine-status question', async () => {
@@ -202,7 +223,7 @@ describe('Settings', () => {
     const section = await screen.findByRole('region', { name: 'Older share links' });
     const list = await within(section).findByRole('list', { name: 'Older share links' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(1);
-    await userEvent.click(within(list).getByRole('button', { name: /^Revoke the earlier passport link/ }));
+    await userEvent.click(within(list).getByRole('button', { name: /^Turn off the earlier passport link/ }));
     expect(await within(section).findByText('No older links are open.')).toBeInTheDocument();
     expect((await s.sharing.listUnowned())[0].revoked).toBe(true);
   });
@@ -267,5 +288,76 @@ describe('Settings', () => {
     await userEvent.click(within(gmail).getByRole('link', { name: 'Check for new reports' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/records/add'));
     expect(await screen.findByRole('button', { name: 'Connect Gmail' })).toBeInTheDocument();
+  });
+
+  it('shows when the last backup was made, and opens at it from Home', async () => {
+    const s = make();
+    URL.createObjectURL ??= () => 'blob:x';
+    URL.revokeObjectURL ??= () => {};
+    renderAt('/settings#backup', s);
+    const backup = await screen.findByRole('region', { name: 'Backup' });
+    expect(backup).toHaveAttribute('id', 'backup');
+    expect(await within(backup).findByText('No backup has been made on this device yet.')).toBeInTheDocument();
+    await userEvent.type(within(backup).getByLabelText('Passphrase'), 'a long phrase');
+    await userEvent.type(within(backup).getByLabelText('Passphrase again'), 'a long phrase');
+    await userEvent.click(within(backup).getByRole('button', { name: 'Save backup file' }));
+    expect(await within(backup).findByText(/^Last backup made on this device: /)).toBeInTheDocument();
+  });
+
+  it('asks the browser to keep the records and shows the answer', async () => {
+    renderAt('/settings', make());
+    const device = await screen.findByRole('region', { name: 'This device' });
+    expect(await within(device).findByText(/may clear the records/)).toBeInTheDocument();
+    await userEvent.click(within(device).getByRole('button', { name: 'Ask the browser to keep them' }));
+    expect(await within(device).findByText(/has agreed not to clear the records/)).toBeInTheDocument();
+  });
+
+  it('deletes one person after asking, then asks whose records to open', async () => {
+    const s = make();
+    const router = renderAt('/settings', s);
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Ramesh Iyer' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete Ramesh Iyer?' });
+    expect(within(dialog).getByRole('button', { name: 'Keep' })).toHaveFocus();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep' }));
+    expect((await s.profiles.list()).map((p) => p.name)).toContain('Ramesh Iyer');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Ramesh Iyer' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete Ramesh Iyer' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/profiles'));
+    expect((await s.profiles.list()).map((p) => p.name)).toEqual(['Lakshmi Iyer']);
+  });
+
+  it('links that cannot be turned off stop the deletion until the user decides', async () => {
+    let offline = false;
+    const s = createMockServicesV2({ delayMs: 0, fail: () => (offline ? 'sharing' : null) });
+    await s.sharing.create((await s.passport.snapshot(IDS.ramesh, 'share')).id, 8);
+    offline = true;
+    const router = renderAt('/settings', s);
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete everything' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete everything' }));
+    const dialog = await screen.findByRole('dialog', { name: 'The share links are still on' });
+    expect(await s.profiles.list()).toHaveLength(2);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete and leave the links' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/welcome'));
+    expect(await s.profiles.list()).toEqual([]);
+  });
+
+  it('saves and removes the cloud reading access code', async () => {
+    const s = make();
+    renderAt('/settings', s);
+    const cloud = await screen.findByRole('region', { name: 'Cloud reading' });
+    await userEvent.type(await within(cloud).findByLabelText('Access code'), 'a-long-test-code');
+    await userEvent.click(within(cloud).getByRole('button', { name: 'Save the code' }));
+    await waitFor(async () => expect((await s.settings.get()).cloudCodeSaved).toBe(true));
+    await userEvent.click(await within(cloud).findByRole('button', { name: 'Remove the code' }));
+    await waitFor(async () => expect((await s.settings.get()).cloudCodeSaved).toBe(false));
+  });
+
+  it('helpers: the iPhone advice shows in a browser tab only', () => {
+    const iphone = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0)', maxTouchPoints: 5 };
+    expect(isIosTab(iphone)).toBe(true);
+    expect(isIosTab({ ...iphone, standalone: true })).toBe(false);
+    expect(isIosTab({ userAgent: 'Mozilla/5.0 (Macintosh)', maxTouchPoints: 5 })).toBe(true);
+    expect(isIosTab({ userAgent: 'Mozilla/5.0 (Macintosh)', maxTouchPoints: 0 })).toBe(false);
   });
 });

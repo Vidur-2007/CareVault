@@ -133,7 +133,6 @@ export const samplePrescribers: Prescriber[] = [
 
 // sha256 values are fixed placeholders, unique per document. The core may recompute them
 // from the files in public/sample-docs/.
-const hash = (digit: string) => digit.repeat(64);
 
 function doc(record: Omit<DocumentRecord, 'pageCount' | 'pagesRead' | 'receivedAt'> &
   Partial<Pick<DocumentRecord, 'pageCount' | 'pagesRead' | 'receivedAt'>>): DocumentRecord {
@@ -146,35 +145,35 @@ export const sampleDocuments: DocumentRecord[] = [
     clinicalDate: '2026-08-05', dateSource: 'document', addedAt: '2026-08-05T12:30:00+05:30',
     source: 'camera', state: 'filed', starred: false, prescriberId: P.rao,
     facility: 'Sunrise Heart and Diabetes Clinic', tags: ['cardiology'], testNames: [],
-    patientNameRead: 'Ramesh Iyer', patientMatch: 'match', mimeType: 'application/pdf', sha256: hash('5'),
+    patientNameRead: 'Ramesh Iyer', patientMatch: 'match', mimeType: 'application/pdf', sha256: '41504a2c9eefe2ec95d5b3fef15c88bc7ebc380cae0bb5c21e79d5c687b766b4',
   }),
   doc({
     id: D.raoLatest, profileId: IDS.ramesh, kind: 'prescription', title: 'Cardiology prescription',
     clinicalDate: '2026-10-28', dateSource: 'document', addedAt: '2026-10-28T13:10:00+05:30',
     source: 'camera', state: 'filed', starred: false, prescriberId: P.rao,
     facility: 'Sunrise Heart and Diabetes Clinic', tags: ['cardiology'], testNames: [],
-    patientNameRead: 'Ramesh Iyer', patientMatch: 'match', mimeType: 'application/pdf', sha256: hash('2'),
+    patientNameRead: 'Ramesh Iyer', patientMatch: 'match', mimeType: 'application/pdf', sha256: '4bd649b009295c39149d6a719838d8e657e0f4f4b8f6048b18b9e0c663333fc5',
   }),
   doc({
     id: D.menon, profileId: IDS.ramesh, kind: 'prescription', title: 'Diabetes prescription',
     clinicalDate: '2026-07-14', dateSource: 'document', addedAt: '2026-07-14T11:15:00+05:30',
     source: 'camera', state: 'filed', starred: false, prescriberId: P.menon,
     facility: 'Sunrise Heart and Diabetes Clinic', tags: ['diabetology'], testNames: [],
-    patientNameRead: 'Ramesh Iyer', patientMatch: 'match', mimeType: 'application/pdf', sha256: hash('6'),
+    patientNameRead: 'Ramesh Iyer', patientMatch: 'match', mimeType: 'application/pdf', sha256: 'f66b86c12318cad53bbc2bbfd181e1b4102810793cce84bd971aaf635f878073',
   }),
   doc({
     id: D.lipidProfile, profileId: IDS.ramesh, kind: 'lab_report', title: 'Lipid profile',
     clinicalDate: '2026-11-12', dateSource: 'document', addedAt: '2026-11-12T18:20:00+05:30',
     source: 'upload', state: 'filed', starred: false, prescriberId: null,
     facility: 'Lakeside Diagnostics', tags: ['blood test'], testNames: ['Lipid profile'],
-    patientNameRead: 'Ramesh Iyer', patientMatch: 'match', mimeType: 'application/pdf', sha256: hash('1'),
+    patientNameRead: 'Ramesh Iyer', patientMatch: 'match', mimeType: 'application/pdf', sha256: 'a7b26c3fae1a42809d1b66862e550f814b92b24715f12b391d31d3bc0bfbd229',
   }),
   doc({
     id: D.ecg, profileId: IDS.ramesh, kind: 'test', title: 'ECG report',
     clinicalDate: '2026-09-15', dateSource: 'document', addedAt: '2026-09-15T17:45:00+05:30',
     source: 'upload', state: 'filed', starred: false, prescriberId: null,
     facility: 'Lakeside Diagnostics', tags: ['cardiology', 'ecg'], testNames: ['ECG'],
-    patientNameRead: 'Ramesh Iyer', patientMatch: 'match', mimeType: 'application/pdf', sha256: hash('3'),
+    patientNameRead: 'Ramesh Iyer', patientMatch: 'match', mimeType: 'application/pdf', sha256: 'a3a429caf3ff3413ea59bd6d45e4548d6e4d2c7a9154e2ecc66670dc8b74861b',
   }),
   doc({
     // Arrived by email; no date could be read from it. Its receipt time is not a clinical date.
@@ -183,14 +182,14 @@ export const sampleDocuments: DocumentRecord[] = [
     receivedAt: '2026-11-12T20:05:00+05:30',
     source: 'email', state: 'pending_review', starred: false, prescriberId: null,
     facility: 'Lakeside Diagnostics', tags: ['blood test'], testNames: ['HbA1c'],
-    patientNameRead: 'Ramesh Iyer', patientMatch: 'match', mimeType: 'application/pdf', sha256: hash('4'),
+    patientNameRead: 'Ramesh Iyer', patientMatch: 'match', mimeType: 'application/pdf', sha256: '5fddb3c06e3e2cbf9fca4c30aff27e03c80d7e453c152e814f662d36f8b8e12a',
   }),
   doc({
     id: D.lakshmiThyroid, profileId: IDS.lakshmi, kind: 'lab_report', title: 'Thyroid profile',
     clinicalDate: '2026-10-02', dateSource: 'document', addedAt: '2026-10-02T16:00:00+05:30',
     source: 'upload', state: 'filed', starred: false, prescriberId: null,
     facility: 'Lakeside Diagnostics', tags: ['blood test', 'thyroid'], testNames: ['Thyroid profile'],
-    patientNameRead: 'Lakshmi Iyer', patientMatch: 'match', mimeType: 'application/pdf', sha256: hash('7'),
+    patientNameRead: 'Lakshmi Iyer', patientMatch: 'match', mimeType: 'application/pdf', sha256: 'dca144cc70c01a80e6466a1576c21a8157f0364c22aa3a3dfb34c18f9a92cfe1',
   }),
 ];
 
@@ -557,15 +556,15 @@ export const expected = {
     aspirinStrengthAsRead: '7? mg',
     verifiedLines: demoVerifiedLines,
     // Rows in core order: changed, new, not_mentioned, uncertain_match, same.
-    /** Right after saving, before the Aspirin strength is checked: Aspirin reads as printed and is blocked. */
+    /** Saved before any line is checked: Aspirin reads as printed, and no unchecked line can change the routine. */
     proposalRows: [
-      { kind: 'changed', lineProductName: 'Telmisartan 80 mg', medicineId: M.telmisartan40, asked: true, blockedByVerification: false },
+      { kind: 'changed', lineProductName: 'Telmisartan 80 mg', medicineId: M.telmisartan40, asked: true, blockedByVerification: true },
       { kind: 'new', lineProductName: 'Aspirin 7? mg', medicineId: null, asked: true, blockedByVerification: true },
       { kind: 'not_mentioned', lineProductName: null, medicineId: M.atorvastatin10, asked: true, blockedByVerification: false },
       { kind: 'same', lineProductName: 'Amlodipine 10 mg', medicineId: M.amlodipine10, asked: false, blockedByVerification: false },
       { kind: 'same', lineProductName: 'Rosuvastatin 10 mg', medicineId: M.rosuvastatin10, asked: false, blockedByVerification: false },
     ] satisfies ExpectedRow[],
-    /** After the user corrects the Aspirin strength to 75 mg: the only row that changes is Aspirin's. */
+    /** After the user corrects the Aspirin strength to 75 mg and checks every line against the paper. */
     proposalRowsAfterCheck: [
       { kind: 'changed', lineProductName: 'Telmisartan 80 mg', medicineId: M.telmisartan40, asked: true, blockedByVerification: false },
       { kind: 'new', lineProductName: 'Aspirin 75 mg', medicineId: null, asked: true, blockedByVerification: false },

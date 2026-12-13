@@ -214,7 +214,7 @@ describe('Passport: completeness and tools', () => {
     await waitFor(() => expect(card).toHaveTextContent('6 of 10 complete (60%)'));
     expect(within(card).getByRole('link', { name: 'Fix: Current use of every medicine confirmed' })).toHaveAttribute('href', '/passport#medicines');
     const tools = screen.getByRole('navigation', { name: 'Passport tools' });
-    expect(within(tools).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/passport/visit-brief', '/passport/results', '/passport/emergency', '/passport/journey', '/passport/conflicts', '/passport/second-opinion']);
+    expect(within(tools).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/passport/visit-brief', '/passport/emergency', '/passport/results', '/passport/conflicts', '/passport/journey', '/passport/second-opinion']);
   });
 
   it('the blood group is set in Settings and counts', async () => {

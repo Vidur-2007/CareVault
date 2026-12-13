@@ -31,17 +31,19 @@ import { applyLabDecision, labFromInput, labOrder, mergeReadResults, parseLabLin
 import { ingredientTotals } from '../rules/totals';
 import { normalizeIngredients } from '../rules/normalize';
 import { createChangeNotifier } from '../db/events';
-import { exportBackupV2, importBackupV2 } from './backup/backup';
-import { byTime, createReposV2, type ReposV2 } from './db/repos';
+import { exportBackupV2, importBackupV2, LAST_BACKUP_KEY } from './backup/backup';
+import { byOrder, byTime, createReposV2, type ReposV2 } from './db/repos';
 import { CareVaultDbV2 } from './db/schema';
 import { loadSampleProfiles } from './db/seed';
 import { defaultReadingDepsV2, readFile, type ReadingDepsV2 } from './reading/read';
 import { classify } from './rules/classify';
 import { matchPatient, readPatientName } from './rules/patient';
-import { applyDecisions, applyEvidence, buildEvidence, mergeEvidence, toExtractedLines } from './rules/verify';
-import { attentionItems } from './rules/attention';
+import { assertBirthYear, assertLength, decideFields, isIsoDate, isOwnerPending, LIMITS } from '../../contract/review';
+import { applyEvidence, buildEvidence, mergeEvidence, toExtractedLines } from './rules/verify';
+import { attentionItems, mayBeTaken } from './rules/attention';
+import { compositionUnknown } from './rules/composition';
 import { documentsText, normalizeQuestion, parseQuestion, questionsAnswer, routineAnswer, HINT } from './rules/ask';
-import { planDecisions, rebuildWith } from './rules/decide';
+import { keptQuestions, planDecisions, rebuildWith } from './rules/decide';
 import { buildPassport, planSnapshot } from './rules/passport';
 import { newestFirst, searchRecords } from './rules/search';
 import { downloadSnapshot, revokeLink, uploadSnapshot } from './share/client';
@@ -50,12 +52,12 @@ import { downloadAttachment, findCandidates as findGmailCandidates, MESSAGES as 
 import { buildProposal, hasNothingToAsk, sameProposal, toPublic, type StoredProposal } from './rules/proposal';
 import {
   assertLineReviewable,
-  confirmExtracted,
   isLineVerified,
   planAdd,
   planHealthAdd,
   planResolveLegacy,
   planSetStatus,
+  planSourceMoved,
   planUndo,
   planUpdate,
   reconcileSavedLines,
@@ -95,6 +97,7 @@ function evidenceOrder(a: FieldEvidence, b: FieldEvidence): number {
 }
 
 const CLOUD_READING_KEY = 'cloudReadingAllowed';
+const CLOUD_CODE_KEY = 'cloudAccessCode';
 
 function toServiceError(error: unknown): ServiceError {
   if (error instanceof ServiceError) return error;
@@ -120,26 +123,19 @@ async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** The type the browser reported, or one read from the first bytes when it gave none. */
-export function detectMimeType(declared: string, bytes: ArrayBuffer): string | null {
-  const type = declared.toLowerCase();
-  if (type === 'application/pdf' || type.startsWith('image/')) return type;
-  if (type && type !== 'application/octet-stream') return null;
+/**
+ * The type of a file from its first bytes. The type the browser reports comes from the file name,
+ * so a file that is not a PDF or one of these photo formats is refused whatever it is called.
+ */
+export function detectMimeType(bytes: ArrayBuffer): string | null {
   const head = new Uint8Array(bytes.slice(0, 12));
   const startsWith = (...signature: number[]) => signature.every((byte, i) => head[i] === byte);
   if (startsWith(0x25, 0x50, 0x44, 0x46)) return 'application/pdf';
   if (startsWith(0xff, 0xd8, 0xff)) return 'image/jpeg';
   if (startsWith(0x89, 0x50, 0x4e, 0x47)) return 'image/png';
   if (startsWith(0x52, 0x49, 0x46, 0x46) && String.fromCharCode(...head.slice(8, 12)) === 'WEBP') return 'image/webp';
+  if (String.fromCharCode(...head.slice(4, 8)) === 'ftyp' && /^(?:hei|hev|mif|msf|avif)/.test(String.fromCharCode(...head.slice(8, 12)))) return 'image/heic';
   return null;
-}
-
-/** A real calendar date in YYYY-MM-DD form. */
-export function isIsoDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const [y, m, d] = value.split('-').map(Number);
-  const date = new Date(Date.UTC(y, m - 1, d));
-  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
 }
 
 /** Newest clinical date first; undated records after dated ones, newest added first. */
@@ -173,7 +169,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   const newId = options.newId ?? (() => crypto.randomUUID());
   const fetcher: typeof fetch = options.fetch ?? ((...args) => fetch(...args));
   const nowIso = () => clock().toISOString();
-  const reading = options.reading ?? defaultReadingDepsV2(fetcher);
+  const reading = options.reading ?? defaultReadingDepsV2(fetcher, async () => (await repos.settings.get<string>(CLOUD_CODE_KEY)) || null);
   const gmailTokens: TokenSource =
     options.gmailToken ?? createTokenSource({ clientId: (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_GOOGLE_CLIENT_ID });
 
@@ -226,16 +222,42 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   const newestLinkFirst = (a: ShareLink, b: ShareLink) =>
     Date.parse(b.createdAt ?? b.expiresAt) - Date.parse(a.createdAt ?? a.expiresAt) || a.id.localeCompare(b.id);
 
+  /** Records with the question of whose they are answered or marked as open. */
+  async function withOwner(documents: DocumentRecord[], evidence?: FieldEvidence[]): Promise<DocumentRecord[]> {
+    const asked = documents.filter((d) => d.patientMatch === 'mismatch' || d.patientMatch === 'uncertain');
+    if (asked.length === 0) return documents;
+    const fields = evidence ?? (await Promise.all(asked.map((d) => repos.fieldEvidence.byDocument(d.id)))).flat();
+    return documents.map((d) => (isOwnerPending(d, fields) ? { ...d, ownerPending: true } : d));
+  }
+  const withOwnerOne = async (doc: DocumentRecord) => (await withOwner([doc]))[0];
+  /** The profile's records that are known to be this person's. */
+  const ownDocuments = async (profileId: ID) => (await withOwner(await repos.documents.byProfile(profileId))).filter((d) => !d.ownerPending);
+
+  async function assertOwned(doc: DocumentRecord): Promise<void> {
+    if ((await withOwnerOne(doc)).ownerPending) throw new ServiceError('verification_required', 'Say whose record this is first.');
+  }
+
   async function livePassport(profileId: ID) {
     const profile = await need(repos.profiles.get(profileId), 'profile');
+    const documents = await ownDocuments(profileId);
+    const lines = await repos.prescriptionLines.byDocuments(documents.map((d) => d.id));
+    const stored = ((await repos.proposals.byProfile(profileId)) as StoredProposal[]).filter((p) => documents.some((d) => d.id === p.documentId));
+    const proposals: StoredProposal[] = [];
+    for (const p of stored) {
+      const doc = documents.find((d) => d.id === p.documentId)!;
+      proposals.push(await currentProposal(doc, lines.filter((l) => l.documentId === doc.id).sort((a, b) => a.lineIndex - b.lineIndex), p));
+    }
     return buildPassport({
+      lines,
+      evidence: await repos.fieldEvidence.byProfile(profileId),
+      proposals,
       profile,
       today: todayFor(profileId, deviceToday()),
       prescribers: await repos.prescribers.byProfile(profileId),
       routine: await repos.routine.byProfile(profileId),
       events: await repos.routineEvents.byProfile(profileId),
       health: await repos.healthEntries.byProfile(profileId),
-      documents: await repos.documents.byProfile(profileId),
+      documents,
       visit: await nextVisit(profileId),
     });
   }
@@ -252,9 +274,12 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     meta: { source: DocumentRecord['source']; title?: string },
     email?: { receivedAt: string; messageId: string; attachmentId: string },
   ): Promise<{ record: DocumentRecord; duplicate: DuplicateInfo | null }> {
+    if (file.size > LIMITS.fileBytes) {
+      throw new ServiceError('unsupported_file', `This file is larger than ${LIMITS.fileBytes / 1024 / 1024} MB. Please choose a smaller photo or PDF.`);
+    }
     // Hash first: only database calls may run inside the transaction.
     const bytes = await file.arrayBuffer();
-    const mimeType = detectMimeType(file.type, bytes);
+    const mimeType = detectMimeType(bytes);
     if (bytes.byteLength === 0 || mimeType === null) {
       throw new ServiceError('unsupported_file', 'Please choose a photo or a PDF.');
     }
@@ -268,7 +293,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         id: newId(),
         profileId,
         kind: 'other',
-        title: meta.title?.trim() || titleFromFile(file) || 'New record',
+        title: (meta.title?.trim() || titleFromFile(file) || 'New record').slice(0, LIMITS.title),
         // The email's arrival is when it reached CareVault's inbox, never the clinical date.
         clinicalDate: null,
         dateSource: 'unknown',
@@ -313,18 +338,27 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   /** An import of this attachment for this profile whose record still exists. */
   async function importedRecord(profileId: ID, messageId: string, attachmentId: string): Promise<DocumentRecord | null> {
     const row = await repos.gmailImports.get(profileId, messageId, attachmentId);
-    return row ? (await repos.documents.get(row.documentId)) ?? null : null;
+    const record = row ? await repos.documents.get(row.documentId) : undefined;
+    // A record that was moved to another person is not handed back to this one.
+    return record && record.profileId === profileId ? withOwnerOne(record) : null;
   }
   const deviceToday = (): ISODate => {
     const d = clock();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   };
 
+  /** The first number to continue from on a history stored before events were numbered. */
+  const countBefore = async (profileId: ID) => (await repos.routineEvents.byProfile(profileId)).length;
+
   /** Stores a routine plan; bumps the revision once when the routine was written. Inside a batch. */
   async function applyPlan(profileId: ID, plan: RoutinePlan): Promise<number> {
     if (plan.deleteIds.length > 0) await repos.routine.bulkDelete(plan.deleteIds);
     if (plan.upserts.length > 0) await repos.routine.bulkPut(plan.upserts);
-    if (plan.events.length > 0) await repos.routineEvents.bulkPut(plan.events);
+    if (plan.events.length > 0) {
+      const last = (await repos.routineEvents.byProfile(profileId)).sort(byOrder).at(-1);
+      const from = last?.seq ?? (last ? await countBefore(profileId) : 0);
+      await repos.routineEvents.bulkPut(plan.events.map((e, i) => ({ ...e, seq: from + i + 1 })));
+    }
     return writesRoutine(plan) ? repos.routineRevision.bump(profileId) : repos.routineRevision.get(profileId);
   }
 
@@ -337,7 +371,9 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   const storedProposalOf = async (documentId: ID) =>
     ((await repos.proposals.byDocument(documentId)) as StoredProposal[]).sort(byTime((p) => p.createdAt))[0] ?? null;
 
-  /** The proposal for a document, recomputed against the current routine and lines. Inside a batch. */
+  const wholeRead = (doc: DocumentRecord) => doc.pageCount === null || doc.pagesRead === null || doc.pagesRead >= doc.pageCount;
+
+  /** The proposal for a document, recomputed against the current medicine list and lines. Inside a batch. */
   async function currentProposal(doc: DocumentRecord, lines: PrescriptionLine[], previous: StoredProposal | null): Promise<StoredProposal> {
     return buildProposal({
       proposalId: previous?.id ?? newId(),
@@ -348,6 +384,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       routine: await repos.routine.byProfile(doc.profileId),
       routineRevision: await repos.routineRevision.get(doc.profileId),
       now: nowIso(),
+      complete: wholeRead(doc),
       previous,
     });
   }
@@ -368,8 +405,27 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     for (const lineIndex of new Set(evidence.map((e) => e.lineIndex).filter((i): i is number => i !== null))) {
       assertLineReviewable(evidence, lineIndex);
     }
-    await repos.fieldEvidence.bulkPut(confirmExtracted(evidence, nowIso()));
   }
+
+  /** Turns off every link that still works. Refuses at the first one that cannot be. */
+  async function turnOffLinks(links: readonly (ShareLink & { revokeToken: string })[]): Promise<void> {
+    for (const link of links.filter(isActiveLink)) {
+      try {
+        await revokeLink(link.id, link.revokeToken, fetcher);
+      } catch (error) {
+        if (error instanceof ServiceError && error.code === 'not_found') continue;
+        throw new ServiceError('network', 'A share link could not be turned off, so nothing was deleted. Connect to the internet and try again, or delete anyway: the link then works until it expires.');
+      }
+      await repos.shares.put({ ...link, revoked: true });
+    }
+  }
+
+  const deviceStorage = () => (globalThis as { navigator?: Navigator }).navigator?.storage;
+  const assertProfile = (p: Profile) => {
+    for (const [value, what] of [[p.name, 'The name'], [p.relation, 'The relation'], [p.caregiverName, 'The name of the caregiver'], [p.caregiverRelation, 'The relation']] as const) assertLength(value, LIMITS.name, what);
+    assertLength(p.emergencyContact ?? '', LIMITS.contact, 'The emergency contact');
+    assertBirthYear(p.birthYear, deviceToday());
+  };
 
   const services: CareVaultServices = {
     profiles: {
@@ -389,6 +445,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           bloodGroup: input.bloodGroup?.trim() || null,
           createdAt: nowIso(),
         };
+        assertProfile(profile);
         return repos.profiles.put(profile);
       }),
 
@@ -399,10 +456,17 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         next.emergencyContact = next.emergencyContact?.trim() || null;
         next.bloodGroup = next.bloodGroup?.trim() || null;
         if (!next.name) throw new ServiceError('unknown', 'Please enter a name.');
+        assertProfile(next);
         return repos.profiles.put(next);
       }),
 
       loadSampleProfile: guarded(() => loadSampleProfiles(repos)),
+
+      remove: guarded(async (id, opts) => {
+        await need(repos.profiles.get(id), 'profile');
+        if (!opts?.leaveLinks) await turnOffLinks(await repos.shares.byProfile(id));
+        await repos.clearProfile(id);
+      }),
 
       prescribers: guarded(async (profileId) =>
         (await repos.prescribers.byProfile(profileId)).sort((a, b) => a.name.localeCompare(b.name)),
@@ -411,6 +475,8 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       addPrescriber: guarded(async (profileId, input) => {
         const name = input.name.trim().replace(/\s+/g, ' ');
         if (!name) throw new ServiceError('unknown', "Please enter the doctor's name.");
+        assertLength(name, LIMITS.name, 'The name');
+        assertLength(input.specialty.trim(), LIMITS.name, 'The specialty');
         return repos.transaction(async () => {
           await need(repos.profiles.get(profileId), 'profile');
           const existing = (await repos.prescribers.byProfile(profileId)).find((p) => p.name.toLowerCase() === name.toLowerCase());
@@ -423,9 +489,9 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     documents: {
       add: guarded((profileId, file, meta) => storeDocument(profileId, file, meta)),
 
-      get: guarded((id) => need(repos.documents.get(id), 'record')),
+      get: guarded(async (id) => withOwnerOne(await need(repos.documents.get(id), 'record'))),
 
-      list: guarded(async (profileId) => (await repos.documents.byProfile(profileId)).sort(newestDocumentFirst)),
+      list: guarded(async (profileId) => (await withOwner(await repos.documents.byProfile(profileId))).sort(newestDocumentFirst)),
 
       update: guarded(async (id, patch) =>
         repos.transaction(async () => {
@@ -434,6 +500,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           if (patch.title !== undefined) {
             const title = patch.title.trim();
             if (!title) throw new ServiceError('unknown', 'Please enter a title.');
+            assertLength(title, LIMITS.title, 'The title');
             next.title = title;
           }
           if (patch.kind !== undefined) next.kind = patch.kind;
@@ -444,6 +511,9 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           if (patch.clinicalDate !== undefined) {
             if (patch.clinicalDate !== null && !isIsoDate(patch.clinicalDate)) {
               throw new ServiceError('unknown', 'Please enter a real date.');
+            }
+            if (patch.clinicalDate !== null && patch.clinicalDate > todayFor(doc.profileId, deviceToday())) {
+              throw new ServiceError('unknown', 'The date on the document cannot be in the future.');
             }
             next.clinicalDate = patch.clinicalDate as ISODate | null;
             next.dateSource = patch.clinicalDate === null ? 'unknown' : 'user';
@@ -467,7 +537,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
             if (patch.prescriberId !== null) await prescriberOf(doc.profileId, patch.prescriberId);
             next.prescriberId = patch.prescriberId;
           }
-          return repos.documents.put(next);
+          return withOwnerOne(await repos.documents.put(next));
         }),
       ),
 
@@ -476,6 +546,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       fileRecord: guarded(async (id) =>
         repos.transaction(async () => {
           const doc = await need(repos.documents.get(id), 'record');
+          await assertOwned(doc);
           return doc.state === 'filed' ? doc : repos.documents.put({ ...doc, state: 'filed' });
         }),
       ),
@@ -522,14 +593,32 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         repos.transaction(async () => {
           const doc = await need(repos.documents.get(id), 'record');
           await need(repos.profiles.get(profileId), 'profile');
-          if (doc.profileId === profileId) return doc;
+          const reviewedAt = nowIso();
+          const answered = (e: FieldEvidence) => (e.field === 'patient_name' && e.status !== 'user_corrected' ? { status: 'user_confirmed' as const, reviewedAt } : {});
+          if (doc.profileId === profileId) {
+            // "It is theirs" answers the question; the name on the paper stays what it is.
+            for (const e of await repos.fieldEvidence.byDocument(id)) if (e.field === 'patient_name') await repos.fieldEvidence.put({ ...e, ...answered(e) });
+            return withOwnerOne(doc);
+          }
+          // Whatever the previous person's data took from this record is put right in the same step.
+          for (const entry of (await repos.routine.byProfile(doc.profileId)).filter((m) => m.sourceDocumentId === id)) {
+            await applyPlan(doc.profileId, planSourceMoved(entry, id, ruleCtx()));
+          }
+          for (const visit of await repos.visits.byProfile(doc.profileId)) {
+            if (visit.sharedDocumentIds.includes(id)) await repos.visits.put({ ...visit, sharedDocumentIds: visit.sharedDocumentIds.filter((d) => d !== id) });
+          }
+          for (const entry of await repos.healthEntries.byProfile(doc.profileId)) {
+            if (entry.documentId === id) await repos.healthEntries.put({ ...entry, documentId: null });
+          }
+          for (const receipt of await repos.gmailImports.byDocument(id)) {
+            await repos.gmailImports.delete(receipt);
+            await repos.gmailImports.put({ ...receipt, profileId });
+          }
           // A doctor belongs to one profile, so the link to the old profile's doctor is dropped.
           const moved: DocumentRecord = { ...doc, profileId, prescriberId: null, patientMatch: 'not_found' };
           // Choosing whose record it is answers the patient-name question (contract request UI v2-4).
-          const reviewedAt = nowIso();
           for (const evidence of await repos.fieldEvidence.byDocument(id)) {
-            const answered = evidence.field === 'patient_name' && evidence.status !== 'user_corrected' ? { status: 'user_confirmed' as const, reviewedAt } : {};
-            await repos.fieldEvidence.put({ ...evidence, profileId, ...answered });
+            await repos.fieldEvidence.put({ ...evidence, profileId, ...answered(evidence) });
           }
           for (const proposal of await repos.proposals.byDocument(id)) await repos.proposals.delete(proposal.id);
           // Lab results go with their report.
@@ -545,15 +634,9 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
 
       reviewFields: guarded(async (id, decisions) =>
         repos.transaction(async () => {
-          await need(repos.documents.get(id), 'record');
+          const doc = await need(repos.documents.get(id), 'record');
           const current = await repos.fieldEvidence.byDocument(id);
-          let next: FieldEvidence[];
-          try {
-            next = applyDecisions(current, decisions, nowIso());
-          } catch (error) {
-            const message = error instanceof Error ? error.message : '';
-            throw message.startsWith('Unknown field') ? new ServiceError('not_found', 'This value is not part of this record.') : new ServiceError('unknown', 'Please enter the corrected value.');
-          }
+          const next = decideFields(current, decisions, nowIso(), todayFor(doc.profileId, deviceToday()));
           await repos.fieldEvidence.bulkPut(next.filter((e, i) => e !== current[i]));
           // A correction made while checking the values also corrects the saved prescription lines.
           const lines = await repos.prescriptionLines.byDocument(id);
@@ -568,19 +651,24 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       read: guarded(async (documentId, opts): Promise<ExtractionCandidate> => {
         // Reading happens before the transaction: OCR and the network may not run inside one.
         const file = await loadFile(documentId);
-        const profile = await need(repos.profiles.get(file.profileId), 'profile');
         const result = await readFile(file.blob, { allowCloud: opts.allowCloud === true }, reading);
 
         const patientNameRead = readPatientName(result.parsed.text);
-        const patientMatch = matchPatient(patientNameRead, profile.name);
         const classification = classify(result.parsed.text);
-        const fresh = buildEvidence(
-          { profileId: file.profileId, documentId, source: result.source, parsed: result.parsed, ocrLines: result.ocrLines, patientNameRead, patientMatch },
-          { now: nowIso(), newId },
-        );
 
-        const fields = await repos.transaction(async () => {
+        const { fields, patientMatch } = await repos.transaction(async () => {
           const doc = await need(repos.documents.get(documentId), 'record');
+          // Reading takes a while: the record may have been moved to another person meanwhile, so
+          // whose it is now decides what is stored.
+          const profile = await need(repos.profiles.get(doc.profileId), 'profile');
+          const patientMatch = matchPatient(patientNameRead, profile.name);
+          const fresh = buildEvidence(
+            {
+              profileId: doc.profileId, documentId, source: result.source, parsed: result.parsed, ocrLines: result.ocrLines, ocrPages: result.ocrPages,
+              patientNameRead, patientMatch, today: todayFor(doc.profileId, deviceToday()),
+            },
+            { now: nowIso(), newId },
+          );
           const existing = await repos.fieldEvidence.byDocument(documentId);
           const merged = mergeEvidence(existing, fresh);
           const keep = new Set(merged.map((e) => e.id));
@@ -589,7 +677,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           // Reading stores only what it learned about the file; the record's details are
           // suggestions in the candidate, for the user to accept with documents.update.
           await repos.documents.put({ ...doc, pageCount: result.pageCount, pagesRead: result.pagesRead, patientNameRead, patientMatch });
-          return merged.sort(evidenceOrder);
+          return { fields: merged.sort(evidenceOrder), patientMatch };
         });
 
         // A pack photo is one medicine read from a label that is neither a prescription nor a report
@@ -629,9 +717,9 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
             if (!line.productName.trim()) throw new ServiceError('unknown', 'Each line needs the medicine name.');
           }
 
-          // The evidence is the source of truth (contract request UI v2-1): values the user saw in
-          // the line form count as reviewed, edits there count as corrections, and flagged values
-          // keep what the evidence says, whatever the lines passed in say.
+          // The evidence is the source of truth (contract request UI v2-1): edits in the line form
+          // count as corrections, flagged values keep what the evidence says whatever the lines
+          // passed in say, and saving confirms nothing.
           const evidence = await repos.fieldEvidence.byDocument(documentId);
           const { lines: reconciled, changed } = reconcileSavedLines(input, evidence, nowIso());
           await repos.fieldEvidence.bulkPut(changed);
@@ -705,6 +793,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           if (opts.documentId !== null) {
             const doc = await need(repos.documents.get(opts.documentId), 'record');
             if (doc.profileId !== profileId) throw notFound('record');
+            await assertOwned(doc);
             await gateDocument(doc.id);
           }
           const plan = planAdd(profileId, input, opts, ruleCtx());
@@ -776,11 +865,12 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         repos.transaction(async () => {
           const stored = (await need(repos.proposals.get(proposalId), 'review')) as StoredProposal;
           const doc = await need(repos.documents.get(stored.documentId), 'record');
+          await assertOwned(doc);
           const lines = await repos.prescriptionLines.byDocument(doc.id);
           const routine = await repos.routine.byProfile(doc.profileId);
           const currentRevision = await repos.routineRevision.get(doc.profileId);
           const now = nowIso();
-          const base = { proposalId, profileId: doc.profileId, documentId: doc.id, prescriberId: stored.prescriberId, lines, routineRevision: currentRevision, now };
+          const base = { proposalId, profileId: doc.profileId, documentId: doc.id, prescriberId: stored.prescriberId, lines, routineRevision: currentRevision, now, complete: wholeRead(doc) };
           const fresh = buildProposal({ ...base, routine, previous: stored });
 
           const result = planDecisions(
@@ -828,7 +918,10 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       // Over the entries that may be taken: 'taking' and 'uncertain' (overview 9.5).
       ingredientTotals: guarded(async (profileId) => {
         await need(repos.profiles.get(profileId), 'profile');
-        return ingredientTotals(await repos.routine.byProfile(profileId));
+        const routine = await repos.routine.byProfile(profileId);
+        const unchecked = routine.filter((m) => mayBeTaken(m) && compositionUnknown(m)).map((m) => m.productName).sort();
+        // A medicine whose ingredient is not known could add to any of them.
+        return ingredientTotals(routine).map((t) => (unchecked.length > 0 ? { ...t, unchecked } : t));
       }),
     },
 
@@ -860,7 +953,11 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     },
 
     labs: {
-      list: guarded(async (profileId) => withReportDates(await repos.labResults.byProfile(profileId))),
+      list: guarded(async (profileId) => {
+        // Results of a record that may be someone else's are not this person's results yet.
+        const pending = new Set((await withOwner(await repos.documents.byProfile(profileId))).filter((d) => d.ownerPending).map((d) => d.id));
+        return withReportDates((await repos.labResults.byProfile(profileId)).filter((r) => r.documentId === null || !pending.has(r.documentId)));
+      }),
 
       forDocument: guarded(async (documentId) => {
         await need(repos.documents.get(documentId), 'record');
@@ -874,8 +971,9 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         const text = isPdf ? (await reading.pdfPages(file.blob)).pages.join('\n') : '';
         return repos.transaction(async () => {
           const existing = await repos.labResults.byDocument(documentId);
+          const doc = await need(repos.documents.get(documentId), 'record');
           const merged = mergeReadResults(existing, parseLabLines(text), {
-            profileId: file.profileId, documentId, takenOn: file.clinicalDate, newId,
+            profileId: doc.profileId, documentId, takenOn: doc.clinicalDate, newId,
           }, nowIso());
           await repos.labResults.bulkDelete(merged.remove);
           await repos.labResults.bulkPut(merged.add);
@@ -932,13 +1030,13 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     records: {
       search: guarded(async (profileId, query) => {
         await need(repos.profiles.get(profileId), 'profile');
-        return searchRecords(await repos.documents.byProfile(profileId), await repos.prescribers.byProfile(profileId), query ?? {});
+        return searchRecords(await ownDocuments(profileId), await repos.prescribers.byProfile(profileId), query ?? {});
       }),
 
       // Deterministic: fixed patterns, no model. The question and the records are only data.
       ask: guarded(async (profileId, question) => {
         await need(repos.profiles.get(profileId), 'profile');
-        const documents = await repos.documents.byProfile(profileId);
+        const documents = await ownDocuments(profileId);
         const prescribers = await repos.prescribers.byProfile(profileId);
         const routine = await repos.routine.byProfile(profileId);
         const lines = await repos.prescriptionLines.byDocuments(documents.map((d) => d.id));
@@ -995,7 +1093,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
             const existing = await repos.visits.get(input.id);
             if (existing && existing.profileId !== input.profileId) throw notFound('visit');
           }
-          const known = new Set((await repos.documents.byProfile(input.profileId)).map((d) => d.id));
+          const known = new Set((await ownDocuments(input.profileId)).map((d) => d.id));
           const seen = new Set<string>();
           const questions: Question[] = [];
           for (const q of input.questions ?? []) {
@@ -1003,6 +1101,11 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
             if (!text || seen.has(text.toLowerCase())) continue;
             seen.add(text.toLowerCase());
             questions.push({ ...q, id: q.id || newId(), text });
+          }
+          const earlier = await repos.visits.byProfile(input.profileId);
+          if (!earlier.some((v) => v.id === input.id)) {
+            const proposals = ((await repos.proposals.byProfile(input.profileId)) as StoredProposal[]).sort(byTime((p) => p.createdAt)).reverse();
+            questions.push(...keptQuestions(proposals, [...earlier, { questions } as Visit], newId));
           }
           return repos.visits.put({
             id: input.id ?? newId(),
@@ -1046,7 +1149,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       setSharedDocuments: guarded(async (visitId, documentIds) =>
         repos.transaction(async () => {
           const visit = await visitOf(visitId);
-          const known = new Set((await repos.documents.byProfile(visit.profileId)).map((d) => d.id));
+          const known = new Set((await ownDocuments(visit.profileId)).map((d) => d.id));
           const unknown = documentIds.filter((id) => !known.has(id));
           if (unknown.length > 0) throw notFound('record');
           return repos.visits.put({ ...visit, sharedDocumentIds: [...new Set(documentIds)] });
@@ -1059,7 +1162,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
 
       snapshot: guarded(async (profileId, reason) =>
         repos.transaction(async () => {
-          if (!['manual', 'print', 'share'].includes(reason)) throw new ServiceError('unknown', 'Unknown reason for the snapshot.');
+          if (!['manual', 'print', 'share'].includes(reason)) throw new ServiceError('unknown', 'Unknown reason for the copy.');
           const live = await livePassport(profileId);
           const [latest] = await repos.snapshots.byProfile(profileId);
           const { snapshot, created } = planSnapshot(live, latest ?? null, reason, ruleCtx());
@@ -1153,18 +1256,36 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         } catch {
           // Nothing to undo: the original is stored.
         }
-        return { record: await need(repos.documents.get(record.id), 'record'), duplicate };
+        return { record: await withOwnerOne(await need(repos.documents.get(record.id), 'record')), duplicate };
       }),
     },
 
     backup: {
-      export: guarded((passphrase) => exportBackupV2(repos, passphrase, { iterations: options.backupIterations, now: clock })),
+      export: guarded(async (passphrase) => {
+        const file = await exportBackupV2(repos, passphrase, { iterations: options.backupIterations, now: clock });
+        await repos.settings.set(LAST_BACKUP_KEY, nowIso());
+        return file;
+      }),
       import: guarded((file, passphrase) => importBackupV2(repos, file, passphrase, { now: clock, newId })),
     },
 
     settings: {
-      get: guarded(async () => ({ cloudReadingAllowed: (await repos.settings.get<boolean>(CLOUD_READING_KEY)) === true })),
+      get: guarded(async () => ({
+        cloudReadingAllowed: (await repos.settings.get<boolean>(CLOUD_READING_KEY)) === true,
+        cloudCodeSaved: Boolean(await repos.settings.get<string>(CLOUD_CODE_KEY)),
+        lastBackupAt: (await repos.settings.get<string>(LAST_BACKUP_KEY)) ?? null,
+      })),
       setCloudReadingAllowed: guarded((value) => repos.settings.set(CLOUD_READING_KEY, value === true)),
+      setCloudCode: guarded((code) => repos.settings.set(CLOUD_CODE_KEY, code?.trim() ?? '')),
+    },
+
+    device: {
+      storage: guarded(async () => ({ persisted: (await deviceStorage()?.persisted?.()) ?? null })),
+      keepStorage: guarded(async () => ({ persisted: (await deviceStorage()?.persist?.()) ?? null })),
+      eraseAll: guarded(async (opts) => {
+        if (!opts?.leaveLinks) await turnOffLinks(await repos.shares.all());
+        await repos.clearAll();
+      }),
     },
 
     subscribe: (listener) => notifier.subscribe(listener),

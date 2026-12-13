@@ -41,7 +41,7 @@ const ROUTE_CASES = [
   { path: '/passport/results', heading: 'Test results', title: 'Test results · CareVault', bare: false },
   { path: '/passport/visit-brief', heading: 'Visit brief', title: 'Visit brief · CareVault', bare: false },
   { path: '/passport/emergency', heading: 'Emergency card', title: 'Emergency card · CareVault', bare: false },
-  { path: '/passport/snapshots/x', heading: 'Passport not found', title: 'Passport snapshot · CareVault', bare: false },
+  { path: '/passport/snapshots/x', heading: 'Passport not found', title: 'Saved passport · CareVault', bare: false },
   { path: '/passport/print/x', heading: 'Passport not found', title: 'Print the passport · CareVault', bare: false },
   { path: '/', heading: 'Ramesh Iyer', title: 'Home · CareVault', bare: false },
   { path: '/settings', heading: 'Settings', title: 'Settings · CareVault', bare: false },
@@ -56,13 +56,13 @@ const ROUTE_CASES = [
 ];
 
 describe('v2 shell and navigation', () => {
-  it('shows Home, Records, Passport and Ask, with Settings in the profile menu', async () => {
+  it('shows Home, Records and Passport, with Settings in the profile menu', async () => {
     renderAt('/records');
     expect(await screen.findByRole('heading', { level: 1, name: 'Records' })).toBeInTheDocument();
     const navs = screen.getAllByRole('navigation', { name: 'Main' });
     expect(navs).toHaveLength(2); // desktop top bar and phone tabs; CSS shows one
     for (const nav of navs) {
-      expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Home', 'Records', 'Passport', 'Ask']);
+      expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Home', 'Records', 'Passport']);
       expect(within(nav).getByRole('link', { name: 'Records' })).toHaveAttribute('aria-current', 'page');
     }
     // Phone, tablet and desktop menus are all in the DOM; CSS shows one per breakpoint.

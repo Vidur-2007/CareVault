@@ -1,4 +1,5 @@
 import { motion } from 'motion/react';
+import { useEffect, useRef } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 import { BottomTabs } from '../components/BottomTabs';
 import { CloudNotice } from '../components/CloudNotice';
@@ -8,6 +9,9 @@ import { ProfileSwitcher } from '../components/ProfileSwitcher';
 import { Skeleton, SkeletonList } from '../components/Skeleton';
 import { TopNav } from '../components/TopNav';
 import { useCloudNotice, useProfile } from '../hooks/useContexts';
+import { SAMPLE_TODAY } from '../../contract/fixtures/sampleCase';
+import { formatLongDate } from '../lib/format';
+import { isSampleProfile } from '../lib/today';
 import { useMotionPresets } from './motion';
 import { NAV_ITEMS, sectionAfterSwitch } from './navItems';
 
@@ -18,6 +22,17 @@ export function AppShell() {
   const presets = useMotionPresets();
   const location = useLocation();
   const navigate = useNavigate();
+
+  // A new page starts at its top, with the focus on it: the link that was tapped is gone. A page
+  // that already placed the focus itself (a step's heading) keeps it.
+  const seenPath = useRef(location.pathname);
+  useEffect(() => {
+    if (seenPath.current === location.pathname) return;
+    seenPath.current = location.pathname;
+    if (!location.hash) window.scrollTo?.(0, 0);
+    const main = document.getElementById('main');
+    if (main && !main.contains(document.activeElement)) main.focus({ preventScroll: true });
+  }, [location.pathname, location.hash]);
 
   if (!loading && !error && !profile) return <Navigate to="/welcome" replace />;
   // Each visit starts on the profile chooser; it returns here once a profile is chosen.
@@ -65,6 +80,11 @@ export function AppShell() {
           {loading ? <Skeleton className="h-12 w-28 rounded-full" /> : switcher(true)}
         </div>
         <CloudNotice message={cloud.message} />
+        {profile && isSampleProfile(profile.id) && (
+          <p className="border-b border-line bg-blue-tint px-5 py-1.5 text-center text-secondary text-blue-ink">
+            {profile.name} is an invented example. Their calendar stays on {formatLongDate(SAMPLE_TODAY)}.
+          </p>
+        )}
       </header>
 
       {/* Bottom padding clears the phone tab bar and the home indicator, so the last card is never hidden. */}

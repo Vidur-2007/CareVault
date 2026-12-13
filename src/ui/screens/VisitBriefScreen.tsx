@@ -15,7 +15,8 @@ import { useProfile } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceAction } from '../hooks/useServiceAction';
 import { useServiceQuery } from '../hooks/useServiceQuery';
-import { CHANGE_LABEL, changeText as recentChangeText } from '../lib/changes';
+import { CHANGE_LABEL, changeDates, changeText as recentChangeText, unresolvedText } from '../lib/changes';
+import { owned } from '../lib/records';
 import { ageFrom, formatDate, formatLongDate, formatTime, formatWeekday } from '../lib/format';
 import { KIND_LABEL } from '../lib/labels';
 import { completenessChecks, suggestedReports } from './passport/completeness';
@@ -45,7 +46,7 @@ export function VisitBriefScreen() {
   const attention = useServiceQuery((s) => s.attention.list(pid), [pid]);
   // The newest prescription of each doctor: its review, if it still has questions without an answer.
   const latestRx = Object.values(
-    (documents.data ?? []).filter((d) => d.kind === 'prescription' && d.prescriberId).reduce<Record<string, DocumentRecord>>((acc, d) => {
+    owned(documents.data ?? []).filter((d) => d.kind === 'prescription' && d.prescriberId).reduce<Record<string, DocumentRecord>>((acc, d) => {
       const seen = acc[d.prescriberId!];
       if (!seen || (d.clinicalDate ?? '') > (seen.clinicalDate ?? '')) acc[d.prescriberId!] = d;
       return acc;
@@ -86,7 +87,7 @@ export function VisitBriefScreen() {
   const v = visit.data ?? null;
   const passport = live.data!;
   const doctor = v ? prescribers.find((x) => x.id === v.prescriberId) : undefined;
-  const docs = documents.data ?? [];
+  const docs = owned(documents.data ?? []);
   const selected = v ? docs.filter((d) => v.sharedDocumentIds.includes(d.id)) : [];
   const suggestions = v ? suggestedReports(docs, today, v.sharedDocumentIds) : [];
   const series = recentSeries(buildSeries(labs.data ?? []), today);
@@ -95,7 +96,7 @@ export function VisitBriefScreen() {
     profile: p, passport, routine: routine.data ?? [], documents: docs, attention: attention.data ?? [], labs: labs.data ?? [], visit: v, today,
   }).filter((c) => !c.done && c.id !== 'visit');
   const age = ageFrom(p.birthYear, today);
-  const toDiscuss = passport.unconfirmed.length + (reviews.data ?? []).length + passport.flags.length;
+  const toDiscuss = (passport.unresolved ?? []).length + passport.unconfirmed.length + (reviews.data ?? []).length + passport.flags.length;
 
   return (
     <div className="page-gutter py-6 md:py-12 print:p-0">
@@ -122,6 +123,7 @@ export function VisitBriefScreen() {
         <Block id="brief-discuss" title="To discuss">
           {toDiscuss === 0 ? <p>Nothing is waiting for an answer.</p> : (
             <ul className="flex flex-col gap-1 text-ink">
+              {(passport.unresolved ?? []).map((u, i) => <li key={`${u.documentId}-${i}`}>On a prescription, not settled: <span className="font-semibold">{unresolvedText(u)}</span></li>)}
               {passport.unconfirmed.map((u) => <li key={u.productName}>Current use not confirmed: <span className="font-semibold">{u.productName}</span></li>)}
               {(reviews.data ?? []).map((r) => (
                 <li key={r.doc.id}>
@@ -137,7 +139,7 @@ export function VisitBriefScreen() {
         <Block id="brief-medicines" title="Medicines now">
           {passport.currentMedicines.length === 0 ? <p>No medicine is recorded as taken.</p> : (
             <ul className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
-              {(routine.data ?? []).filter((m) => m.status === 'taking').sort((a, b) => a.productName.localeCompare(b.productName)).map((m) => (
+              {(routine.data ?? []).filter((m) => m.status === 'taking' && !m.legacyReviewPending).sort((a, b) => a.productName.localeCompare(b.productName)).map((m) => (
                 <li key={m.id}><span className="font-semibold text-ink">{m.productName}</span>: {howTaken(m)}</li>
               ))}
             </ul>
@@ -146,7 +148,7 @@ export function VisitBriefScreen() {
             <>
               <h3 className="mt-3 font-semibold text-ink">Changes in the last 90 days</h3>
               <ul className="mt-1 flex flex-col gap-0.5">
-                {passport.recentChanges.map((c, i) => <li key={`${c.on}-${i}`}>{formatDate(c.on)} · {CHANGE_LABEL[c.kind]}: {recentChangeText(c)}</li>)}
+                {passport.recentChanges.map((c, i) => <li key={`${c.on}-${i}`}>{CHANGE_LABEL[c.kind]}: {recentChangeText(c)} · {changeDates(c)}</li>)}
               </ul>
             </>
           )}

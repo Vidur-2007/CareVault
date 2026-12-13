@@ -7,7 +7,7 @@ import { Card } from '../../components/Card';
 import { useToast } from '../../hooks/useContexts';
 import { useServiceAction } from '../../hooks/useServiceAction';
 import { formatLocalDateTime } from '../../lib/format';
-import { copyText } from './shareLinks';
+import { copyText, REVOKE_LIMIT } from './shareLinks';
 
 export interface ActiveLinksProps {
   links: ShareLink[];
@@ -27,7 +27,7 @@ export function ActiveLinks({ links, labelFor, title = 'Active links', onChanged
         <Link2 aria-hidden className="size-5 text-ink-3" />
         {title}
       </h2>
-      <p className="mt-1 text-secondary text-ink-3">Anyone with one of these links can read that passport until it expires.</p>
+      <p className="mt-1 text-secondary text-ink-3">Anyone with one of these links can read that passport until it expires. {REVOKE_LIMIT}</p>
       <ul className="mt-3 flex flex-col gap-2">
         {links.map((l) => {
           const label = `${labelFor ? `${labelFor(l.snapshotId)} · ` : ''}expires ${formatLocalDateTime(l.expiresAt)}`;
@@ -48,7 +48,7 @@ export function ActiveLinks({ links, labelFor, title = 'Active links', onChanged
                   size="sm"
                   variant="secondary"
                   icon={<Trash2 aria-hidden className="size-4" />}
-                  aria-label={`Revoke the link: ${label}`}
+                  aria-label={`Turn off the link: ${label}`}
                   loading={revoke.pending}
                   className="!border-red-line !text-red-ink hover:!bg-red-tint"
                   onClick={async () => {
@@ -56,7 +56,7 @@ export function ActiveLinks({ links, labelFor, title = 'Active links', onChanged
                     onChanged?.();
                   }}
                 >
-                  Revoke
+                  Turn off
                 </Button>
               </span>
             </li>

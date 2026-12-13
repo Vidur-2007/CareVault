@@ -25,7 +25,7 @@ function event(type: RoutineEvent['type'], after: RoutineMedicine, at = '2026-11
 
 describe('recent changes', () => {
   it('a medicine taken again', () => {
-    expect(recentChanges([event('restarted', entry(M.dolo650))], ramesh, base.today)).toEqual([{ kind: 'started', text: 'Started again: Dolo 650', on: '2026-11-01' }]);
+    expect(recentChanges([event('restarted', entry(M.dolo650))], ramesh, base.today)).toEqual([{ kind: 'started', text: 'Reported taking Dolo 650 again', on: '2026-11-01' }]);
   });
 
   it('a replacement whose new entry is no longer stored', () => {

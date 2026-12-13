@@ -15,7 +15,7 @@ export interface CompletenessCheck {
 
 export interface CompletenessInput {
   profile: Pick<Profile, 'emergencyContact' | 'bloodGroup'>;
-  passport: Pick<Passport, 'allergies' | 'unconfirmed'>;
+  passport: Pick<Passport, 'allergies' | 'unconfirmed' | 'unresolved'>;
   routine: Pick<RoutineMedicine, 'status' | 'dosesPerDay' | 'productName'>[];
   documents: Pick<DocumentRecord, 'clinicalDate' | 'state'>[];
   attention: Pick<AttentionItem, 'kind'>[];
@@ -35,6 +35,9 @@ export function completenessChecks(i: CompletenessInput): CompletenessCheck[] {
   const labsToCheck = i.labs.filter((r) => r.status === 'read').length;
   const recentResult = i.labs.some((r) => r.status !== 'read' && r.takenOn !== null && daysBetween(r.takenOn, i.today) <= 365);
 
+  // A medicine on a prescription that nobody has settled is not confirmed either.
+  const unsettled = i.passport.unconfirmed.length + (i.passport.unresolved ?? []).length;
+
   return [
     { id: 'allergies', label: 'Allergies recorded', done: i.passport.allergies.state !== 'not_recorded',
       detail: 'No allergy is recorded, and "No known allergies" is not chosen either.', to: '/passport#health-title' },
@@ -44,14 +47,14 @@ export function completenessChecks(i: CompletenessInput): CompletenessCheck[] {
       detail: 'The blood group is not on the profile.', to: '/settings' },
     { id: 'frequency', label: 'How often each medicine is taken', done: noFrequency.length === 0,
       detail: `Not entered for ${noFrequency.map((m) => m.productName).join(', ')}.`, to: '/passport#medicines' },
-    { id: 'confirmed', label: 'Current use of every medicine confirmed', done: i.passport.unconfirmed.length === 0,
-      detail: `${plural(i.passport.unconfirmed.length, 'medicine is', 'medicines are')} listed as not confirmed.`, to: '/passport#medicines' },
+    { id: 'confirmed', label: 'Current use of every medicine confirmed', done: unsettled === 0,
+      detail: `${plural(unsettled, 'medicine is', 'medicines are')} not confirmed or not settled.`, to: '/passport#medicines' },
     { id: 'checked', label: 'Every value read automatically checked', done: fieldsToCheck + labsToCheck === 0,
       detail: `${plural(fieldsToCheck + labsToCheck, 'record has', 'records have')} values waiting for a check.`, to: '/' },
     { id: 'dated', label: 'Every record has a date', done: undated === 0,
       detail: `${plural(undated, 'record has', 'records have')} no date.`, to: '/records' },
-    { id: 'filed', label: 'Every record filed', done: unfiled === 0,
-      detail: `${plural(unfiled, 'record is', 'records are')} not yet filed.`, to: '/records' },
+    { id: 'filed', label: 'Every record added', done: unfiled === 0,
+      detail: `${plural(unfiled, 'record is', 'records are')} not added yet.`, to: '/records' },
     { id: 'results', label: 'A test result from the last 12 months', done: recentResult,
       detail: 'No checked test result is dated in the last 12 months.', to: '/passport/results' },
     { id: 'visit', label: 'Next visit planned', done: i.visit !== null,

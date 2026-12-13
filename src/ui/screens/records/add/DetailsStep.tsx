@@ -11,7 +11,9 @@ import { toServiceError } from '../../../hooks/toServiceError';
 import { useProfile, useServices, useToast } from '../../../hooks/useContexts';
 import { formatDate } from '../../../lib/format';
 import { KIND_LABEL, KIND_ORDER, pagesText } from '../../../lib/labels';
+import { isOwnerQuestion } from '../../../../contract/review';
 import { matchPrescriber } from '../checkText';
+import { OwnerQuestion } from '../OwnerQuestion';
 import { detailsPatch, validateDetails } from '../recordsText';
 import type { DetailsErrors, DetailsValues } from '../recordsText';
 
@@ -21,6 +23,8 @@ export interface DetailsStepProps {
   record: DocumentRecord;
   candidate: ExtractionCandidate | null;
   notice: DetailsNotice;
+  /** Opened again from the record's page: details already saved win over what was read. */
+  resumed?: boolean;
   onSaved: (record: DocumentRecord) => void;
   /** The record left this profile: moved to another one, or removed as "Not ours". */
   onGone: (message: string) => void;
@@ -29,10 +33,12 @@ export interface DetailsStepProps {
 const ORDER: (keyof DetailsValues)[] = ['kind', 'title', 'clinicalDate', 'prescriberId', 'facility'];
 const fieldId = (key: keyof DetailsValues) => `add-${key}`;
 
-export function DetailsStep({ record, candidate, notice, onSaved, onGone }: DetailsStepProps) {
+export function DetailsStep({ record, candidate: found, notice, resumed = false, onSaved, onGone }: DetailsStepProps) {
   const services = useServices();
   const toast = useToast();
-  const { profile, profiles, prescribers, today } = useProfile();
+  const { profile, prescribers, today } = useProfile();
+  const detailed = resumed && (record.clinicalDate !== null || record.prescriberId !== null || record.facility !== null);
+  const candidate = found && detailed ? { ...found, kind: record.kind, title: record.title, clinicalDate: record.clinicalDate ?? found.clinicalDate, facility: record.facility ?? found.facility, tags: record.tags, testNames: record.testNames } : found;
   const readDoctor = candidate?.prescriberName ?? null;
   const matched = matchPrescriber(readDoctor, prescribers);
 
@@ -40,7 +46,7 @@ export function DetailsStep({ record, candidate, notice, onSaved, onGone }: Deta
     kind: candidate?.kind ?? record.kind,
     title: candidate?.title ?? record.title,
     clinicalDate: candidate?.clinicalDate ?? record.clinicalDate ?? '',
-    prescriberId: matched?.id ?? record.prescriberId ?? '',
+    prescriberId: (detailed ? record.prescriberId : null) ?? matched?.id ?? record.prescriberId ?? '',
     facility: candidate?.facility ?? record.facility ?? '',
     tags: (candidate?.tags ?? record.tags).join(', '),
     testNames: (candidate?.testNames ?? record.testNames).join(', '),
@@ -51,22 +57,20 @@ export function DetailsStep({ record, candidate, notice, onSaved, onGone }: Deta
   const [doctorError, setDoctorError] = useState<string | null>(null);
   const [addingDoctor, setAddingDoctor] = useState(false);
 
-  const mismatch = (candidate?.patientMatch ?? record.patientMatch) === 'mismatch';
+  const askOwner = isOwnerQuestion(candidate?.patientMatch ?? record.patientMatch);
   const nameRead = candidate?.patientNameRead ?? record.patientNameRead;
-  const [patientAnswer, setPatientAnswer] = useState<'yes' | 'other' | null>(null);
-  const [otherProfile, setOtherProfile] = useState('');
-  const [patientBusy, setPatientBusy] = useState(false);
-  const others = profiles.filter((p) => p.id !== profile!.id);
+  // Answered before (the details were left and opened again): not asked twice.
+  const [ownerSettled, setOwnerSettled] = useState(!record.ownerPending);
 
   const set = (key: keyof DetailsValues) => (e: { target: { value: string } }) => setValues((v) => ({ ...v, [key]: e.target.value }));
   const pages = candidate ? pagesText({ pageCount: candidate.pageCount, pagesRead: candidate.pagesRead }) : null;
   const partial = candidate !== null && candidate.pageCount !== null && candidate.pagesRead !== null && candidate.pagesRead < candidate.pageCount;
 
-  const addDoctor = async () => {
-    if (!doctorForm) return;
+  const addDoctor = async (): Promise<string | null> => {
+    if (!doctorForm) return null;
     if (!doctorForm.name.trim()) {
       setDoctorError("Please enter the doctor's name.");
-      return;
+      return null;
     }
     setAddingDoctor(true);
     try {
@@ -75,57 +79,23 @@ export function DetailsStep({ record, candidate, notice, onSaved, onGone }: Deta
       setDoctorForm(null);
       setDoctorError(null);
       toast.show({ message: `${added.name} added to ${profile!.name.split(' ')[0]}'s doctors`, tone: 'success' });
+      return added.id;
     } catch (err) {
       setDoctorError(toServiceError(err).message);
+      return null;
     } finally {
       setAddingDoctor(false);
     }
   };
 
-  const confirmPatient = async () => {
-    setPatientBusy(true);
-    try {
-      // The user says the record is this profile's: that settles the patient name value.
-      const evidence = (await services.documents.fields(record.id)).filter((e) => e.field === 'patient_name' && (e.status === 'needs_verification' || e.status === 'extracted'));
-      if (evidence.length) await services.documents.reviewFields(record.id, evidence.map((e) => ({ evidenceId: e.id, action: 'confirm' as const })));
-      setPatientAnswer('yes');
-      setErrors((x) => ({ ...x, patient: undefined }));
-    } catch (err) {
-      toast.show({ message: toServiceError(err).message, tone: 'error' });
-    } finally {
-      setPatientBusy(false);
-    }
-  };
-
-  const moveTo = async () => {
-    const target = profiles.find((p) => p.id === otherProfile);
-    if (!target) return;
-    setPatientBusy(true);
-    try {
-      await services.documents.assignProfile(record.id, target.id);
-      onGone(`Moved to ${target.name}'s records, as not yet filed`);
-    } catch (err) {
-      toast.show({ message: toServiceError(err).message, tone: 'error' });
-      setPatientBusy(false);
-    }
-  };
-
-  const notOurs = async () => {
-    setPatientBusy(true);
-    try {
-      await services.documents.remove(record.id);
-      onGone(`Removed ${record.title}`);
-    } catch (err) {
-      toast.show({ message: toServiceError(err).message, tone: 'error' });
-      setPatientBusy(false);
-    }
-  };
-
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const found: DetailsErrors & { patient?: string } = validateDetails(values, today);
-    if (values.kind === 'prescription' && !values.prescriberId) found.prescriberId = 'Please choose the doctor who wrote this prescription, or add them.';
-    if (mismatch && patientAnswer !== 'yes') found.patient = `Please say whose record this is first.`;
+    // A doctor typed but not saved yet is saved by Continue too: the name is already there.
+    const prescriberId = values.prescriberId || (doctorForm?.name.trim() ? ((await addDoctor()) ?? '') : '');
+    const entered = { ...values, prescriberId };
+    const found: DetailsErrors & { patient?: string } = validateDetails(entered, today);
+    if (values.kind === 'prescription' && !prescriberId) found.prescriberId = 'Please choose the doctor who wrote this prescription, or add them.';
+    if (askOwner && !ownerSettled) found.patient = `Please say whose record this is first.`;
     setErrors(found);
     const first = ORDER.find((k) => found[k]);
     if (first) {
@@ -138,7 +108,7 @@ export function DetailsStep({ record, candidate, notice, onSaved, onGone }: Deta
     }
     setSaving(true);
     try {
-      const patch = detailsPatch(record, values);
+      const patch = detailsPatch(record, entered);
       const saved = Object.keys(patch).length ? await services.documents.update(record.id, patch) : record;
       onSaved(saved);
     } catch (err) {
@@ -167,51 +137,23 @@ export function DetailsStep({ record, candidate, notice, onSaved, onGone }: Deta
         </p>
       )}
 
-      {mismatch && (
-        <Card tone="action" as="section" aria-labelledby="add-patient">
-          <h3 id="add-patient" tabIndex={-1} className="font-sans text-card-sm font-semibold">
-            This looks like a record for {nameRead}. Is it for {profile!.name}?
-          </h3>
-          {errors.patient && <p className="mt-2 font-semibold text-red-ink">{errors.patient}</p>}
-          {patientAnswer === 'yes' ? (
-            <p className="mt-3 text-teal-ink">Noted: it is {profile!.name}&rsquo;s record.</p>
-          ) : (
-            <div className="mt-4 flex flex-col gap-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-                <Button variant="secondary" onClick={() => void confirmPatient()} loading={patientBusy && patientAnswer === null}>
-                  Yes
-                </Button>
-                {others.length > 0 && (
-                  <Button variant="secondary" onClick={() => setPatientAnswer('other')} disabled={patientBusy}>
-                    It is for another profile
-                  </Button>
-                )}
-                <Button variant="secondary" onClick={() => void notOurs()} disabled={patientBusy} className="!border-red-line !text-red-ink">
-                  Not ours
-                </Button>
-              </div>
-              {patientAnswer === 'other' && (
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                  <Field
-                    as="select"
-                    label="Whose record is it?"
-                    value={otherProfile}
-                    onChange={(ev) => setOtherProfile(ev.target.value)}
-                    options={[{ value: '', label: 'Choose a profile' }, ...others.map((p) => ({ value: p.id, label: `${p.name} (${p.relation})` }))]}
-                    className="flex-1"
-                  />
-                  <Button onClick={() => void moveTo()} disabled={!otherProfile} loading={patientBusy}>
-                    Move it
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
-        </Card>
-      )}
+      {askOwner && (ownerSettled ? (
+        <p role="status" className="rounded-panel bg-teal-tint px-4 py-3 font-semibold text-teal-ink">Noted: it is {profile!.name}&rsquo;s record.</p>
+      ) : (
+        <OwnerQuestion
+          id="add-patient"
+          record={{ id: record.id, title: record.title, patientNameRead: nameRead, patientMatch: candidate?.patientMatch ?? record.patientMatch }}
+          error={errors.patient}
+          onConfirmed={() => {
+            setOwnerSettled(true);
+            setErrors((x) => ({ ...x, patient: undefined }));
+          }}
+          onGone={onGone}
+        />
+      ))}
 
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field id={fieldId('kind')} as="select" label="Kind" value={values.kind} onChange={set('kind')} options={KIND_ORDER.map((k) => ({ value: k, label: KIND_LABEL[k] }))} />
+        <Field id={fieldId('kind')} as="select" label="Type of record" value={values.kind} onChange={set('kind')} options={KIND_ORDER.map((k) => ({ value: k, label: KIND_LABEL[k] }))} />
         <Field id={fieldId('title')} label="Title" value={values.title} onChange={set('title')} error={errors.title} autoComplete="off" />
         <Field
           id={fieldId('clinicalDate')}
@@ -223,7 +165,7 @@ export function DetailsStep({ record, candidate, notice, onSaved, onGone }: Deta
           onChange={set('clinicalDate')}
           error={errors.clinicalDate}
         />
-        <Field id={fieldId('facility')} label="Facility (optional)" hint="The lab, clinic or hospital, as printed." value={values.facility} onChange={set('facility')} error={errors.facility} autoComplete="off" />
+        <Field id={fieldId('facility')} label="Hospital or lab (optional)" hint="The lab, clinic or hospital, as printed." value={values.facility} onChange={set('facility')} error={errors.facility} autoComplete="off" />
         <div className="flex flex-col gap-3 sm:col-span-2">
           <Field
             id={fieldId('prescriberId')}

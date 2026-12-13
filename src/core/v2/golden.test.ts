@@ -102,6 +102,10 @@ describe('golden: the sample case, v2', () => {
     const strength = (await services.documents.fields(record.id)).find((f) => f.field === 'strength' && f.lineIndex === aspirin.line!.lineIndex)!;
     expect(strength.status).toBe('needs_verification');
     await services.documents.reviewFields(record.id, [{ evidenceId: strength.id, action: 'correct', value: '75' }]);
+    // Correcting one value does not check the line: the user compares each line with the paper.
+    expect((await services.routine.proposalFor(record.id))!.rows.filter((r) => r.blockedByVerification)).toHaveLength(2);
+    const unread = (await services.documents.fields(record.id)).filter((f) => f.lineIndex !== null && f.status === 'extracted');
+    await services.documents.reviewFields(record.id, unread.map((f) => ({ evidenceId: f.id, action: 'confirm' as const })));
     const checked = (await services.routine.proposalFor(record.id))!;
     expect(checked.id).toBe(proposal.id);
     expect(rowsAsFixture(checked)).toEqual(demo.proposalRowsAfterCheck);

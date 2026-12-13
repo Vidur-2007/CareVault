@@ -1,11 +1,13 @@
 // Settings, UI spec 4.13: profiles (edit, emergency contact, add, switch), doctors, cloud reading,
 // Gmail for this session, backup (with the version note), older share links and sample data.
 import { ShieldCheck, Smartphone } from 'lucide-react';
+import { useEffect } from 'react';
 import { useLocation } from 'react-router';
 import { Card } from '../components/Card';
 import { useProfile } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { BackupSection } from './settings/BackupSection';
+import { DeviceSection } from './settings/DeviceSection';
 import {
   CloudReadingSection, DoctorsSection, GmailSection, OlderLinksSection, ProfilesSection, SampleSection,
 } from './settings/SettingsSections';
@@ -14,6 +16,27 @@ export function SettingsScreen() {
   useDocumentTitle('Settings');
   const { today } = useProfile();
   const location = useLocation();
+
+  // "/settings#backup" (from Home) opens at that section and stays there while the sections above it
+  // load and grow, until the user scrolls or a few seconds have passed.
+  const anchor = location.hash.slice(1);
+  useEffect(() => {
+    if (!anchor) return;
+    const go = () => document.getElementById(anchor)?.scrollIntoView?.({ block: 'start' });
+    go();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(go);
+    watch.observe(document.body);
+    const stop = () => watch.disconnect();
+    const timer = setTimeout(stop, 3000);
+    const moves = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
+    for (const m of moves) window.addEventListener(m, stop, { once: true, passive: true });
+    return () => {
+      clearTimeout(timer);
+      stop();
+      for (const m of moves) window.removeEventListener(m, stop);
+    };
+  }, [anchor]);
 
   return (
     <div className="page-gutter py-6 md:py-12">
@@ -26,6 +49,7 @@ export function SettingsScreen() {
         <CloudReadingSection />
         <GmailSection />
         <BackupSection today={today} />
+        <DeviceSection />
         <OlderLinksSection />
         <SampleSection />
 

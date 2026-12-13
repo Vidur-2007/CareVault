@@ -1,8 +1,10 @@
 // The medical journey: records, medicine changes, typed-in results and saved passports in one
 // chronology, newest first, grouped by month. Anything without a known date is listed apart with
 // the reason, never placed on a guessed date. Pure and deterministic.
+import { localDay } from '../../../contract/today';
 import type { DocumentRecord, LabResult, PassportSnapshot, Prescriber, RoutineEvent, Visit } from '../../../contract/types';
 import { formatDate } from '../../lib/format';
+import { owned } from '../../lib/records';
 import { KIND_LABEL } from '../../lib/labels';
 
 export type JourneyKind = 'record' | 'medicine' | 'result' | 'passport' | 'visit';
@@ -25,7 +27,7 @@ export interface JourneyMonth {
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 const EVENT_TITLE: Partial<Record<RoutineEvent['type'], string>> = {
-  added: 'Started', changed: 'Changed', stopped: 'Stopped', replaced: 'Replaced', not_started: 'Prescribed, not started', restarted: 'Taking again',
+  added: 'Reported taking', changed: 'Changed', stopped: 'Stopped', replaced: 'Replaced', not_started: 'Prescribed, not started', restarted: 'Taking again',
 };
 
 export interface JourneyInput {
@@ -41,7 +43,7 @@ export function buildJourney(i: JourneyInput): { months: JourneyMonth[]; undated
   const doctor = (id: string | null) => i.prescribers.find((p) => p.id === id)?.name ?? null;
   const items: JourneyItem[] = [];
 
-  for (const d of i.documents) {
+  for (const d of owned(i.documents)) {
     const detail = [KIND_LABEL[d.kind], doctor(d.prescriberId), d.facility].filter(Boolean).join(' · ');
     items.push({
       id: `doc-${d.id}`, kind: 'record', date: d.clinicalDate, title: d.title,
@@ -53,7 +55,7 @@ export function buildJourney(i: JourneyInput): { months: JourneyMonth[]; undated
     const title = EVENT_TITLE[e.type];
     if (!title) continue;
     const name = (e.after ?? e.before)?.productName ?? 'A medicine';
-    items.push({ id: `event-${e.id}`, kind: 'medicine', date: e.at.slice(0, 10), title: `${title}: ${name}`, detail: e.detail, to: `/passport/medicines/${e.medicineId}` });
+    items.push({ id: `event-${e.id}`, kind: 'medicine', date: localDay(e.at), title: `${title}: ${name}`, detail: e.detail, to: `/passport/medicines/${e.medicineId}` });
   }
   // Results on a stored report are part of that report's entry; typed-in results are their own.
   const typed = new Map<string, LabResult[]>();
@@ -74,7 +76,7 @@ export function buildJourney(i: JourneyInput): { months: JourneyMonth[]; undated
     items.push({ id: `snap-${s.id}`, kind: 'passport', date: s.passport.preparedOn, title: `Passport ${s.revision} ${why}`, detail: `${s.passport.currentMedicines.length} medicines listed`, to: `/passport/snapshots/${s.id}` });
   }
   if (i.visit) {
-    items.push({ id: `visit-${i.visit.id}`, kind: 'visit', date: i.visit.at.slice(0, 10), title: `Visit${doctor(i.visit.prescriberId) ? ` with ${doctor(i.visit.prescriberId)}` : ''}`, detail: 'Upcoming', to: '/passport/visit-brief' });
+    items.push({ id: `visit-${i.visit.id}`, kind: 'visit', date: localDay(i.visit.at), title: `Visit${doctor(i.visit.prescriberId) ? ` with ${doctor(i.visit.prescriberId)}` : ''}`, detail: 'Upcoming', to: '/passport/visit-brief' });
   }
 
   const dated = items.filter((x) => x.date !== null).sort((a, b) => b.date!.localeCompare(a.date!) || a.title.localeCompare(b.title));

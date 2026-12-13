@@ -9,12 +9,14 @@ import type {
   CriticalField,
   DoseUnit,
   ExtractedLine,
-  FieldDecision,
   FieldEvidence,
   FieldStatus,
   ID,
+  ISODate,
   ISODateTime,
+  PatientMatch,
 } from '../../../contract/types';
+import { COMPARE_REASONS, DOSE_UNITS, lineReviewed } from '../../../contract/review';
 import { describeStrength, strengthSignature } from '../../rules/normalize';
 import type { ParsedDocument, ParsedIngredient, ParsedLine } from '../reading/parse';
 
@@ -22,8 +24,7 @@ export const CONFIDENCE_THRESHOLD = 0.8;
 
 export const REASONS = {
   unclearPhoto: 'The photo is not clear here.',
-  fromPhoto: 'Read from a photo. Please compare it with the original.',
-  cloud: 'Read by the cloud reader. Please compare it with the original.',
+  ...COMPARE_REASONS,
   unclearDigit: 'A digit could not be read.',
   missingUnit: 'The unit is missing.',
   missingStrength: 'The strength was not found.',
@@ -31,6 +32,10 @@ export const REASONS = {
   fromReference: 'Not printed on the document. Taken from the drug reference.',
   notARealDate: 'This does not read as a real date.',
   otherPatient: 'This name is different from the profile name.',
+  partialName: 'This name is not enough to tell whose record it is.',
+  futureDate: 'This date is in the future.',
+  schedule: 'This schedule is kept in its own words. Please compare them with the original.',
+  readAgain: 'You checked an earlier reading of this line. Please check it again.',
   differsFromReference: (product: string, strength: string) =>
     `Different from the drug reference for ${product} (${strength}).`,
 } as const;
@@ -56,7 +61,10 @@ export interface EvidenceInput {
   /** OCR lines with word confidence and boxes; empty for text PDFs and the cloud. */
   ocrLines: OcrLineInfo[];
   patientNameRead: string | null;
-  patientMatch: 'match' | 'mismatch' | 'not_found';
+  patientMatch: PatientMatch;
+  /** Pages of a PDF that had no text and were read as images. */
+  ocrPages?: readonly number[];
+  today?: ISODate;
 }
 
 export interface EvidenceContext {
@@ -113,7 +121,8 @@ export function softReferenceWarning(line: ParsedLine): string | null {
 
 export function buildEvidence(input: EvidenceInput, ctx: EvidenceContext): FieldEvidence[] {
   const out: FieldEvidence[] = [];
-  const photo = input.source === 'ocr';
+  const photoPage = (page: number | null) => input.source === 'ocr' || (page !== null && (input.ocrPages ?? []).includes(page));
+  const anyPhoto = input.source === 'ocr' || (input.ocrPages ?? []).length > 0;
   const cloud = input.source === 'cloud';
 
   const push = (
@@ -128,6 +137,7 @@ export function buildEvidence(input: EvidenceInput, ctx: EvidenceContext): Field
     alwaysCheckFromPhoto: boolean,
   ) => {
     const all = [...reasons];
+    const photo = photoPage(page);
     if (cloud) all.push(REASONS.cloud);
     if (photo && located.confidence !== null && located.confidence < CONFIDENCE_THRESHOLD) all.push(REASONS.unclearPhoto);
     if (photo && alwaysCheckFromPhoto && !all.includes(REASONS.unclearPhoto)) all.push(REASONS.fromPhoto);
@@ -144,7 +154,7 @@ export function buildEvidence(input: EvidenceInput, ctx: EvidenceContext): Field
       value,
       status,
       reasons: [...new Set(all)],
-      source: input.source,
+      source: photo ? 'ocr' : input.source,
       confidence: located.confidence,
       region: located.region,
       reviewedAt: null,
@@ -152,7 +162,7 @@ export function buildEvidence(input: EvidenceInput, ctx: EvidenceContext): Field
   };
 
   input.parsed.lines.forEach((line, lineIndex) => {
-    const ocr = photo ? ocrLineFor(input.ocrLines, line.page, line.sourceText) : null;
+    const ocr = photoPage(line.page) ? ocrLineFor(input.ocrLines, line.page, line.sourceText) : null;
     const mismatch = referenceMismatch(line);
     push('medicine_name', lineIndex, null, line.page, line.productName, line.productName, [], locate(ocr, line.productName), false);
 
@@ -173,9 +183,17 @@ export function buildEvidence(input: EvidenceInput, ctx: EvidenceContext): Field
       push('unit', lineIndex, ingredientIndex, line.page, unitText(ingredient.strengthRaw), ingredient.unit, unitReasons, locate(ocr, ingredient.strengthRaw), true);
     });
 
+    // No ingredient is claimed for a name the reference does not know; the amount printed after it
+    // is still a value to check.
+    if (line.ingredients.length === 0 && line.printedStrength) {
+      const { raw, value, unit } = line.printedStrength;
+      push('strength', lineIndex, null, line.page, raw, value === null ? null : String(value), raw.includes('?') ? [REASONS.unclearDigit] : [], locate(ocr, raw), true);
+      push('unit', lineIndex, null, line.page, unitText(raw), unit, [], locate(ocr, raw), true);
+    }
+
     if (line.dosesPerDay !== null || line.doseRaw !== null) {
       const value = line.dosesPerDay === null ? null : String(line.dosesPerDay);
-      push('frequency', lineIndex, null, line.page, line.doseRaw, value, [], locate(ocr, line.doseRaw), true);
+      push('frequency', lineIndex, null, line.page, line.doseRaw, value, line.scheduleUnclear ? [REASONS.schedule] : [], locate(ocr, line.doseRaw), true);
     }
     if (line.instruction) {
       push('instruction', lineIndex, null, line.page, line.doseRaw ?? line.instruction, line.instruction, [], locate(ocr, line.doseRaw), false);
@@ -184,13 +202,14 @@ export function buildEvidence(input: EvidenceInput, ctx: EvidenceContext): Field
 
   const parsed = input.parsed;
   if (parsed.clinicalDate || parsed.dateUnclear) {
-    const reasons = parsed.dateUnclear ? [REASONS.notARealDate] : [];
-    const ocr = photo ? input.ocrLines.find((l) => parsed.dateRaw !== null && normalize(l.text).includes(normalize(parsed.dateRaw))) ?? null : null;
+    const future = parsed.clinicalDate !== null && input.today !== undefined && parsed.clinicalDate > input.today;
+    const reasons = parsed.dateUnclear ? [REASONS.notARealDate] : future ? [REASONS.futureDate] : [];
+    const ocr = anyPhoto ? input.ocrLines.find((l) => parsed.dateRaw !== null && normalize(l.text).includes(normalize(parsed.dateRaw))) ?? null : null;
     push('document_date', null, null, ocr?.page ?? null, parsed.dateRaw, parsed.clinicalDate, reasons, locate(ocr, parsed.dateRaw), false);
   }
   if (input.patientNameRead) {
-    const reasons = input.patientMatch === 'mismatch' ? [REASONS.otherPatient] : [];
-    const ocr = photo ? input.ocrLines.find((l) => normalize(l.text).includes(normalize(input.patientNameRead!))) ?? null : null;
+    const reasons = input.patientMatch === 'mismatch' ? [REASONS.otherPatient] : input.patientMatch === 'uncertain' ? [REASONS.partialName] : [];
+    const ocr = anyPhoto ? input.ocrLines.find((l) => normalize(l.text).includes(normalize(input.patientNameRead!))) ?? null : null;
     push('patient_name', null, null, ocr?.page ?? null, input.patientNameRead, input.patientNameRead, reasons, locate(ocr, input.patientNameRead), false);
   }
   return out;
@@ -198,48 +217,39 @@ export function buildEvidence(input: EvidenceInput, ctx: EvidenceContext): Field
 
 const HUMAN: ReadonlySet<FieldStatus> = new Set(['user_confirmed', 'user_corrected', 'unknown']);
 const keyOf = (e: Pick<FieldEvidence, 'field' | 'lineIndex' | 'ingredientIndex'>) => `${e.field}|${e.lineIndex}|${e.ingredientIndex}`;
+const sameText = (a: string | null | undefined, b: string | null | undefined) => normalize(a ?? '') === normalize(b ?? '');
 
 /**
- * Evidence after a re-read: every human decision is kept as it is; fresh automatic evidence
- * replaces the old automatic evidence, except where a human already decided that field.
+ * Evidence after a re-read. A decision about the document (its date, the patient) is kept. A
+ * decision about a medicine line is kept only when the fresh reading has the same printed name on
+ * that line and the same printed text for that value: a position alone never carries a correction
+ * to what may be another medicine. A decision that cannot be placed is not applied, and the value
+ * asks to be checked again.
  */
 export function mergeEvidence(existing: readonly FieldEvidence[], fresh: readonly FieldEvidence[]): FieldEvidence[] {
+  const nameOf = (rows: readonly FieldEvidence[], lineIndex: number) => rows.find((e) => e.field === 'medicine_name' && e.lineIndex === lineIndex);
   const human = existing.filter((e) => HUMAN.has(e.status));
-  const decided = new Set(human.map(keyOf));
-  return [...human, ...fresh.filter((e) => !decided.has(keyOf(e)))];
+  const freshByKey = new Map(fresh.map((e) => [keyOf(e), e]));
+  const kept = human.filter((e) => {
+    if (e.lineIndex === null) return true;
+    const freshName = nameOf(fresh, e.lineIndex);
+    // Nothing was read on that line this time: there is nothing the decision could be moved to.
+    if (!freshName) return true;
+    const oldName = nameOf(existing, e.lineIndex);
+    const match = freshByKey.get(keyOf(e));
+    return match !== undefined && (oldName === undefined || sameText(oldName.raw, freshName.raw)) && sameText(e.raw, match.raw);
+  });
+  const decided = new Set(kept.map(keyOf));
+  const lost = new Set(human.filter((e) => !kept.includes(e)).map(keyOf));
+  return [
+    ...kept,
+    ...fresh.filter((e) => !decided.has(keyOf(e))).map((e): FieldEvidence =>
+      (lost.has(keyOf(e)) ? { ...e, status: 'needs_verification', reasons: [...new Set([...e.reasons, REASONS.readAgain])] } : e)),
+  ];
 }
 
-/** Applies the user's decisions. Refuses a correction without a value, or evidence of another document. */
-export function applyDecisions(
-  evidence: readonly FieldEvidence[],
-  decisions: readonly FieldDecision[],
-  now: ISODateTime,
-): FieldEvidence[] {
-  const byId = new Map(evidence.map((e) => [e.id, e]));
-  const updated = new Map<ID, FieldEvidence>();
-  for (const decision of decisions) {
-    const current = updated.get(decision.evidenceId) ?? byId.get(decision.evidenceId);
-    if (!current) throw new Error(`Unknown field ${decision.evidenceId}`);
-    if (decision.action === 'correct') {
-      const value = decision.value?.trim();
-      if (!value) throw new Error('A correction needs a value.');
-      updated.set(current.id, { ...current, value, status: 'user_corrected', reviewedAt: now });
-    } else if (decision.action === 'confirm') {
-      updated.set(current.id, { ...current, status: 'user_confirmed', reviewedAt: now });
-    } else {
-      updated.set(current.id, { ...current, value: null, status: 'unknown', reviewedAt: now });
-    }
-  }
-  return evidence.map((e) => updated.get(e.id) ?? e);
-}
-
-const REVIEWED: ReadonlySet<FieldStatus> = new Set(['user_confirmed', 'user_corrected']);
-
-/** Every critical field of the line has been confirmed or corrected by the user. */
-export function lineVerified(evidence: readonly FieldEvidence[], lineIndex: number): boolean {
-  const mine = evidence.filter((e) => e.lineIndex === lineIndex);
-  return mine.length > 0 && mine.every((e) => REVIEWED.has(e.status));
-}
+/** Every value of the line was reviewed by the user. */
+export const lineVerified = lineReviewed;
 
 /** The lines as the parser read them. An unreadable strength is 0 here; its evidence says so. */
 export function toExtractedLines(parsed: ParsedDocument): ExtractedLine[] {
@@ -261,8 +271,6 @@ export function toExtractedLines(parsed: ParsedDocument): ExtractedLine[] {
   });
 }
 
-const DOSE_UNITS: readonly DoseUnit[] = ['mcg', 'mg', 'g', 'ml', 'IU'];
-
 /** The lines with the user's corrections applied, so the line form shows what was decided. */
 export function applyEvidence(lines: readonly ExtractedLine[], evidence: readonly FieldEvidence[]): ExtractedLine[] {
   return lines.map((line) => {
@@ -275,19 +283,27 @@ export function applyEvidence(lines: readonly ExtractedLine[], evidence: readonl
       const strengthValue = value('strength', index);
       const unitValue = value('unit', index);
       const nameValue = value('ingredient', index);
-      const strength = strengthValue !== null && Number.isFinite(Number(strengthValue)) ? Number(strengthValue) : ingredient.strength;
+      const strength = strengthValue !== null && Number(strengthValue) > 0 ? Number(strengthValue) : ingredient.strength;
       const unit = unitValue !== null && (DOSE_UNITS as readonly string[]).includes(unitValue) ? (unitValue as DoseUnit) : ingredient.unit;
       // A corrected strength replaces the unclear text in the product name: 'Aspirin 7? mg' → 'Aspirin 75 mg'.
       const raw = evidence.find((e) => e.lineIndex === line.lineIndex && e.field === 'strength' && e.ingredientIndex === index)?.raw;
       if (strengthValue !== null && raw && productName.includes(raw)) productName = productName.replace(raw, `${strength} ${unit}`);
       return { name: nameValue ?? ingredient.name, strength, unit };
-    });
+    })
+      // An ingredient the user left unknown is not claimed: the medicine keeps its printed name.
+      .filter((_, index) => !evidence.some((e) => e.lineIndex === line.lineIndex && e.field === 'ingredient' && e.ingredientIndex === index && e.status === 'unknown'));
+    if (line.ingredients.length === 0) {
+      const amount = value('strength');
+      const raw = evidence.find((e) => e.lineIndex === line.lineIndex && e.field === 'strength' && e.ingredientIndex === null)?.raw;
+      const unit = value('unit') ?? evidence.find((e) => e.lineIndex === line.lineIndex && e.field === 'unit' && e.ingredientIndex === null)?.value;
+      if (amount !== null && unit && raw && productName.includes(raw)) productName = productName.replace(raw, `${amount} ${unit}`);
+    }
     const frequency = value('frequency');
     return {
       ...line,
       productName,
       ingredients,
-      dosesPerDay: frequency !== null && Number.isFinite(Number(frequency)) ? Number(frequency) : line.dosesPerDay,
+      dosesPerDay: frequency !== null && Number(frequency) > 0 ? Number(frequency) : line.dosesPerDay,
       instruction: value('instruction') ?? line.instruction,
     };
   });

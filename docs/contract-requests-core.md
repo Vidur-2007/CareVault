@@ -55,3 +55,27 @@ Agreed with the human. The contract comments and overview 9.1 and 9.2 are update
 | v2-5 `matchedOn` vocabulary | **Accepted**, with the labels core also uses: `'title' \| 'tag' \| 'test name' \| 'facility' \| 'doctor' \| 'specialty' \| 'kind' \| 'date' \| 'starred' \| 'medicine'` (Ask only). | The doctor's name now matches as `doctor` and the specialty as `specialty`. |
 | v2-6 printed date shown as "Date set by you" | **Accepted.** | Accepting the date read from the document keeps `dateSource: 'document'` and confirms its evidence. |
 | v2-7 "Yes, it is this profile's" | **Intended:** `patientMatch` stays `mismatch`, because the paper says another name, and the confirmed `patient_name` evidence records the answer. | **Bug fixed:** the `unassigned_import` attention item now goes away once the patient name is confirmed or corrected. Before, it stayed for good. |
+
+## 4. Safety, ownership and durability (applied 2026-12-10, both sides together)
+
+Each change is additive, except where it says otherwise. Core, the mock and the UI follow it in the same branch.
+
+**Types**
+- `PatientMatch` gains `'uncertain'` (a surname, an initial, one word). `DocumentRecord.ownerPending` is computed: until the user says whose record it is, nothing uses it.
+- `Passport.unresolved` lists the prescription lines that are not settled. `paperCheck`, `sourceDocument` and `prescribedOn` say what was compared with the paper and when it was prescribed. All are absent on older snapshots.
+- Review rows carry `overlap` and `medicineId`; totals carry `unchecked`; `RoutineEvent.seq` orders events recorded in the same instant.
+
+**Behaviour that changed**
+- `prescriptions.save` no longer confirms values. Only `documents.reviewFields` does, so an unchecked line stays unverified.
+- A new visit collects the "ask the doctor" answers given while no visit was planned.
+
+**Services**
+- `profiles.remove` and `device.eraseAll` delete after turning off share links. They reject with `network` and delete nothing when that fails, unless `leaveLinks` is true.
+- `device.storage` and `device.keepStorage`: whether the browser keeps the data.
+- `settings.get` adds `lastBackupAt` and `cloudCodeSaved`; `settings.setCloudCode` saves the server's access code.
+
+**Shared rules** live in `src/contract/review.ts`, `src/contract/recordSearch.ts` and `localDay` in `src/contract/today.ts`.
+
+**Fixtures:** the sample documents carry the real SHA-256 of their PDFs, so uploading one again is recognised.
+
+**`vite.config.ts` and `package.json`:** the Tesseract.js worker, engine and English data are served at `/ocr` and cached after first use; build tools moved to `devDependencies`. PaddleOCR.js is now for the developer benchmark only, because it fetches its models from another server.

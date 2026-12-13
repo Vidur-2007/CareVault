@@ -12,6 +12,7 @@ import type {
   RoutineMedicine,
   Visit,
 } from '../../../contract/types';
+import { householdTests } from '../../../contract/recordSearch';
 import { SPECIALTIES, TESTS } from './classify';
 
 export interface AskContext {
@@ -160,28 +161,32 @@ export function parseQuestion(question: string, ctx: AskContext): ParsedQuestion
   const { range, rest } = findDates(text, ctx.today);
   const order = findOrder(rest);
   const test = TESTS.find((t) => t.patterns.some((p) => p.test(rest)));
+  // 'sugar', 'cholesterol': the names people use at home. Only that test is looked for.
+  const household = test ? null : [rest, ...rest.split(' ')].map(householdTests).find((t) => t !== null) ?? null;
   const doctor = findDoctor(rest, ctx.prescribers);
   const facility = findFacility(rest, ctx.facilities);
-  const kinds: DocumentKind[] = kindMatch ? [kindMatch[1]] : medicine ? ['prescription'] : [];
+  const kinds: DocumentKind[] = household ? [] : kindMatch ? [kindMatch[1]] : medicine ? ['prescription'] : [];
 
-  const understood = kinds.length > 0 || test || doctor || facility || range || GENERIC.test(rest);
+  const understood = kinds.length > 0 || test || household || doctor || facility || range || GENERIC.test(rest);
   if (!understood) return { kind: 'not_understood' };
 
   const query: RecordQuery = { sort: order?.sort ?? 'newest' };
   if (order) query.limit = order.limit;
   if (kinds.length > 0) query.kinds = kinds;
   if (test) query.testName = test.name;
+  if (household) query.text = [rest, ...rest.split(' ')].find((t) => householdTests(t) !== null);
   // A specialty with no doctor saved for it matches nothing, rather than everything.
   if (doctor) query.prescriberId = doctor.prescriber?.id ?? '';
   if (facility) query.facility = facility;
   if (range) Object.assign(query, range);
 
   const one = query.limit === 1;
-  const nounKind = kinds[0] ?? test?.kind ?? 'other';
+  const nounKind = kinds[0] ?? test?.kind ?? (household ? 'lab_report' : 'other');
   const noun = KIND_NOUN[nounKind][one ? 0 : 1];
   const lead = !order ? 'All' : one ? (order.sort === 'newest' ? 'Latest' : 'Earliest') : `${order.sort === 'newest' ? 'Last' : 'First'} ${order.limit}`;
   const parts = [`${lead} ${noun}`];
   if (test) parts.push(`with test "${test.name}"`);
+  if (household) parts.push(`with test "${household.slice(0, 2).join('" or "')}"`);
   if (medicine) parts.push(`with ${capitalize(medicine)}`);
   if (doctor) parts.push(`from ${doctor.label}`);
   if (facility) parts.push(`from ${facility}`);

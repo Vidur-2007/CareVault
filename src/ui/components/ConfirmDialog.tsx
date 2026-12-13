@@ -35,10 +35,11 @@ export function ConfirmDialog({
       hideClose
       footer={
         <>
-          <Button variant="secondary" onClick={onCancel} disabled={pending}>
+          {/* The focus starts on the safe answer when the other one deletes something. */}
+          <Button variant="secondary" onClick={onCancel} disabled={pending} data-autofocus={tone === 'danger' || undefined}>
             {cancelLabel}
           </Button>
-          <Button variant={tone} onClick={onConfirm} loading={pending} data-autofocus>
+          <Button variant={tone} onClick={onConfirm} loading={pending} data-autofocus={tone !== 'danger' || undefined}>
             {confirmLabel}
           </Button>
         </>

@@ -3,7 +3,7 @@
 import { ChevronRight, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import type { Prescriber, Profile, RoutineMedicine, Visit } from '../../../contract/types';
+import type { DocumentRecord, Passport, Prescriber, Profile, RoutineMedicine, Visit } from '../../../contract/types';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { Checkbox } from '../../components/Checkbox';
@@ -12,23 +12,32 @@ import { Dialog } from '../../components/Dialog';
 import { Pill } from '../../components/Pill';
 import { SectionHeader } from '../../components/SectionHeader';
 import { useServiceAction } from '../../hooks/useServiceAction';
+import { unresolvedSource, unresolvedText } from '../../lib/changes';
+import { formatDate } from '../../lib/format';
 import { MedicineForm } from './MedicineForm';
 import { EMPTY_MEDICINE } from './medicineValues';
-import { currentOrder, howTaken, ingredientsText, isSelf, lastConfirmedText, sourceLabel, statusPill, stillTakes, takes, unconfirmedOf } from './passportText';
+import { currentOrder, extraIngredients, howTaken, ingredientsText, isSelf, lastConfirmedText, sourceLabel, statusPill, stillTakes, takes, unconfirmedOf } from './passportText';
 
 export interface MedicinesSectionProps {
   profile: Profile;
   routine: RoutineMedicine[];
   visit: Visit | null;
   prescribers: Prescriber[];
+  documents: DocumentRecord[];
+  passport: Passport | null;
 }
 
-export function MedicinesSection({ profile, routine, visit, prescribers }: MedicinesSectionProps) {
+export function MedicinesSection({ profile, routine, visit, prescribers, documents, passport }: MedicinesSectionProps) {
   const [adding, setAdding] = useState(false);
   const [stopping, setStopping] = useState<RoutineMedicine | null>(null);
   const current = currentOrder(routine, visit, prescribers);
   const unconfirmed = unconfirmedOf(routine);
   const legacy = unconfirmed.filter((m) => m.legacyReviewPending);
+  const sourceText = (m: RoutineMedicine): string | null => {
+    const doc = m.sourceDocumentId ? documents.find((d) => d.id === m.sourceDocumentId) : undefined;
+    return doc ? `${doc.title}, ${doc.clinicalDate ? formatDate(doc.clinicalDate) : 'date not known'}` : null;
+  };
+  const unresolved = passport?.unresolved ?? [];
   const prescriberName = (id: string | null) => prescribers.find((p) => p.id === id)?.name ?? null;
 
   const add = useServiceAction(
@@ -50,6 +59,7 @@ export function MedicinesSection({ profile, routine, visit, prescribers }: Medic
       <SectionHeader
         id="medicines-title"
         title="Current medicines"
+        description="What the family reports as taken. Tap one to change it or see its history."
         aside={current.length === 1 ? '1 taken' : `${current.length} taken`}
         action={
           <Button icon={<Plus aria-hidden className="size-5" />} onClick={() => setAdding(true)}>
@@ -59,7 +69,7 @@ export function MedicinesSection({ profile, routine, visit, prescribers }: Medic
       />
       {current.length === 0 ? (
         <Card tone="muted">
-          <p className="text-ink-2">No medicines are listed as taken. Add one, or file a prescription and review its changes.</p>
+          <p className="text-ink-2">No medicines are listed as taken. Add one by hand, or add a prescription and say which of its medicines are taken.</p>
         </Card>
       ) : (
         <ul aria-label="Current medicines" className="grid gap-3 md:grid-cols-2">
@@ -71,10 +81,11 @@ export function MedicinesSection({ profile, routine, visit, prescribers }: Medic
               >
                 <span className="min-w-0">
                   <span className="block font-semibold text-ink md:text-[18px]">{m.productName}</span>
-                  <span className="mt-1 block text-ink-2">{ingredientsText(m)}</span>
+                  {extraIngredients(m) && <span className="mt-1 block text-ink-2">{extraIngredients(m)}</span>}
                   <span className="mt-1 block text-ink-2">{howTaken(m)}</span>
                   <span className="mt-2 block text-secondary text-ink-3">
                     {[sourceLabel(m, profile), prescriberName(m.prescriberId), lastConfirmedText(m)].filter(Boolean).join(' · ')}
+                    {sourceText(m) && <span className="block">{sourceText(m)}</span>}
                   </span>
                 </span>
                 <ChevronRight aria-hidden className="mt-1 size-5 shrink-0 text-ink-3" />
@@ -82,6 +93,23 @@ export function MedicinesSection({ profile, routine, visit, prescribers }: Medic
             </li>
           ))}
         </ul>
+      )}
+
+      {unresolved.length > 0 && (
+        <section aria-labelledby="unresolved-title" className="flex flex-col gap-4">
+          <SectionHeader id="unresolved-title" level={3} title="On a prescription, not settled" description="Not counted above. They also show on the printed and shared passport, so a doctor can ask." />
+          <ul aria-label="On a prescription, not settled" className="flex flex-col gap-3">
+            {unresolved.map((u, i) => (
+              <li key={`${u.documentId}-${i}`} className="flex flex-col gap-3 rounded-card-sm border border-amber-ink/50 bg-surface p-[18px] md:flex-row md:items-center md:justify-between md:p-5">
+                <span className="min-w-0">
+                  <span className="block font-semibold text-ink [overflow-wrap:anywhere]">{unresolvedText(u)}</span>
+                  <span className="mt-1 block text-secondary text-ink-3">{unresolvedSource(u)}</span>
+                </span>
+                <Button size="sm" variant="secondary" className="shrink-0 self-start" to={`/records/${u.documentId}`} aria-label={`Open the prescription: ${unresolvedText(u)}`}>Open the prescription</Button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {unconfirmed.length > 0 && (

@@ -42,7 +42,7 @@ export interface MockState {
   shares: StoredShare[];
   /** Per-profile routine revision. */
   revisions: Map<T.ID, number>;
-  settings: { cloudReadingAllowed: boolean };
+  settings: { cloudReadingAllowed: boolean; cloudCodeSaved: boolean; lastBackupAt: T.ISODateTime | null };
   gmail: { connected: boolean; imported: Set<string> };
 }
 
@@ -59,7 +59,7 @@ export function emptyState(): MockState {
   return {
     profiles: [], prescribers: [], documents: [], files: new Map(), fileNames: new Map(), lines: [], evidence: [],
     savedInput: new Map(), routine: [], events: [], health: [], visits: [], labResults: [], proposals: [], snapshots: [], shares: [],
-    revisions: new Map(), settings: { cloudReadingAllowed: false }, gmail: { connected: false, imported: new Set() },
+    revisions: new Map(), settings: { cloudReadingAllowed: false, cloudCodeSaved: false, lastBackupAt: null }, gmail: { connected: false, imported: new Set() },
   };
 }
 

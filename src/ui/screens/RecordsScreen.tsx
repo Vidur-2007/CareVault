@@ -1,11 +1,12 @@
 // Records, UI spec 4.3: one search field with filters, "Matched:" labels, Grid and Timeline views
 // (undated records in a final "Date not known" group), and the way to add a record.
-import { FolderOpen, Grid2x2, List, MessageCircleQuestion, Plus, Search, SlidersHorizontal, Star } from 'lucide-react';
+import { FolderOpen, Grid2x2, List, Plus, Search, SlidersHorizontal, Star } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import type { RecordHit } from '../../contract/types';
 import { Button } from '../components/Button';
+import { Card } from '../components/Card';
 import { DocumentCard } from '../components/DocumentCard';
 import { DocumentThumbnail } from '../components/DocumentThumbnail';
 import { EmptyState } from '../components/EmptyState';
@@ -22,7 +23,7 @@ import { cx } from '../lib/cx';
 import { formatDate, formatShortDate } from '../lib/format';
 import { KIND_LABEL, KIND_PLURAL, sourceLabel, sourceShort } from '../lib/labels';
 import {
-  facilitiesOf, filtersActive, groupByMonth, isQuestionLike, kindCounts, matchedText, NO_FILTERS, toQuery, UNDATED_KEY,
+  facilitiesOf, filtersActive, groupByMonth, kindCounts, matchedText, NO_FILTERS, toQuery, UNDATED_KEY,
 } from './records/recordsText';
 import type { Filters } from './records/recordsText';
 
@@ -69,8 +70,10 @@ export function RecordsScreen() {
   useDocumentTitle('Records');
   const { profile, prescribers } = useProfile();
   const pid = profile!.id;
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-  const [text, setText] = useState('');
+  // Home's "Find a record" opens this page with ?q=.
+  const [params] = useSearchParams();
+  const [text, setText] = useState(() => params.get('q') ?? '');
+  const [filters, setFilters] = useState<Filters>(() => ({ ...NO_FILTERS, text }));
   const [view, setView] = useState<View>(readView);
   const [moreOpen, setMoreOpen] = useState(false);
   const set = <K extends keyof Filters>(key: K, value: Filters[K]) => setFilters((f) => ({ ...f, [key]: value }));
@@ -91,9 +94,9 @@ export function RecordsScreen() {
   const counts = useMemo(() => kindCounts(docs), [docs]);
   const facilities = useMemo(() => facilitiesOf(docs), [docs]);
   const hits = found.data ?? [];
+  const unowned = docs.filter((d) => d.ownerPending);
   const active = filtersActive({ ...filters, text });
-  const askable = isQuestionLike(text);
-  const moreCount = [filters.prescriberId, filters.facility, filters.from, filters.to].filter(Boolean).length;
+  const moreCount = [filters.kind, filters.starredOnly, filters.prescriberId, filters.facility, filters.from, filters.to].filter(Boolean).length;
 
   const toggleStar = async (hit: RecordHit, on: boolean) => {
     setStarring(hit.document.id);
@@ -110,7 +113,7 @@ export function RecordsScreen() {
     <header className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between md:gap-10">
       <div className="md:max-w-[640px]">
         <h1 className="text-page-sm md:text-page">Records</h1>
-        <p className="mt-3 text-ink-2 md:text-[20px] md:leading-[1.5]">Prescriptions, reports and tests, kept on this device.</p>
+        <p className="mt-3 text-ink-2 md:text-[20px] md:leading-[1.5]">The originals of every prescription, report and test, kept on this device.</p>
       </div>
       <div className="flex flex-col gap-2 md:items-end">
         <Button to="/records/add" cta icon={<Plus aria-hidden className="size-5" />} className="w-full md:w-auto">
@@ -167,10 +170,27 @@ export function RecordsScreen() {
     <div className="page-gutter py-6 md:py-12">
       {header}
 
+      {unowned.length > 0 && (
+        <Card as="section" tone="action" className="mt-8" aria-labelledby="unowned-title">
+          <h2 id="unowned-title" className="font-sans text-card-sm font-semibold">Whose record is this?</h2>
+          <p className="mt-1 text-ink-2">The name on {unowned.length === 1 ? 'it' : 'these'} needs an answer before {unowned.length === 1 ? 'it is' : 'they are'} used or found by a search.</p>
+          <ul aria-label="Records waiting for an owner" className="mt-3 flex flex-col gap-2">
+            {unowned.map((d) => (
+              <li key={d.id}>
+                <Link to={`/records/${d.id}`} className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 rounded-panel bg-surface px-4 py-2 hover:underline">
+                  <span className="font-semibold text-ink [overflow-wrap:anywhere]">{d.title}</span>
+                  <span className="text-secondary text-ink-2">{d.patientNameRead ? `The name on it: ${d.patientNameRead}` : 'No name on it'}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
       <div role="search" className="mt-8 flex flex-col gap-4 md:mt-10" aria-label="Search and filters">
         <div className="relative">
           <label htmlFor="records-search" className="mb-2 block font-semibold text-ink">
-            Search records
+            Search by test, doctor, hospital or medicine
           </label>
           <Search aria-hidden className="pointer-events-none absolute bottom-3.5 left-4 size-5 text-ink-3" />
           <input
@@ -178,77 +198,30 @@ export function RecordsScreen() {
             type="search"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="A test, doctor, place or title, for example “lipid”"
+            placeholder="For example “cholesterol” or “Dr. Rao”"
             autoComplete="off"
             className="min-h-12 w-full rounded-button border border-line-strong bg-surface py-2 pl-12 pr-4 text-ink placeholder:text-ink-3 focus-visible:border-teal focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/40"
           />
         </div>
-        {askable && (
-          <Link
-            to={`/ask?q=${encodeURIComponent(text.trim())}`}
-            className="inline-flex min-h-11 items-center gap-2 self-start rounded-full bg-blue-tint px-4 font-semibold text-blue-ink hover:underline"
-          >
-            <MessageCircleQuestion aria-hidden className="size-5" />
-            Ask CareVault: “{text.trim()}”
-          </Link>
-        )}
-
-        <div role="group" aria-label="Kind" className="flex flex-wrap gap-2">
-          <Chip pressed={filters.kind === null} onClick={() => set('kind', null)}>
-            All <span className="rounded-full bg-grey-tint px-2 text-min text-ink-2">{docs.length}</span>
-          </Chip>
-          {counts.map(({ kind, count }) => (
-            <Chip key={kind} pressed={filters.kind === kind} onClick={() => set('kind', filters.kind === kind ? null : kind)}>
-              {KIND_PLURAL[kind]} <span className="rounded-full bg-grey-tint px-2 text-min text-ink-2">{count}</span>
-            </Chip>
-          ))}
-          <Chip tone="amber" pressed={filters.starredOnly} onClick={() => set('starredOnly', !filters.starredOnly)}>
-            <Star aria-hidden className={cx('size-4', filters.starredOnly && 'fill-amber-ink')} />
-            Starred
-          </Chip>
-        </div>
-
-        {/* Phones: these four sit behind "More filters" so the results stay near the top. */}
+        {/* The count and the first results come before every other control: the filters, the sort
+            order and the types of record open on request. */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="font-semibold text-ink">
+            {found.loading ? 'Searching…' : active ? `${plural(hits.length, 'record matches', 'records match')}` : plural(hits.length, 'record', 'records')}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {active && <Button variant="quiet" size="sm" onClick={clear}>Clear</Button>}
         <button
           type="button"
           aria-expanded={moreOpen}
           aria-controls="records-more-filters"
           onClick={() => setMoreOpen((o) => !o)}
-          className="inline-flex min-h-11 items-center gap-2 self-start rounded-full border border-line-strong bg-surface px-4 text-secondary font-semibold text-ink-2 md:hidden"
+          className="inline-flex min-h-11 items-center gap-2 rounded-full border border-line-strong bg-surface px-4 text-secondary font-semibold text-ink-2"
         >
           <SlidersHorizontal aria-hidden className="size-4" />
-          {moreOpen ? 'Fewer filters' : 'More filters'}
+          {moreOpen ? 'Hide filters' : 'Filter and sort'}
           {moreCount > 0 && <span className="rounded-full bg-teal px-2 text-min text-white">{moreCount}</span>}
         </button>
-        <div id="records-more-filters" className={cx(moreOpen ? 'grid' : 'hidden', 'gap-4 sm:grid-cols-2 md:grid lg:grid-cols-4')}>
-          <Field
-            as="select"
-            label="Doctor"
-            value={filters.prescriberId}
-            onChange={(e) => set('prescriberId', e.target.value)}
-            options={[{ value: '', label: 'Any doctor' }, ...prescribers.map((p) => ({ value: p.id, label: p.specialty ? `${p.name}, ${p.specialty}` : p.name }))]}
-          />
-          <Field
-            as="select"
-            label="Facility"
-            value={filters.facility}
-            onChange={(e) => set('facility', e.target.value)}
-            options={[{ value: '', label: 'Any facility' }, ...facilities.map((f) => ({ value: f, label: f }))]}
-          />
-          <Field type="date" label="From" value={filters.from} max={filters.to || undefined} onChange={(e) => set('from', e.target.value)} />
-          <Field type="date" label="To" value={filters.to} min={filters.from || undefined} onChange={(e) => set('to', e.target.value)} />
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SegmentedControl
-            label="Sort"
-            value={filters.sort}
-            onChange={(v) => set('sort', v)}
-            options={[
-              { value: 'newest', label: 'Newest first' },
-              { value: 'oldest', label: 'Oldest first' },
-            ]}
-          />
           <SegmentedControl
             label="View"
             value={view}
@@ -259,6 +232,50 @@ export function RecordsScreen() {
             options={[
               { value: 'grid', label: 'Grid', icon: <Grid2x2 aria-hidden className="size-4" /> },
               { value: 'timeline', label: 'Timeline', icon: <List aria-hidden className="size-4" /> },
+            ]}
+          />
+          </div>
+        </div>
+        <div id="records-more-filters" className={cx(moreOpen ? 'flex' : 'hidden', 'flex-col gap-4 rounded-panel border border-line bg-surface p-4')}>
+          <div role="group" aria-label="Type of record" className="flex flex-wrap gap-2">
+            <Chip pressed={filters.kind === null} onClick={() => set('kind', null)}>
+              All <span className="rounded-full bg-grey-tint px-2 text-min text-ink-2">{docs.length}</span>
+            </Chip>
+            {counts.map(({ kind, count }) => (
+              <Chip key={kind} pressed={filters.kind === kind} onClick={() => set('kind', filters.kind === kind ? null : kind)}>
+                {KIND_PLURAL[kind]} <span className="rounded-full bg-grey-tint px-2 text-min text-ink-2">{count}</span>
+              </Chip>
+            ))}
+            <Chip tone="amber" pressed={filters.starredOnly} onClick={() => set('starredOnly', !filters.starredOnly)}>
+              <Star aria-hidden className={cx('size-4', filters.starredOnly && 'fill-amber-ink')} />
+              Starred
+            </Chip>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Field
+            as="select"
+            label="Doctor"
+            value={filters.prescriberId}
+            onChange={(e) => set('prescriberId', e.target.value)}
+            options={[{ value: '', label: 'Any doctor' }, ...prescribers.map((p) => ({ value: p.id, label: p.specialty ? `${p.name}, ${p.specialty}` : p.name }))]}
+          />
+          <Field
+            as="select"
+            label="Hospital or lab"
+            value={filters.facility}
+            onChange={(e) => set('facility', e.target.value)}
+            options={[{ value: '', label: 'Any hospital or lab' }, ...facilities.map((f) => ({ value: f, label: f }))]}
+          />
+          <Field type="date" label="From" value={filters.from} max={filters.to || undefined} onChange={(e) => set('from', e.target.value)} />
+          <Field type="date" label="To" value={filters.to} min={filters.from || undefined} onChange={(e) => set('to', e.target.value)} />
+        </div>
+          <SegmentedControl
+            label="Sort"
+            value={filters.sort}
+            onChange={(v) => set('sort', v)}
+            options={[
+              { value: 'newest', label: 'Newest first' },
+              { value: 'oldest', label: 'Oldest first' },
             ]}
           />
         </div>
@@ -280,15 +297,15 @@ export function RecordsScreen() {
             title="No records match"
             action={active ? <Button variant="secondary" onClick={clear}>Clear the search and filters</Button> : undefined}
           >
-            Try another word, or fewer filters.
+            Try one word on its own, such as the test or the doctor’s name, or fewer filters.
           </EmptyState>
         ) : view === 'grid' ? (
           <>
           {/* The cards' titles are h3: this keeps the heading order (v1 finding). */}
           <h2 className="sr-only">{hits.length === 1 ? '1 record' : `${hits.length} records`}</h2>
-          <ul aria-label="Records" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 md:gap-5">
+          <ul aria-label="Records" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 md:gap-5">
             {hits.map((hit) => (
-              <li key={hit.document.id} className="flex">
+              <li key={hit.document.id} className="flex min-w-0 *:min-w-0">
                 <DocumentCard
                   className="w-full"
                   document={hit.document}
@@ -321,7 +338,7 @@ export function RecordsScreen() {
                         detail={[
                           KIND_LABEL[d.kind],
                           sourceLabel(d),
-                          d.state === 'pending_review' ? 'not yet filed' : null,
+                          d.state === 'pending_review' ? 'not added yet' : null,
                           d.starred ? 'starred' : null,
                           active ? matchedText(hit.matchedOn) : null,
                         ].filter(Boolean).join(' · ')}

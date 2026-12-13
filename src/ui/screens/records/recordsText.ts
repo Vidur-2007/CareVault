@@ -55,15 +55,6 @@ export function matchedText(matchedOn: string[]): string | null {
   return matchedOn.length ? `Matched: ${matchedOn.join(', ')}` : null;
 }
 
-/** A phrase that reads like a question for Ask ("latest lipid profile", "what did Dr. Rao prescribe?"). */
-export function isQuestionLike(text: string): boolean {
-  const t = text.trim().toLowerCase();
-  if (t.split(/\s+/).length < 2) return false;
-  return t.endsWith('?')
-    || /^(latest|last|first|earliest|newest|oldest|recent|most recent|what|when|which|who|show|how many|all)\b/.test(t)
-    || /\bfrom my\b|\bin (19|20)\d{2}\b|\blast year\b/.test(t);
-}
-
 export interface Filters {
   text: string;
   kind: DocumentKind | null;

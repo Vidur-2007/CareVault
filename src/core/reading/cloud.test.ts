@@ -78,6 +78,8 @@ describe('cloud client', () => {
     expect(await code(async () => new Response('', { status: 503 }))).toBe('not_configured');
     const message = async (status: number) => extractInCloud(image, (async () => new Response('', { status })) as unknown as typeof fetch).catch((e: ServiceError) => e.message);
     expect(await message(503)).toBe('Cloud reading is not set up on this server yet.');
+    expect(await message(401)).toContain('needs an access code');
+    expect(await message(429)).toContain('try again later');
     expect(await message(500)).toBe('The cloud reader did not answer. Please try again.');
     expect(await code(async () => new Response('<html>', { status: 200 }))).toBe('unknown');
     const fetcher = vi.fn();
@@ -85,6 +87,10 @@ describe('cloud client', () => {
     expect(fetcher).not.toHaveBeenCalled();
     const untyped = ok(good);
     await extractInCloud(new Blob(['x']), untyped as unknown as typeof fetch);
+    expect(((untyped.mock.calls[0] as unknown as [string, RequestInit])[1].headers as Record<string, string>)['x-access-code']).toBeUndefined();
+    const withCode = ok(good);
+    await extractInCloud(new Blob(['x']), withCode as unknown as typeof fetch, undefined, 'a-long-test-code');
+    expect((withCode.mock.calls[0] as unknown as [string, RequestInit])[1].headers).toMatchObject({ 'x-access-code': 'a-long-test-code' });
     expect(JSON.parse((untyped.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).mimeType).toBe('image/jpeg');
   });
 });

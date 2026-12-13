@@ -1,8 +1,9 @@
 // Home, UI spec 4.2. One column on phones, two on desktop: the passport card, the next visit,
-// "Needs attention" (four kinds only, one action each, nothing when empty), Add a record, the Ask
-// box, the three newest records, and the Gmail status when connected this session. No medicine
-// status question and no prescription review ever appear here.
-import { ArrowRight, CalendarDays, Camera, ChevronRight, IdCard, Mail, MessageCircleQuestion } from 'lucide-react';
+// "Needs attention" (four kinds only, one action each, nothing when empty), Add a record, Find a
+// record, the three newest records, and the Gmail status when connected this session. A profile with
+// nothing in it yet gets the three steps of how CareVault works instead. No medicine status question
+// and no prescription review ever appear here.
+import { ArrowRight, CalendarDays, Camera, ChevronRight, HardDriveDownload, IdCard, Mail, Search } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
@@ -19,8 +20,10 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceQuery } from '../hooks/useServiceQuery';
 import { ageFrom, formatTime, formatWeekdayDate } from '../lib/format';
 import { useGmailConnected } from '../lib/gmailSession';
+import { isSampleProfile } from '../lib/today';
 import { AssignDialog } from './home/AssignDialog';
-import { allergyLine, ATTENTION_PILL, attentionAction, homeItems, profileLine, takenLine } from './home/homeText';
+import { FirstSteps } from './home/FirstSteps';
+import { allergyLine, ATTENTION_PILL, attentionAction, backupDue, homeItems, profileLine, takenLine, waitingLine } from './home/homeText';
 
 export function HomeScreen() {
   useDocumentTitle('Home');
@@ -31,6 +34,7 @@ export function HomeScreen() {
   const visit = useServiceQuery((s) => s.visits.next(pid), [pid]);
   const attention = useServiceQuery((s) => s.attention.list(pid), [pid]);
   const documents = useServiceQuery((s) => s.documents.list(pid), [pid]);
+  const settings = useServiceQuery((s) => s.settings.get(), []);
   const gmail = useGmailConnected();
   const [assigning, setAssigning] = useState<AttentionItem | null>(null);
   const age = ageFrom(p.birthYear, today);
@@ -38,6 +42,9 @@ export function HomeScreen() {
   const items = homeItems(attention.data ?? []);
   const recent = [...(documents.data ?? [])].sort((a, b) => b.addedAt.localeCompare(a.addedAt)).slice(0, 3);
   const v = visit.data ?? null;
+  const fresh = !documents.loading && !documents.error && documents.data?.length === 0
+    && !!live.data && live.data.currentMedicines.length === 0 && live.data.unconfirmed.length === 0;
+  const unsaved = !settings.data || isSampleProfile(p.id) ? 0 : backupDue(documents.data ?? [], settings.data.lastBackupAt);
   const doctor = v ? prescribers.find((x) => x.id === v.prescriberId) : undefined;
 
   return (
@@ -86,7 +93,23 @@ export function HomeScreen() {
             </section>
           ) : null}
 
-          <section aria-labelledby="add-title" className="grid gap-4 md:grid-cols-2">
+          {fresh && <FirstSteps profile={p} />}
+
+          {unsaved > 0 && (
+            <Card as="section" aria-labelledby="backup-due-title">
+              <h2 id="backup-due-title" className="flex items-center gap-2 font-sans text-card-sm font-semibold">
+                <HardDriveDownload aria-hidden className="size-6 text-teal" />
+                Save a backup
+              </h2>
+              <p className="mt-2 text-ink-2">
+                {settings.data!.lastBackupAt ? `${unsaved} records were added since the last backup.` : `${unsaved} records are only on this device.`} If
+                the device is lost or the browser is cleared, they are gone.
+              </p>
+              <Button className="mt-4" variant="secondary" to="/settings#backup">Make a backup</Button>
+            </Card>
+          )}
+
+          <section aria-labelledby="add-title" className={fresh ? 'hidden' : 'grid gap-4 md:grid-cols-2'}>
             <Card as="div" className="flex flex-col">
               <h2 id="add-title" className="flex items-center gap-2 font-sans text-card-sm font-semibold">
                 <Camera aria-hidden className="size-6 text-teal" />
@@ -98,10 +121,10 @@ export function HomeScreen() {
                 <Button variant="secondary" to="/records/add?from=gmail" icon={<Mail aria-hidden className="size-5" />}>From Gmail</Button>
               </div>
             </Card>
-            <AskBox />
+            <FindBox />
           </section>
 
-          <section aria-labelledby="recent-records-title" className="flex flex-col gap-4">
+          <section aria-labelledby="recent-records-title" className={fresh ? 'hidden' : 'flex flex-col gap-4'}>
             <SectionHeader
               id="recent-records-title"
               title="Recently added"
@@ -128,6 +151,7 @@ export function HomeScreen() {
               <IdCard aria-hidden className="size-6 text-teal" />
               Passport
             </h2>
+            <p className="mt-1 text-secondary text-ink-3">The one page to show a doctor.</p>
             {live.loading ? (
               <Skeleton className="mt-4 h-20 w-full" />
             ) : live.error ? (
@@ -143,9 +167,9 @@ export function HomeScreen() {
                   <dd>{takenLine(live.data.currentMedicines.length)}</dd>
                 </div>
                 {live.data.unconfirmed.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <dt><Pill tone="amber">Current use not confirmed</Pill></dt>
-                    <dd>{live.data.unconfirmed.map((u) => u.productName).join(', ')}</dd>
+                  <div>
+                    <dt className="sr-only">Waiting for an answer</dt>
+                    <dd>{waitingLine(live.data.unconfirmed.length)}: <span className="text-ink-2">{live.data.unconfirmed.map((u) => u.productName).join(', ')}</span></dd>
                   </div>
                 )}
                 <div>
@@ -176,33 +200,33 @@ export function HomeScreen() {
   );
 }
 
-function AskBox() {
+function FindBox() {
   const navigate = useNavigate();
   const [text, setText] = useState('');
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    navigate(text.trim() ? `/ask?q=${encodeURIComponent(text.trim())}` : '/ask');
+    navigate(text.trim() ? `/records?q=${encodeURIComponent(text.trim())}` : '/records');
   };
   return (
     <Card as="div" className="flex flex-col">
-      <form role="search" aria-labelledby="home-ask-title" onSubmit={submit} className="flex flex-1 flex-col">
-        <h2 id="home-ask-title" className="flex items-center gap-2 font-sans text-card-sm font-semibold">
-          <MessageCircleQuestion aria-hidden className="size-6 text-teal" />
-          Ask CareVault
+      <form role="search" aria-labelledby="home-find-title" onSubmit={submit} className="flex flex-1 flex-col">
+        <h2 id="home-find-title" className="flex items-center gap-2 font-sans text-card-sm font-semibold">
+          <Search aria-hidden className="size-6 text-teal" />
+          Find a record
         </h2>
         <label className="mt-2 flex flex-1 flex-col gap-2">
-          <span className="text-ink-2">Find a record by test, doctor, place or date.</span>
+          <span className="text-ink-2">Type a test, a doctor or a hospital.</span>
           <input
             type="search"
-            aria-label="Your question"
+            aria-label="Find a record"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Latest lipid profile"
+            placeholder="cholesterol"
             autoComplete="off"
             className="min-h-12 w-full rounded-button border border-line-strong bg-surface px-4 text-[17px] text-ink placeholder:text-ink-3 focus:border-teal focus:outline-none focus:ring-2 focus:ring-teal/30"
           />
         </label>
-        <Button type="submit" className="mt-3 self-start" icon={<ArrowRight aria-hidden className="size-5" />}>Ask</Button>
+        <Button type="submit" variant="secondary" className="mt-3 self-start" icon={<ArrowRight aria-hidden className="size-5" />}>Find</Button>
       </form>
     </Card>
   );

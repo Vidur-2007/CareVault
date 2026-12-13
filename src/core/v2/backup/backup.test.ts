@@ -9,7 +9,8 @@ import { createChangeNotifier } from '../../db/events';
 import { createReposV2, type ReposV2 } from '../db/repos';
 import { CareVaultDbV2 } from '../db/schema';
 import { loadSampleProfiles } from '../db/seed';
-import { BACKUP_MIME_TYPE, exportBackupV2, findBrokenReference, importBackupV2, payloadToV2, PBKDF2_ITERATIONS } from './backup';
+import { BACKUP_MIME_TYPE, exportBackupV2, importBackupV2, payloadToV2, PBKDF2_ITERATIONS } from './backup';
+import { findBrokenReference } from './shape';
 
 const FAST = { iterations: 1000 };
 let counter = 0;
@@ -50,7 +51,7 @@ async function populated(): Promise<ReposV2> {
     ingredientIndex: null, page: 1, raw: '12/11/2026', value: '2026-11-12', status: 'user_confirmed', reasons: [],
     source: 'ocr', confidence: 0.93, region: null, reviewedAt: '2026-11-13T09:00:00+05:30',
   });
-  await repos.snapshots.put({ id: 's1', profileId: IDS.ramesh, createdAt: '2026-11-14T09:00:00+05:30', reason: 'print', passport: { profileId: IDS.ramesh } as never, revision: 1 });
+  await repos.snapshots.put({ id: 's1', profileId: IDS.ramesh, createdAt: '2026-11-14T09:00:00+05:30', reason: 'print', passport: { profileId: IDS.ramesh, patientName: 'Ramesh Iyer' } as never, revision: 1 });
   await repos.shares.bulkPut([
     { id: 'share-1', profileId: IDS.ramesh, snapshotId: 's1', url: 'https://x/share/share-1#k', createdAt: '2026-11-14T09:00:00+05:30', expiresAt: '2026-11-14T11:00:00+05:30', revoked: false, revokeToken: 'token-1' },
     { id: 'share-v1', profileId: null, snapshotId: null, url: 'https://x/share/share-v1#k', createdAt: null, expiresAt: '2026-11-15T00:00:00Z', revoked: false, revokeToken: 'token-v1' },
@@ -75,6 +76,9 @@ describe('backup v2', () => {
     const target = freshV2();
     await target.profiles.put({ ...sampleCase.profiles[1], id: 'someone-else', name: 'To be replaced' });
     await importBackupV2(target, backup, 'correct horse 42');
+    // The file itself is now the last backup; everything else is the same.
+    expect(await target.settings.get('lastBackupAt')).toEqual(expect.any(String));
+    await target.settings.delete('lastBackupAt');
     expect(await dump(target)).toEqual(await dump(source));
     expect(await target.routineRevision.get(IDS.ramesh)).toBe(1);
     expect((await target.shares.get('share-1'))!.revokeToken).toBe('token-1');

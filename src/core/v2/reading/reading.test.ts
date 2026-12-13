@@ -81,7 +81,8 @@ describe('parse v2', () => {
     const d = parsePages([{ page: 1, text: 'Rx\nTab. Unknownol 0-1-0\nTab. Zyloric 100 mg OD\nReview after 4 weeks\nTab. Aspirin 0-1-0' }]);
     expect(d.lines.map((l) => [l.productName, l.ingredients.map((i) => [i.name, i.strength, i.unit, i.strengthRaw])])).toEqual([
       ['Unknownol', []],
-      ['Zyloric 100 mg', [['zyloric', 100, 'mg', '100 mg']]],
+      // A brand the reference does not know is not an ingredient.
+      ['Zyloric 100 mg', []],
       ['Aspirin', [['aspirin', null, null, null]]],
     ]);
     expect(parsePages([{ page: 1, text: '' }]).lines).toEqual([]);

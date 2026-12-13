@@ -158,6 +158,11 @@ export function CloudReadingSection() {
   const settings = useServiceQuery((s) => s.settings.get(), []);
   const set = useServiceAction((s, value: boolean) => s.settings.setCloudReadingAllowed(value), { success: () => 'Saved' });
   const allowed = settings.data?.cloudReadingAllowed ?? false;
+  const codeSaved = settings.data?.cloudCodeSaved ?? false;
+  const [code, setCode] = useState('');
+  const setAccessCode = useServiceAction((s, value: string | null) => s.settings.setCloudCode(value).then(() => value), {
+    success: (value) => (value ? 'Access code saved on this device' : 'Access code removed'),
+  });
   return (
     <Card as="section" aria-labelledby="cloud-title">
       <h2 id="cloud-title" className={title}>
@@ -194,6 +199,30 @@ export function CloudReadingSection() {
           <span className="font-semibold text-ink">Send hard-to-read pages without asking</span>
           <span className="text-secondary text-ink-3">{allowed ? 'On' : 'Off'}</span>
         </button>
+      )}
+      {settings.data && (
+        <form
+          noValidate
+          className="mt-5 flex max-w-md flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (code.trim()) void setAccessCode.run(code.trim()).then(() => setCode(''));
+          }}
+        >
+          <Field
+            id="cloud-code"
+            label="Access code"
+            type="password"
+            autoComplete="off"
+            hint={codeSaved ? 'A code is saved on this device. Type a new one to replace it.' : 'Cloud reading works only with the code from the person who runs this copy of CareVault. Everything else works without it.'}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" variant="secondary" disabled={!code.trim()} loading={setAccessCode.pending}>Save the code</Button>
+            {codeSaved && <Button type="button" variant="secondary" onClick={() => void setAccessCode.run(null)}>Remove the code</Button>}
+          </div>
+        </form>
       )}
     </Card>
   );
@@ -276,11 +305,11 @@ export function OlderLinksSection() {
                 size="sm"
                 variant="secondary"
                 className="!border-red-line !text-red-ink hover:!bg-red-tint"
-                aria-label={`Revoke the earlier passport link that expires ${formatLocalDateTime(l.expiresAt)}`}
+                aria-label={`Turn off the earlier passport link that expires ${formatLocalDateTime(l.expiresAt)}`}
                 loading={revoke.pending}
                 onClick={() => void revoke.run(l.id)}
               >
-                Revoke
+                Turn off
               </Button>
             </li>
           ))}

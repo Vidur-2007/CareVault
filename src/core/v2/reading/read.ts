@@ -7,8 +7,9 @@ import { lookupProduct } from '../../drugref/lookup';
 import { extractInCloud, type CloudCandidate } from '../../reading/cloud';
 import { normalizeIngredientName } from '../../rules/normalize';
 import type { OcrLineInfo } from '../rules/verify';
-import { createPaddleEngineV2, createTesseractEngineV2, type OcrEngineV2, type OcrPage } from './ocr';
-import { parsePages, recognisedSomething, type ParsedDocument, type ParsedLine } from './parse';
+import { readAsBrand } from '../rules/composition';
+import { createTesseractEngineV2, type OcrEngineV2, type OcrPage } from './ocr';
+import { findStrengths, parsePages, recognisedSomething, type ParsedDocument, type ParsedLine } from './parse';
 import { readPdfPages, renderPdfPage, type PdfPages } from './pdf';
 
 export const MAX_OCR_PAGES = 4;
@@ -24,14 +25,15 @@ export interface ReadingDepsV2 {
   cloud(image: Blob, page?: number): Promise<CloudCandidate>;
 }
 
-export function defaultReadingDepsV2(fetcher?: typeof fetch): ReadingDepsV2 {
+export function defaultReadingDepsV2(fetcher?: typeof fetch, accessCode: () => Promise<string | null> = async () => null): ReadingDepsV2 {
   let engines: Promise<OcrEngineV2[]> | null = null;
   return {
     pdfPages: (file) => readPdfPages(file),
     renderPdfPage: (file, page) => renderPdfPage(file, page),
-    // Tesseract.js first until the phone benchmark (step 10) has been run.
-    engines: () => (engines ??= Promise.resolve([createTesseractEngineV2(), createPaddleEngineV2()])),
-    cloud: (image, page) => extractInCloud(image, fetcher, page),
+    // Tesseract.js only: all its files are served by this app (see ocr.ts). PaddleOCR.js would fetch
+    // its models from another company's server; it stays in the developer benchmark.
+    engines: () => (engines ??= Promise.resolve([createTesseractEngineV2()])),
+    cloud: async (image, page) => extractInCloud(image, fetcher, page, await accessCode()),
   };
 }
 
@@ -42,6 +44,8 @@ export interface ReadResult {
   ocrLines: OcrLineInfo[];
   pageCount: number | null;
   pagesRead: number | null;
+  /** Pages of a PDF with no text of their own, read as images. */
+  ocrPages: number[];
   confidence: number;
 }
 
@@ -63,7 +67,7 @@ async function recognize(image: Blob, engines: OcrEngineV2[]): Promise<OcrPage> 
       console.warn(`CareVault: on-device OCR (${engine.name}) failed`, error);
     }
   }
-  // No engine could run (no network for the model, an old browser). The cloud reader can
+  // No engine could run (its files not loaded yet while offline, an old browser). The cloud reader can
   // still be offered, so this counts as an unreadable image, not a crash.
   return { text: '', confidence: 0, lines: [] };
 }
@@ -78,13 +82,21 @@ export function needsCloud(parsed: ParsedDocument, confidence: number): boolean 
   return namesMedicines && !recognisedSomething(parsed.lines);
 }
 
+/** The amount in a product name whose ingredient is not known, so it can be checked too. */
+function printedIn(productName: string, ingredients: readonly { name: string }[]): ParsedLine['printedStrength'] {
+  if (ingredients.some((i) => !readAsBrand(i.name, productName))) return null;
+  const s = findStrengths(productName)[0];
+  return s ? { raw: s.raw, value: s.value, unit: s.unit } : null;
+}
+
 /** The cloud reader's answer, as parsed lines. Every value from it is checked by the user. */
 export function parsedFromCloud(candidate: CloudCandidate): ParsedDocument {
   const lines: ParsedLine[] = candidate.lines.map((line) => ({
     page: 1,
     sourceText: line.productName,
     productName: line.productName,
-    ingredients: line.ingredients.map((i) => ({
+    // A brand name the model put down as an ingredient is not one.
+    ingredients: line.ingredients.filter((i) => !readAsBrand(i.name, line.productName)).map((i) => ({
       name: normalizeIngredientName(i.name),
       nameRaw: i.name,
       strength: i.strength,
@@ -96,7 +108,9 @@ export function parsedFromCloud(candidate: CloudCandidate): ParsedDocument {
     form: line.form,
     dosesPerDay: line.dosesPerDay,
     instruction: line.instruction,
+    printedStrength: printedIn(line.productName, line.ingredients),
     doseRaw: null,
+    scheduleUnclear: false,
     warnings: line.warnings,
     reference: lookupProduct(line.productName)?.entry ?? null,
   }));
@@ -119,6 +133,7 @@ export async function readFile(file: Blob, opts: { allowCloud: boolean }, deps: 
   let pagesRead: number | null = 1;
   let parsed: ParsedDocument;
   let ocrLines: OcrLineInfo[] = [];
+  const ocrPages: number[] = [];
   let confidence = 1;
   let source: ReadResult['source'] = 'ocr';
   let firstImage: Blob | null = kind === 'image' ? file : null;
@@ -128,8 +143,20 @@ export async function readFile(file: Blob, opts: { allowCloud: boolean }, deps: 
     pageCount = pdf.pageCount;
     if (visibleLength(pdf.pages.join('')) >= MIN_TEXT_LENGTH) {
       source = 'pdf_text';
-      pagesRead = pdf.pageCount;
-      parsed = parsePages(pdf.pages.map((text, i) => ({ page: i + 1, text })));
+      // A page without text of its own may be a scan: it is read as an image, and when that gives
+      // nothing the count says it was not read.
+      const texts = [...pdf.pages];
+      const empty = texts.flatMap((text, i) => (visibleLength(text) === 0 ? [i + 1] : []));
+      const engines = empty.length > 0 ? await deps.engines().catch(() => []) : [];
+      for (const n of empty.slice(0, MAX_OCR_PAGES)) {
+        const result = engines.length > 0 ? await recognize(await deps.renderPdfPage(file, n), engines) : null;
+        if (!result || visibleLength(result.text) === 0) continue;
+        texts[n - 1] = result.text;
+        ocrPages.push(n);
+        ocrLines.push(...result.lines.map((l) => ({ ...l, page: n })));
+      }
+      pagesRead = pdf.pageCount - (empty.length - ocrPages.length);
+      parsed = parsePages(texts.map((text, i) => ({ page: i + 1, text })));
     } else {
       // A scanned PDF: OCR the first pages and say how many were read.
       pagesRead = Math.min(pdf.pageCount, MAX_OCR_PAGES);
@@ -144,6 +171,8 @@ export async function readFile(file: Blob, opts: { allowCloud: boolean }, deps: 
         confidences.push(result.confidence);
         ocrLines.push(...result.lines.map((l) => ({ ...l, page: n })));
       }
+      // A page that gave no text was looked at, not read.
+      if (pages.some((p) => visibleLength(p.text) > 0)) pagesRead = pages.filter((p) => visibleLength(p.text) > 0).length;
       confidence = confidences.length ? Math.min(...confidences) : 0;
       parsed = parsePages(pages);
     }
@@ -155,7 +184,7 @@ export async function readFile(file: Blob, opts: { allowCloud: boolean }, deps: 
   }
 
   if (source === 'pdf_text' || !needsCloud(parsed, confidence)) {
-    return { engine: source === 'pdf_text' ? 'pdf_text' : 'on_device', source, parsed, ocrLines, pageCount, pagesRead, confidence };
+    return { engine: source === 'pdf_text' ? 'pdf_text' : 'on_device', source, parsed, ocrLines, ocrPages, pageCount, pagesRead, confidence };
   }
   if (!opts.allowCloud) {
     throw new ServiceError('cloud_consent_required', 'This could not be read well enough on the device.');
@@ -163,5 +192,5 @@ export async function readFile(file: Blob, opts: { allowCloud: boolean }, deps: 
   firstImage ??= await deps.renderPdfPage(file, 1);
   // The image sent is the photo itself, or the first page of a scanned PDF.
   const fromCloud = parsedFromCloud(kind === 'pdf' ? await deps.cloud(firstImage, 1) : await deps.cloud(firstImage));
-  return { engine: 'cloud', source: 'cloud', parsed: fromCloud, ocrLines: [], pageCount, pagesRead: 1, confidence: 1 };
+  return { engine: 'cloud', source: 'cloud', parsed: fromCloud, ocrLines: [], ocrPages: [], pageCount, pagesRead: 1, confidence: 1 };
 }

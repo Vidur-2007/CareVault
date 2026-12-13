@@ -6,7 +6,7 @@ import { cx } from '../lib/cx';
 export function BottomTabs({ items }: { items: NavItem[] }) {
   return (
     <nav aria-label="Main" data-print-hide className="fixed inset-x-0 bottom-0 z-30 print:hidden border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
-      <ul className="grid grid-cols-4 gap-1 px-2 py-2">
+      <ul className="grid grid-cols-3 gap-1 px-2 py-2">
         {items.map(({ to, label, icon: Icon, end }) => (
           <li key={to}>
             <NavLink

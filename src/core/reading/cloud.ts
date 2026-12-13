@@ -115,7 +115,7 @@ export function candidateFromCloud(body: unknown): CloudCandidate {
 }
 
 /** Sends one image to the server's cloud reader, with the page of the document it shows when known. */
-export async function extractInCloud(image: Blob, fetcher: typeof fetch = fetch, page?: number): Promise<CloudCandidate> {
+export async function extractInCloud(image: Blob, fetcher: typeof fetch = fetch, page?: number, accessCode: string | null = null): Promise<CloudCandidate> {
   if (image.size > MAX_IMAGE_BYTES) {
     throw new ServiceError('unsupported_file', 'This photo is too large for the cloud reader (over 6 MB).');
   }
@@ -123,7 +123,7 @@ export async function extractInCloud(image: Blob, fetcher: typeof fetch = fetch,
   try {
     response = await fetcher('/api/extract', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...(accessCode ? { 'x-access-code': accessCode } : {}) },
       body: JSON.stringify({ imageBase64: await toBase64(image), mimeType: image.type || 'image/jpeg', ...(page === undefined ? {} : { page }) }),
     });
   } catch {
@@ -131,6 +131,12 @@ export async function extractInCloud(image: Blob, fetcher: typeof fetch = fetch,
   }
   // Messages are for the caregiver: no status codes in the text.
   if (response.status === 503) throw new ServiceError('not_configured', 'Cloud reading is not set up on this server yet.');
+  if (response.status === 401) {
+    throw new ServiceError('not_configured', accessCode
+      ? 'The cloud reading access code is not right. Check it in Settings, under Cloud reading.'
+      : 'Cloud reading needs an access code from the person who runs this copy of CareVault. Enter it in Settings, under Cloud reading.');
+  }
+  if (response.status === 429) throw new ServiceError('network', 'The cloud reader has been used a lot just now. Please try again later, or enter the values yourself.');
   if (!response.ok) throw new ServiceError('network', 'The cloud reader did not answer. Please try again.');
   let body: unknown;
   try {

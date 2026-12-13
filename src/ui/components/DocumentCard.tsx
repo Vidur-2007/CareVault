@@ -35,7 +35,7 @@ export function DocumentCard({ document: doc, thumbnail, extra, note, onToggleSt
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-wrap gap-2">
             <Pill tone="grey">{KIND_LABEL[doc.kind]}</Pill>
-            {pending && <Pill tone="amber">Not yet filed</Pill>}
+            {pending && <Pill tone="amber">Not added yet</Pill>}
             {!doc.clinicalDate && <Pill tone="grey">Date not known</Pill>}
           </div>
           {onToggleStar && (

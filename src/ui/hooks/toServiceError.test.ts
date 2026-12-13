@@ -6,8 +6,8 @@ describe('friendly error text (UI spec section 8)', () => {
   it('maps the v2 codes to fixed wording', () => {
     expect(friendlyMessage('not_configured', 'VITE_GOOGLE_CLIENT_ID is missing')).toBe('This feature is not set up on this copy of CareVault yet.');
     expect(friendlyMessage('network', 'The passport could not be loaded (503).')).toBe('CareVault could not reach the server. Check the connection and try again.');
-    expect(friendlyMessage('stale', 'revision 4 != 5')).toBe('The routine changed since this was prepared. It has been refreshed.');
-    expect(friendlyMessage('verification_required', 'line 3 unverified')).toBe('Check the highlighted value first.');
+    expect(friendlyMessage('stale', 'revision 4 != 5')).toBe('The medicine list changed since this was prepared. It has been refreshed.');
+    expect(friendlyMessage('verification_required', 'line 3 unverified')).toBe('Check this line against the original first.');
     expect(friendlyMessage('locked_pdf', 'PasswordException')).toBe('This PDF is password-protected. It is saved; fill in the details by hand.');
   });
 

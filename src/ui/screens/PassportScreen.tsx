@@ -1,6 +1,6 @@
 // Passport, UI spec 4.8: the live passport, plus the reported routine, which is edited here.
 // Print and Share with QR (4.11) always go through a snapshot, created or reused first.
-import { ClipboardList, FileStack, FlaskConical, GitCompareArrows, History, Printer, QrCode as QrIcon, Route, Save, Siren } from 'lucide-react';
+import { History, Printer, QrCode as QrIcon, Save } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, useLocation } from 'react-router';
 import { Button } from '../components/Button';
@@ -13,14 +13,15 @@ import { useProfile, useToast } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceAction } from '../hooks/useServiceAction';
 import { useServiceQuery } from '../hooks/useServiceQuery';
-import { CHANGE_LABEL, changeText } from '../lib/changes';
-import { ageFrom, formatDate } from '../lib/format';
+import { CHANGE_LABEL, changeDates, changeText } from '../lib/changes';
+import { ageFrom } from '../lib/format';
 import { ActiveLinks } from './passport/ActiveLinks';
 import { completenessChecks } from './passport/completeness';
 import { CompletenessCard } from './passport/CompletenessCard';
 import { DuplicateCard } from './passport/DuplicateCard';
 import { HealthSection } from './passport/HealthSection';
 import { MedicinesSection } from './passport/MedicinesSection';
+import { PassportTools } from './passport/PassportTools';
 import { snapshotLine } from './passport/passportText';
 import { isActive } from './passport/shareLinks';
 import { usePassportOutputs } from './passport/usePassportOutputs';
@@ -47,7 +48,7 @@ export function PassportScreen() {
   const attention = useServiceQuery((s) => s.attention.list(pid), [pid]);
   const outputs = usePassportOutputs({ profileId: pid });
 
-  const save = useServiceAction((s) => s.passport.snapshot(pid, 'manual'), { errorPrefix: 'The snapshot could not be saved' });
+  const save = useServiceAction((s) => s.passport.snapshot(pid, 'manual'), { errorPrefix: 'The copy could not be saved' });
 
   const age = ageFrom(p.birthYear, today);
   const loading = routine.loading || health.loading || visit.loading;
@@ -73,14 +74,6 @@ export function PassportScreen() {
           Emergency contact: {p.emergencyContact ?? 'not added'}
           {p.caregiverName && <> · Prepared by {p.caregiverName}{p.caregiverRelation ? `, ${p.caregiverRelation}` : ''}</>}
         </p>
-        <nav aria-label="Passport tools" className="mt-4 flex flex-wrap gap-2">
-          <Button size="sm" variant="secondary" to="/passport/visit-brief" icon={<ClipboardList aria-hidden className="size-4" />}>Visit brief</Button>
-          <Button size="sm" variant="secondary" to="/passport/results" icon={<FlaskConical aria-hidden className="size-4" />}>Test results</Button>
-          <Button size="sm" variant="secondary" to="/passport/emergency" icon={<Siren aria-hidden className="size-4" />}>Emergency card</Button>
-          <Button size="sm" variant="secondary" to="/passport/journey" icon={<Route aria-hidden className="size-4" />}>Medical journey</Button>
-          <Button size="sm" variant="secondary" to="/passport/conflicts" icon={<GitCompareArrows aria-hidden className="size-4" />}>Possible conflicts</Button>
-          <Button size="sm" variant="secondary" to="/passport/second-opinion" icon={<FileStack aria-hidden className="size-4" />}>Second opinion</Button>
-        </nav>
       </div>
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
         <Button icon={<Printer aria-hidden className="size-5" />} onClick={() => void outputs.print()} loading={outputs.pending}>
@@ -103,7 +96,7 @@ export function PassportScreen() {
             });
           }}
         >
-          Save a snapshot
+          Save a copy
         </Button>
       </div>
     </header>
@@ -135,7 +128,7 @@ export function PassportScreen() {
       {header}
       <div className="mt-8 grid gap-8 wide:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-10">
-          <MedicinesSection profile={p} routine={meds} visit={visit.data ?? null} prescribers={prescribers} />
+          <MedicinesSection profile={p} routine={meds} visit={visit.data ?? null} prescribers={prescribers} documents={documents.data ?? []} passport={live.data ?? null} />
 
           {(totals.data ?? []).length > 0 && (
             <section id="duplicates" aria-labelledby="duplicates-title" className="flex scroll-mt-24 flex-col gap-4">
@@ -147,7 +140,7 @@ export function PassportScreen() {
           <HealthSection profile={p} health={health.data ?? []} />
 
           <section aria-labelledby="recent-title" className="flex flex-col gap-4">
-            <SectionHeader id="recent-title" title="Recent changes" description="From the routine history of the last 90 days, by the date they were recorded." />
+            <SectionHeader id="recent-title" title="Recent changes" description="What was reported in the last 90 days, and the date of the prescription when there is one." />
             {live.loading ? <SkeletonList count={1} label="Loading recent changes" /> : recent.length === 0 ? (
               <p className="text-ink-2">No changes in the last 90 days.</p>
             ) : (
@@ -155,7 +148,7 @@ export function PassportScreen() {
                 {recent.map((c, i) => (
                   <li key={`${c.on}-${i}`} className="flex flex-wrap items-baseline justify-between gap-2 rounded-panel bg-surface px-4 py-3">
                     <span className="flex flex-wrap items-center gap-2 text-ink"><Pill tone={RECENT_TONE[c.kind]}>{CHANGE_LABEL[c.kind]}</Pill>{changeText(c)}</span>
-                    <span className="text-secondary text-ink-3">{formatDate(c.on)}</span>
+                    <span className="text-secondary text-ink-3">{changeDates(c)}</span>
                   </li>
                 ))}
               </ul>
@@ -164,6 +157,8 @@ export function PassportScreen() {
         </div>
 
         <aside className="flex min-w-0 flex-col gap-6" aria-label="Visit and earlier passports">
+          <VisitSection profile={p} visit={visit.data ?? null} prescribers={prescribers} documents={documents.data ?? []} />
+          <PassportTools />
           {live.data && (
             <CompletenessCard
               checks={completenessChecks({
@@ -172,7 +167,6 @@ export function PassportScreen() {
               })}
             />
           )}
-          <VisitSection profile={p} visit={visit.data ?? null} prescribers={prescribers} documents={documents.data ?? []} />
           <ActiveLinks
             links={(links.data ?? []).filter((l) => isActive(l))}
             labelFor={(id) => {

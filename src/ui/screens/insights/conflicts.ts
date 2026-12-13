@@ -3,6 +3,7 @@
 // the decision to the user. It never picks a side and never says which one is right.
 import type { DocumentRecord, LabResult, PrescriptionLine, Prescriber, RoutineMedicine } from '../../../contract/types';
 import { formatDate } from '../../lib/format';
+import { owned } from '../../lib/records';
 import { lineDifferences, lineKey } from './compare';
 
 export interface ConflictSource {
@@ -31,11 +32,17 @@ export interface ConflictInput {
 const firstWord = (name: string) => name.trim().toLowerCase().split(/\s+/)[0] ?? '';
 const strength = (m: Pick<RoutineMedicine, 'ingredients'>) => m.ingredients.map((i) => `${i.strength} ${i.unit}`).join(' + ');
 
-export function findConflicts(i: ConflictInput): Conflict[] {
+/** Only records whose owner is settled, and lines someone compared with the paper, are weighed against each other. */
+export function findConflicts(input: ConflictInput): Conflict[] {
+  const i = {
+    ...input,
+    documents: owned(input.documents),
+    lines: Object.fromEntries(Object.entries(input.lines).map(([id, lines]) => [id, lines.filter((l) => l.verified)])),
+  };
   const out: Conflict[] = [];
   const doctor = (id: string | null) => i.prescribers.find((p) => p.id === id)?.name ?? 'A doctor';
 
-  // 1. The same medicine listed twice in the current routine with different strengths.
+  // 1. The same medicine listed twice in the current medicine list with different strengths.
   const active = i.routine.filter((m) => m.status === 'taking' || m.status === 'uncertain');
   for (let a = 0; a < active.length; a += 1) {
     for (let b = a + 1; b < active.length; b += 1) {
@@ -120,7 +127,7 @@ export const seenKey = (profileId: string) => `cv.conflictsSeen.${profileId}`;
 
 /** What the check looks for, shown when nothing is found. */
 export const CHECKED_RULES = [
-  'the same medicine listed twice in the current routine with different strengths',
+  'the same medicine on the list twice with different strengths',
   "two doctors' latest prescriptions listing the same medicine differently",
   'two different results for the same test on the same day',
   'two records with the same date and title or tests that may be the same report',

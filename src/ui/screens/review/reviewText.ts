@@ -5,8 +5,8 @@ import type {
 import type { PillSpec } from '../../components/pills';
 import { pronounsFor } from '../../lib/pronouns';
 
-/** Choices that write values from the prescription line into the routine: behind the verification gate (9.2). */
-export const WRITES_VALUES: ProposalChoice[] = ['started', 'not_started', 'started_new'];
+/** Choices that put a line's values on the list as taken: only once the line was compared with the paper (9.2). */
+export const WRITES_VALUES: ProposalChoice[] = ['started', 'started_new'];
 
 /** Asked rows in the order of the spec: changed, new, not_mentioned, uncertain_match. */
 export const ASKED_ORDER: ProposalRowKind[] = ['changed', 'new', 'not_mentioned', 'uncertain_match'];
@@ -90,7 +90,10 @@ export function questionFor(row: ProposalRow, v: Voice): string {
     case 'changed': return `${v.is} taking ${name} as on this prescription?`;
     case 'new': return `${v.has} started taking ${name}?`;
     case 'not_mentioned': return `${name} was not on this prescription. That does not mean it should be stopped. ${v.is} still taking it?`;
-    default: return 'These may be the same medicine, but CareVault could not confirm it.';
+    default:
+      if (row.overlap?.length) return `${name} and ${row.medicine?.productName ?? 'a medicine on the list'} both contain ${row.overlap.join(' and ')}. Are they the same medicine?`;
+      if (!row.medicine) return `CareVault does not know which medicine “${row.line?.productName ?? name}” is. Is it one already on the list?`;
+      return `Is ${name} the same medicine as ${row.medicine.productName}? CareVault could not tell.`;
   }
 }
 
@@ -104,17 +107,21 @@ export function choiceLabel(row: ProposalRow, choice: ProposalChoice, v: Voice):
     case 'not_started': return 'Not started yet';
     case 'still_taking': return 'Yes, still taking';
     case 'not_taking': return row.kind === 'not_mentioned' ? `No, ${v.hasDone} stopped` : `${v.isNot} taking it`;
-    case 'same_medicine': return 'Same medicine';
-    case 'different_medicine': return 'Different medicine';
+    case 'same_medicine': return row.medicine ? 'Yes, the same medicine' : 'It is one on the list';
+    case 'different_medicine': return 'No, a different medicine';
     case 'ask_doctor': return 'Not sure, ask the doctor';
     case 'skip': return 'Skip';
   }
 }
 
-/** The choices shown on a card: blocked rows lose the ones that write values; "Same medicine" needs an entry. */
-export function shownChoices(row: ProposalRow): ProposalChoice[] {
-  return row.choices.filter((c) =>
-    !(row.blockedByVerification && WRITES_VALUES.includes(c)) && !(c === 'same_medicine' && !row.medicine));
+/** The choices shown on a card: blocked rows lose the ones that put the line's values on the list. */
+export const shownChoices = (row: ProposalRow): ProposalChoice[] =>
+  row.choices.filter((c) => !(row.blockedByVerification && WRITES_VALUES.includes(c)));
+
+/** What "Not sure, ask the doctor" does, said before it is saved. */
+export function askConsequence(row: ProposalRow, visit: string | null): string {
+  const list = row.kind === 'changed' || row.kind === 'not_mentioned' ? 'It stays on the list as “not confirmed” until you answer. ' : 'It is not added to the list. ';
+  return list + (visit ? `The question is added to the visit on ${visit}.` : 'No visit is saved yet: the question is kept, and added when you add the next visit.');
 }
 
 /** Rows offered as cards. Before a save, skipped rows are offered again (that is what reopening is for). */
@@ -134,7 +141,12 @@ export const answeredRows = (rows: ProposalRow[]) => rows.filter((r) => r.asked 
 export const rowKey = (row: Pick<ProposalRow, 'kind' | 'line' | 'medicine'>) =>
   `${row.kind}|${row.line?.lineIndex ?? '-'}|${row.medicine?.id ?? '-'}`;
 
-export interface Held { choice: ProposalChoice; name: string }
+export interface Held {
+  choice: ProposalChoice;
+  name: string;
+  /** For "It is one on the list": which one. */
+  medicineId?: string;
+}
 
 /** The held choices that still apply to the rows offered now, by row id, and the names of the ones that no longer do. */
 export function reconcile(held: Record<string, Held>, rows: ProposalRow[]): { kept: Map<string, ProposalChoice>; dropped: string[] } {
@@ -148,21 +160,21 @@ export function reconcile(held: Record<string, Held>, rows: ProposalRow[]): { ke
   return { kept, dropped };
 }
 
-/** "2 medicines are the same as in the routine". */
+/** "2 medicines are the same as in the medicine list". */
 export const sameLine = (n: number) =>
-  n === 1 ? '1 medicine is the same as in the routine' : `${n} medicines are the same as in the routine`;
+  n === 1 ? '1 medicine is the same as in the medicine list' : `${n} medicines are the same as in the medicine list`;
 
-/** "3 other medicines in the routine are not on this prescription. Nothing changes for them." */
+/** "3 other medicines in the list are not on this prescription. Nothing changes for them." */
 export const passiveLine = (n: number) =>
   n === 1
-    ? '1 other medicine in the routine is not on this prescription. Nothing changes for it.'
-    : `${n} other medicines in the routine are not on this prescription. Nothing changes for them.`;
+    ? '1 other medicine in the list is not on this prescription. Nothing changes for it.'
+    : `${n} other medicines in the list are not on this prescription. Nothing changes for them.`;
 
 /** The confirmation asked before "He has stopped" and "He is not taking it". */
 export function stopConfirmation(row: ProposalRow): { title: string; message: string; confirm: string } {
   if (row.kind === 'new') {
     return {
-      title: `Leave ${rowName(row)} out of the routine?`,
+      title: `Leave ${rowName(row)} out of the medicine list?`,
       message: 'It is not added to the current medicines. The prescription stays in the records.',
       confirm: 'Leave it out',
     };
@@ -188,17 +200,17 @@ export function summarySentence(row: ProposalRow, choice: ProposalChoice, questi
     case 'still_taking': return `${name} confirmed as still taken.`;
     case 'ask_doctor':
       if (row.kind === 'new' || row.kind === 'uncertain_match') {
-        return questionSaved ? `Question about ${name} saved for the next visit.` : `${name} unchanged. No visit is planned, so no question was saved.`;
+        return questionSaved ? `Question about ${name} saved for the next visit.` : `Question about ${name} kept for the next visit you add.`;
       }
-      return questionSaved ? `${name} marked as not sure. Question saved for the next visit.` : `${name} marked as not sure.`;
-    case 'same_medicine': return `${name} is the same medicine as ${row.medicine?.productName ?? 'the one in the routine'}.`;
+      return questionSaved ? `${name} marked as not sure. Question saved for the next visit.` : `${name} marked as not sure. The question is kept for the next visit you add.`;
+    case 'same_medicine': return `${name} is the same medicine as ${row.medicine?.productName ?? 'the one in the list'}.`;
     case 'different_medicine': return `${name} is a different medicine.`;
     case 'skip': return `${name} unchanged.`;
   }
 }
 
 /**
- * The routine events a row's decision created, newest first, so they can be undone in that order.
+ * The routine events a row's decision created, newest first as the history is, so they can be undone in that order.
  * An event belongs to the row when it is about the row's routine entry, or created an entry from
  * the row's line.
  */
@@ -210,7 +222,7 @@ export function eventsForRow(row: ProposalRow, created: RoutineEvent[], document
       ids.add(e.medicineId);
     }
   }
-  return created.filter((e) => ids.has(e.medicineId)).reverse();
+  return created.filter((e) => ids.has(e.medicineId));
 }
 
 /** Questions added for a row: by routine entry, or in order for rows without one. */
@@ -231,8 +243,11 @@ const FIELD_WORD: Partial<Record<FieldEvidence['field'], string>> = {
   strength: 'strength', unit: 'unit', frequency: 'dose', medicine_name: 'name', ingredient: 'ingredient', instruction: 'instruction',
 };
 
-/** "Check the strength first" when one kind of value is flagged, otherwise "Check the values first". */
+/** "Check the strength first" when one kind of value is flagged; a line read clearly still has to be compared. */
 export function blockedText(flagged: FieldEvidence[]): { action: string; detail: string } {
+  if (flagged.length === 0) {
+    return { action: 'Compare it with the paper first', detail: 'Nobody has compared this line with the paper yet. Nothing is added until it is checked.' };
+  }
   const words = [...new Set(flagged.map((e) => FIELD_WORD[e.field] ?? 'value'))];
   const what = words.length === 1 ? words[0] : 'values';
   const raw = flagged.find((e) => e.raw)?.raw;

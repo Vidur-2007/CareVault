@@ -5,13 +5,13 @@ import { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IDS } from '../../contract/fixtures/sampleCase';
 import type { CareVaultServices } from '../../contract/services';
-import { ServiceError, type ShareLink } from '../../contract/types';
+import { ServiceError, type PassportSnapshot, type ShareLink } from '../../contract/types';
 import { App } from '../app/App';
 import { routes } from '../app/routes';
 import { changeText } from '../lib/changes';
 import { formatDate } from '../lib/format';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
-import { linksOfSnapshot, qrLinkFor } from './passport/shareLinks';
+import { linksOfSnapshot, qrLinkFor, sharedContents } from './passport/shareLinks';
 
 const M = IDS.medicines;
 const make = (opts: { delayMs?: number; seeded?: boolean } = {}) => createMockServicesV2({ delayMs: opts.delayMs ?? 0, seeded: opts.seeded, fail: () => null });
@@ -32,7 +32,7 @@ async function onPassportPage() {
 async function onPrintPage(router: { state: { location: { pathname: string } } }, not?: string) {
   await waitFor(() => expect(router.state.location.pathname).toMatch(not ? new RegExp(`^/passport/print/(?!${not}$)`) : /^\/passport\/print\//));
   await screen.findByRole('article', { name: 'Health passport' });
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Save a snapshot' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Save a copy' })).toBeNull());
 }
 const sharePath = (link: ShareLink) => { const u = new URL(link.url); return `${u.pathname}${u.hash}`; };
 
@@ -139,7 +139,7 @@ describe('the printed QR', () => {
     const router = renderAt('/passport', s);
     await userEvent.click(await screen.findByRole('button', { name: 'Share with QR' }));
     const dialog = await screen.findByRole('dialog', { name: 'Share with a QR code' });
-    expect(dialog).toHaveAccessibleDescription('The passport is encrypted on this device. Anyone with the link can read it until it expires.');
+    expect(dialog).toHaveAccessibleDescription('The passport is encrypted on this device. Anyone who has the link can read it until it expires, including anyone it is forwarded to.');
     expect(await within(dialog).findByText('Passport 1 · prepared 14 Nov 2026')).toBeInTheDocument();
     const [snap] = await s.passport.snapshots(IDS.ramesh);
     expect(snap.reason).toBe('share');
@@ -167,13 +167,14 @@ describe('the printed QR', () => {
     renderAt('/passport', s);
     const links = await screen.findByRole('region', { name: 'Active links' });
     expect(within(links).getByText(/^Passport 1 · expires /)).toBeInTheDocument();
-    await userEvent.click(within(links).getByRole('button', { name: /^Revoke the link/ }));
+    await userEvent.click(within(links).getByRole('button', { name: /^Turn off the link/ }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Active links' })).toBeNull());
     expect((await s.sharing.list(IDS.ramesh)).find((l) => l.id === link.id)?.revoked).toBe(true);
   });
 
   it('helpers: a recent change does not repeat its kind', () => {
-    expect(changeText({ kind: 'started', text: 'Started Dolo 650' })).toBe('Dolo 650');
+    expect(changeText({ kind: 'started', text: 'Reported taking Dolo 650' })).toBe('Dolo 650');
+    expect(changeText({ kind: 'started', text: 'Started Dolo 650' })).toBe('Dolo 650'); // an older saved passport
     expect(changeText({ kind: 'changed', text: 'Amlodipine 10 mg (5 mg to 10 mg)' })).toBe('Amlodipine 10 mg (5 mg to 10 mg)');
     expect(changeText({ kind: 'not_started', text: 'Not started' })).toBe('Not started');
   });
@@ -194,6 +195,55 @@ describe('the printed QR', () => {
     expect(qrLinkFor(links, 's1', 'old', now)?.id).toBe('old');
     expect(qrLinkFor(links, 's1', 'other', now)?.id).toBe('new');
     expect(qrLinkFor(links, 's3', null, now)).toBeNull();
+  });
+});
+
+describe('a prescription line that is not settled', () => {
+  const line = { label: 'Aspirin', reason: 'strength unclear', documentId: IDS.documents.raoLatest, documentTitle: 'Cardiology prescription', documentDate: '2026-11-13' };
+  /** Services whose passports carry one line nobody has settled. */
+  const withLine = () => {
+    const s = make();
+    const live = s.passport.live.bind(s.passport);
+    const snapshot = s.passport.snapshot.bind(s.passport);
+    const get = s.passport.getSnapshot.bind(s.passport);
+    const add = (x: PassportSnapshot) => ({ ...x, passport: { ...x.passport, unresolved: [line] } });
+    s.passport.live = async (id) => ({ ...(await live(id)), unresolved: [line] });
+    s.passport.snapshot = async (...a) => add(await snapshot(...a));
+    s.passport.getSnapshot = async (id) => add(await get(id));
+    return s;
+  };
+
+  it('shows on the live passport, with its prescription', async () => {
+    renderAt('/passport', withLine());
+    const section = await screen.findByRole('region', { name: 'On a prescription, not settled' });
+    expect(section).toHaveTextContent('Aspirin · strength unclear');
+    expect(within(section).getByRole('link', { name: /^Open the prescription/ })).toHaveAttribute('href', `/records/${line.documentId}`);
+  });
+
+  it('shows on the printed passport, apart from the medicines reported as taken', async () => {
+    const s = withLine();
+    const { id } = await s.passport.snapshot(IDS.ramesh, 'print');
+    renderAt(`/passport/print/${id}`, s);
+    const page = await screen.findByRole('article', { name: 'Health passport' });
+    expect(within(page).getByRole('region', { name: 'On a prescription, not settled' })).toHaveTextContent('Aspirin · strength unclearCardiology prescription, 13 Nov 2026');
+    expect(within(page).getByRole('region', { name: 'Medicines reported as taken' })).not.toHaveTextContent('strength unclear');
+  });
+
+  it('shows on the page a doctor opens from the link', async () => {
+    const s = withLine();
+    const snap = await s.passport.snapshot(IDS.ramesh, 'share');
+    s.sharing.open = async () => snap;
+    renderAt('/share/00000000-0000-4000-8000-000000000001#key', s);
+    expect(await screen.findByRole('region', { name: 'On a prescription, not settled' })).toHaveTextContent('Aspirin · strength unclear');
+  });
+
+  it('is named before the link is made', async () => {
+    const snap = await withLine().passport.snapshot(IDS.ramesh, 'share');
+    const contents = Object.fromEntries(sharedContents(snap.passport).map((c) => [c.label, c.value]));
+    expect(contents['On a prescription, not settled']).toBe('Aspirin (strength unclear)');
+    expect(contents['Medicines reported as taken']).toContain('Amlodipine 10 mg');
+    expect(contents.Allergies).toContain('Sulfa drugs');
+    expect(contents['Original files']).toMatch(/^Not included/);
   });
 });
 
@@ -218,7 +268,7 @@ describe('two profiles never cross', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Print' }));
     const page = await screen.findByRole('article', { name: 'Health passport' });
     expect(within(page).getByText(/Lakshmi Iyer/)).toBeInTheDocument();
-    expect(within(within(page).getByRole('region', { name: 'Current medicines' })).getByText('Levothyroxine 50 mcg')).toBeInTheDocument();
+    expect(within(within(page).getByRole('region', { name: 'Medicines reported as taken' })).getByText('Levothyroxine 50 mcg')).toBeInTheDocument();
     expect(page).not.toHaveTextContent(/Ramesh|Amlodipine|Sulfa/);
     expect(await screen.findByText(/No QR code is printed/)).toBeInTheDocument();
     expect(qrLinkId()).toBeNull();

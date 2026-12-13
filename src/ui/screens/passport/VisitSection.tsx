@@ -192,7 +192,7 @@ function ReportsCard({ visit, documents }: { visit: Visit | null; documents: Doc
       {!visit ? (
         <p className="mt-3 text-ink-2">Add the next visit to choose the reports that go with the passport.</p>
       ) : reports.length === 0 ? (
-        <p className="mt-3 text-ink-2">No filed reports yet.</p>
+        <p className="mt-3 text-ink-2">No reports added yet.</p>
       ) : (
         <>
           <p className="mt-2 text-secondary text-ink-3">Their titles and dates are listed on the passport. The files themselves are not included in a link.</p>

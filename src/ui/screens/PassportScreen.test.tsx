@@ -54,20 +54,20 @@ describe('Passport: the live passport', () => {
     expect(screen.getByRole('checkbox', { name: /ECG report/ })).toBeChecked();
     expect(screen.getAllByRole('checkbox', { name: /Cardiology prescription/ }).every((c) => !(c as HTMLInputElement).checked)).toBe(true);
     expect(screen.queryByRole('checkbox', { name: /HbA1c/ })).toBeNull(); // not filed
-    // The kind is the pill; the text does not repeat it ("Started" + "Rosuvastatin 10 mg").
+    // The kind is the pill; the text does not repeat it ("Reported taking" + "Rosuvastatin 10 mg").
     const recent = screen.getByRole('region', { name: 'Recent changes' });
     const rosuvastatin = (await within(recent).findAllByRole('listitem')).find((li) => li.textContent?.includes('Rosuvastatin 10 mg'))!;
-    expect(rosuvastatin).toHaveTextContent(/^StartedRosuvastatin 10 mg/);
+    expect(rosuvastatin).toHaveTextContent(/^Reported takingRosuvastatin 10 mg/);
     expect(screen.getByText(/None yet/)).toBeInTheDocument();
   });
 
   it('saves a snapshot, and reuses it when nothing changed', async () => {
     renderPassport();
     await ready();
-    await userEvent.click(screen.getByRole('button', { name: 'Save a snapshot' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save a copy' }));
     expect(await screen.findByText('Saved as passport 1')).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'Passport 1 · 14 Nov 2026 · saved' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Save a snapshot' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save a copy' }));
     expect(await screen.findByText('Nothing changed since passport 1. It is kept as it is.')).toBeInTheDocument();
   });
 });
@@ -130,7 +130,7 @@ describe('Passport: the reported routine', () => {
 
     const batch = (await screen.findByRole('heading', { name: 'Choose the medicines he still takes' })).closest('section')!;
     // Printing and sharing use snapshots: one can be saved while the review is pending.
-    await userEvent.click(screen.getByRole('button', { name: 'Save a snapshot' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save a copy' }));
     expect(await screen.findByText('Saved as passport 1')).toBeInTheDocument();
     const snapshot = (await services.passport.snapshots(profile.id))[0];
     expect(snapshot.passport.unconfirmed.map((u) => u.productName).sort()).toEqual(pending.map((m) => m.productName).sort());
