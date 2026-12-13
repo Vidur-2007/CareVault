@@ -1,5 +1,6 @@
 // The CareVault server: two small APIs and the built app.
 //   POST   /api/extract      one image -> structured fields (Gemini)
+//   POST   /api/ask          a question and some of one person's records -> a short answer (Gemini)
 //   POST   /api/share        store an encrypted passport
 //   GET    /api/share/:id    fetch it
 //   DELETE /api/share/:id    revoke it
@@ -10,12 +11,15 @@ import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context } from 'hono';
+import { askRoutes, geminiAnswererFromEnv, type Answerer } from './ask.ts';
 import { extractRoutes, geminiExtractorFromEnv, MIN_ACCESS_CODE, type Extractor } from './extract.ts';
 import { createLocalShareStore, DEFAULT_LOCAL_SHARE_PATH } from './localShareStore.ts';
 import { shareRoutes, supabaseShareStoreFromEnv, type ShareStore } from './share.ts';
 
 export interface AppOptions {
   extractor: Extractor | null;
+  /** Answers questions from records sent by the device. Absent or null: the assistant is off. */
+  answerer?: Answerer | null;
   shareStore: ShareStore | null;
   /** The code a caller needs for cloud reading. Null refuses every extraction. */
   accessCode?: string | null;
@@ -27,7 +31,7 @@ export interface AppOptions {
   now?: () => Date;
   /** Requests per client per minute on /api. */
   rateLimit?: number;
-  /** Pages one client may send to the cloud reader per hour, and everyone together per day. */
+  /** Pages one client may send to the cloud reader per hour, and everyone together per day. Questions to the assistant count too. */
   extractPerHour?: number;
   extractPerDay?: number;
   /** Share links everyone together may make per day. */
@@ -128,7 +132,11 @@ export function createApp(options: AppOptions): Hono {
 
   app.get('/api/health', async (c) => {
     const shareStore = options.shareStore ? await options.shareStore.ping().catch(() => false) : false;
-    return c.json({ ok: true, shareStore, cloudReading: options.extractor !== null && Boolean(options.accessCode) });
+    return c.json({
+      ok: true, shareStore,
+      cloudReading: options.extractor !== null && Boolean(options.accessCode),
+      assistant: Boolean(options.answerer) && Boolean(options.accessCode),
+    });
   });
 
   app.route('/api/extract', extractRoutes({
@@ -136,6 +144,12 @@ export function createApp(options: AppOptions): Hono {
     accessCode: options.accessCode ?? null,
     timeoutMs: options.extractTimeoutMs,
     // One caller is stopped first, so they cannot use up the day for everyone.
+    budget: (c) => (!callerPages(address(c)) ? HOUR / 1000 : !allPages('all') ? DAY / 1000 : null),
+  }));
+  app.route('/api/ask', askRoutes({
+    answerer: options.answerer ?? null,
+    accessCode: options.accessCode ?? null,
+    // The same budget as cloud reading: both cost money, from the same key.
     budget: (c) => (!callerPages(address(c)) ? HOUR / 1000 : !allPages('all') ? DAY / 1000 : null),
   }));
   app.route('/api/share', shareRoutes({ store: options.shareStore, now, allowCreate: () => allShares('all') }));
@@ -173,14 +187,15 @@ export function shareStoreFromEnv(env: NodeJS.ProcessEnv): { store: ShareStore |
 
 function start() {
   const extractor = geminiExtractorFromEnv(process.env);
+  const answerer = geminiAnswererFromEnv(process.env);
   const { store: shareStore, kind } = shareStoreFromEnv(process.env);
   const limits = limitsFromEnv(process.env);
-  const app = createApp({ extractor, shareStore, ...limits, staticRoot: './dist' });
+  const app = createApp({ extractor, answerer, shareStore, ...limits, staticRoot: './dist' });
   const port = Number(process.env.PORT ?? 8787);
   serve({ fetch: app.fetch, port }, (info) => {
     console.log(`CareVault server listening on http://localhost:${info.port}`);
-    if (!extractor) console.log('Cloud reading is off: set GEMINI_API_KEY and GEMINI_MODEL.');
-    else if (!limits.accessCode) console.log(`Cloud reading is off: set EXTRACT_ACCESS_CODE (at least ${MIN_ACCESS_CODE} characters) and enter it in Settings on each device.`);
+    if (!extractor) console.log('Cloud reading and the assistant are off: set GEMINI_API_KEY and GEMINI_MODEL.');
+    else if (!limits.accessCode) console.log(`Cloud reading and the assistant are off: set EXTRACT_ACCESS_CODE (at least ${MIN_ACCESS_CODE} characters) and enter it in Settings on each device.`);
     if (!limits.trustedProxies) console.log('Limits count the address that connects here. Behind a proxy, set TRUSTED_PROXIES to the number of proxies (usually 1).');
     if (kind === 'local') console.log(`Sharing uses the local file store (${process.env.SHARE_STORE_PATH || DEFAULT_LOCAL_SHARE_PATH}): for this machine only.`);
     if (!shareStore) console.log('Sharing is off: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY, or SHARE_STORE=local on your own machine.');
