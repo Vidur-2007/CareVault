@@ -17,6 +17,7 @@ import type {
   PatientMatch,
 } from '../../../contract/types';
 import { COMPARE_REASONS, DOSE_UNITS, lineReviewed } from '../../../contract/review';
+import { proposeSchedule } from '../../../contract/schedule';
 import { describeStrength, strengthSignature } from '../../rules/normalize';
 import type { ParsedDocument, ParsedIngredient, ParsedLine } from '../reading/parse';
 
@@ -266,6 +267,7 @@ export function toExtractedLines(parsed: ParsedDocument): ExtractedLine[] {
       form: line.form,
       dosesPerDay: line.dosesPerDay,
       instruction: line.instruction,
+      schedule: line.schedule ?? proposeSchedule(line.instruction, line.dosesPerDay),
       warnings,
     };
   });

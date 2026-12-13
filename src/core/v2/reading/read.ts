@@ -108,6 +108,7 @@ export function parsedFromCloud(candidate: CloudCandidate): ParsedDocument {
     form: line.form,
     dosesPerDay: line.dosesPerDay,
     instruction: line.instruction,
+    schedule: line.schedule ?? null,
     printedStrength: printedIn(line.productName, line.ingredients),
     doseRaw: null,
     scheduleUnclear: false,

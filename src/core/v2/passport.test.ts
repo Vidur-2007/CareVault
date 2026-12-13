@@ -52,6 +52,8 @@ describe('the live passport', () => {
       productName: 'Amlodipine 10 mg', ingredientsText: 'Amlodipine 10 mg', instruction: '1 tablet, morning',
       prescriberName: 'Dr. Kavita Rao', source: 'caregiver_reported', lastConfirmedOn: '2026-10-30',
       sourceDocument: { title: 'Cardiology prescription', clinicalDate: '2026-10-28' }, paperCheck: 'checked',
+      medicineId: IDS.medicines.amlodipine10, reason: null,
+      schedule: { slots: ['after_breakfast'], days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], asNeeded: false, confirmed: true },
     });
     expect(live.currentMedicines.find((m) => m.productName === 'Dolo 650')).toMatchObject({ prescriberName: null, source: 'from_pack' });
     expect(live.flags).toEqual([`Paracetamol in Dolo 650 and Crocin Advance 500. ${DUPLICATE_WORDING}`]);

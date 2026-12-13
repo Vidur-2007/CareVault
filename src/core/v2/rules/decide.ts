@@ -21,7 +21,7 @@ import {
   type ProposalInput,
   type StoredProposal,
 } from './proposal';
-import { emptyRoutinePlan, newEntry, routineEvent, type RoutinePlan, type RuleContextV2 } from './routine';
+import { emptyRoutinePlan, newEntry, routineEvent, scheduleOfLine, type RoutinePlan, type RuleContextV2 } from './routine';
 
 export interface DecideInput {
   proposal: StoredProposal;
@@ -100,6 +100,7 @@ const valuesOf = (line: PrescriptionLine) => ({
   form: line.form,
   dosesPerDay: line.dosesPerDay,
   instruction: line.instruction,
+  schedule: scheduleOfLine(line),
 });
 
 export function planDecisions(input: DecideInput, ctx: RuleContextV2): DecideResult {
@@ -167,7 +168,8 @@ export function planDecisions(input: DecideInput, ctx: RuleContextV2): DecideRes
         break;
       }
       case 'started_new': {
-        const entry = newEntry(proposal.profileId, valuesOf(row.line!), 'taking', 'from_prescription', { prescriberId: proposal.prescriberId, documentId: proposal.documentId }, ctx);
+        // The new dose is usually for the same reason, so the reason the family gave is kept.
+        const entry = newEntry(proposal.profileId, { ...valuesOf(row.line!), reason: medicine!.reason ?? null }, 'taking', 'from_prescription', { prescriberId: proposal.prescriberId, documentId: proposal.documentId }, ctx);
         const stopped: RoutineMedicine = { ...medicine!, status: 'stopped', replacedByMedicineId: entry.id, legacyReviewPending: false, updatedAt: ctx.now };
         write(medicine, stopped, 'replaced', entry.ingredients.length === 0 ? `Replaced by ${entry.productName}` : `Replaced: ${describeStrength(medicine!.ingredients)} to ${describeStrength(entry.ingredients)}`);
         write(null, entry, 'added', `Started, replacing ${medicine!.productName}`);

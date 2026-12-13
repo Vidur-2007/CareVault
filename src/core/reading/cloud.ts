@@ -2,6 +2,8 @@
 // one image. The answer is checked field by field before any of it is used.
 import { z } from 'zod';
 import { ServiceError, type ExtractedLine, type Ingredient, type ISODate, type MedicineForm } from '../../contract/types';
+import { cleanSchedule, MEAL_SLOTS, WEEKDAYS } from '../../contract/schedule';
+import type { MealSlot, MedicineSchedule, Weekday } from '../../contract/types';
 import { normalizeIngredientName } from '../rules/normalize';
 
 export const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
@@ -74,6 +76,9 @@ function cleanLine(value: unknown): CloudLine | null {
   if (typeof raw.dosesPerDay === 'number' && Number.isFinite(raw.dosesPerDay) && raw.dosesPerDay > 0) dosesPerDay = raw.dosesPerDay;
   else if (raw.dosesPerDay != null) dropped = true;
 
+  const schedule = timingOf(raw.timing);
+  if (schedule === undefined) dropped = true;
+
   if (dropped) warnings.push(WARNING_DROPPED);
   return {
     productName,
@@ -81,8 +86,28 @@ function cleanLine(value: unknown): CloudLine | null {
     form,
     dosesPerDay,
     instruction: typeof raw.instruction === 'string' ? raw.instruction.trim() : '',
+    // Absent when the reader said nothing: it is then worked out from the instruction, like any other line.
+    ...(schedule ? { schedule } : {}),
     warnings,
   };
+}
+
+/**
+ * When the medicine is taken, as the reader wrote it. Never confirmed: the user checks it.
+ * Null: nothing said. Undefined: something unusable was sent, so it is dropped and reported.
+ */
+function timingOf(value: unknown): MedicineSchedule | null | undefined {
+  if (value == null) return null;
+  if (typeof value !== 'object') return undefined;
+  const t = value as Record<string, unknown>;
+  const list = <T extends string>(v: unknown, all: readonly T[]): T[] | undefined =>
+    v == null ? [] : Array.isArray(v) && v.every((x) => (all as readonly unknown[]).includes(x)) ? (v as T[]) : undefined;
+  const slots = list<MealSlot>(t.slots, MEAL_SLOTS);
+  const days = list<Weekday>(t.days, WEEKDAYS);
+  if (slots === undefined || days === undefined || (t.asNeeded != null && typeof t.asNeeded !== 'boolean')) return undefined;
+  const asNeeded = t.asNeeded === true;
+  if (!asNeeded && slots.length === 0) return null;
+  return cleanSchedule({ slots, days: days.length ? days : [...WEEKDAYS], asNeeded, confirmed: false });
 }
 
 /** Turns the server's answer into a candidate. Anything invalid is dropped and reported. */

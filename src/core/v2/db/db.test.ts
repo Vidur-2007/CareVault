@@ -9,6 +9,7 @@ import { openV1Database, seedV1Sample } from './v1Fixture';
 import { createReposV2, type ReposV2 } from './repos';
 import { CareVaultDbV2, TABLE_NAMES_V2 } from './schema';
 import { loadSampleProfiles } from './seed';
+import { withScheduleFields } from '../rules/schedules';
 
 let counter = 0;
 let db: CareVaultDbV2;
@@ -31,7 +32,7 @@ afterEach(async () => {
 describe('schema v2', () => {
   it('has the v2 tables and indexes, and no v1-only tables', async () => {
     await db.open();
-    expect(db.verno).toBe(5);
+    expect(db.verno).toBe(6);
     expect(db.tables.map((t) => t.name).sort()).toEqual([...TABLE_NAMES_V2].sort());
     const indexes = (name: string) => db.table(name).schema.indexes.map((i) => i.name).sort();
     expect(indexes('documents')).toEqual(['[profileId+sha256]', 'clinicalDate', 'profileId']);
@@ -56,7 +57,8 @@ describe('repos v2 round-trip every type', () => {
     expect(await repos.profiles.all()).toHaveLength(sampleCase.profiles.length);
     expect(await repos.prescribers.all()).toEqual(expect.arrayContaining([...sampleCase.prescribers]));
     for (const d of sampleCase.documents) expect(await repos.documents.get(d.id)).toEqual(d);
-    for (const m of sampleCase.routine) expect(await repos.routine.get(m.id)).toEqual(m);
+    // Seeding fills the schedule and reason the sample entries leave out (rules/schedules.ts).
+    for (const m of sampleCase.routine) expect(await repos.routine.get(m.id)).toEqual(withScheduleFields(m));
     for (const e of sampleCase.routineEvents) expect(await repos.routineEvents.get(e.id)).toEqual(e);
     for (const h of sampleCase.healthEntries) expect(await repos.healthEntries.get(h.id)).toEqual(h);
     expect(await repos.visits.get(IDS.visit)).toEqual(sampleCase.visits[0]);
@@ -255,7 +257,7 @@ describe('upgrading a populated v1 database in place', () => {
     let n = 0;
     const upgraded = new CareVaultDbV2(name, { now: () => new Date('2026-11-20T10:00:00Z'), newId: () => `migrated-${(n += 1)}` });
     await upgraded.open();
-    expect(upgraded.verno).toBe(5);
+    expect(upgraded.verno).toBe(6);
     expect(upgraded.tables.map((t) => t.name)).not.toContain('medicines');
 
     // Nothing lost: every v1 row has its v2 counterpart under the same id.

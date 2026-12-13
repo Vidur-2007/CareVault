@@ -47,6 +47,24 @@ export type RoutineStatus =
   | 'uncertain'           // current use is not known: shown as unconfirmed, never as current
   | 'stopped';            // the user said it is no longer taken
 
+/** When in the day a dose is taken, around meals. */
+export type MealSlot =
+  | 'before_breakfast' | 'after_breakfast' | 'before_lunch' | 'after_lunch'
+  | 'before_dinner' | 'after_dinner' | 'bedtime';
+
+export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+
+/**
+ * When a medicine is taken. Proposed from the instruction or the paper (`confirmed` false) until
+ * the user says it is right; only a confirmed schedule is placed on the week grid.
+ */
+export interface MedicineSchedule {
+  slots: MealSlot[];                // empty when not known, or for a medicine taken only as needed
+  days: Weekday[];                  // all seven for every day; fewer for alternate-day or weekly medicines
+  asNeeded: boolean;                // 'SOS', 'when required': not on a fixed time
+  confirmed: boolean;
+}
+
 export type RoutineSource =
   | 'patient_reported' | 'caregiver_reported' | 'from_prescription' | 'from_pack' | 'legacy';
 
@@ -66,13 +84,17 @@ export interface RoutineMedicine {
   lastConfirmedAt: ISODateTime | null;
   legacyStatus: string | null;      // v1 status, kept for audit after migration
   legacyReviewPending: boolean;     // true until the user includes or excludes it in the batch review
+  /** When it is taken. Null or absent: not known yet (entries stored before schedules existed). */
+  schedule?: MedicineSchedule | null;
+  /** Why it was prescribed, as the family understands it: 'blood pressure'. Optional. */
+  reason?: string | null;
   createdAt: ISODateTime;
   updatedAt: ISODateTime;
 }
 
 /** The fields a routine entry is built from. */
 export type RoutineMedicineInput = Pick<RoutineMedicine,
-  'productName' | 'ingredients' | 'form' | 'dosesPerDay' | 'instruction'>;
+  'productName' | 'ingredients' | 'form' | 'dosesPerDay' | 'instruction' | 'schedule' | 'reason'>;
 
 export type RoutineEventType =
   | 'added' | 'confirmed' | 'changed' | 'not_started' | 'stopped' | 'restarted'
@@ -203,6 +225,8 @@ export interface ExtractedLine {
   form: MedicineForm;
   dosesPerDay: number | null;
   instruction: string;
+  /** When it is taken, as read or as set in Check the values. Absent: worked out from the instruction. */
+  schedule?: MedicineSchedule | null;
   warnings: string[];
 }
 
@@ -237,6 +261,7 @@ export interface PrescriptionLine {
   form: MedicineForm;
   dosesPerDay: number | null;
   instruction: string;
+  schedule?: MedicineSchedule | null;
   verified: boolean;                // every critical field of the line is user_confirmed or user_corrected
 }
 
@@ -393,6 +418,9 @@ export interface Passport {
     // Absent on passports frozen before these were recorded.
     sourceDocument?: { title: string; clinicalDate: ISODate | null } | null;
     paperCheck?: 'checked' | 'not_checked' | null; // against the prescription it came from; null: no paper to check
+    medicineId?: ID;                // the routine entry, so the live passport can link to it
+    schedule?: MedicineSchedule | null;
+    reason?: string | null;
   }[];                              // status 'taking' only
   // Lines of a prescription whose use is not settled: never counted as taken, never left out in silence.
   unresolved?: UnresolvedLine[];
@@ -475,6 +503,28 @@ export interface AskAnswer {
   questions: Question[];
   medicines: RoutineMedicine[];
   text: string;                     // a short, factual sentence; never advice
+}
+
+/**
+ * The assistant's answer: the model's words, checked, and around them what the records themselves
+ * say. Quotes, links, duplicates and the closing line are built on the device, never by the model.
+ */
+export interface AssistantAnswer {
+  question: string;
+  text: string;                     // the model's short answer; '' when withheld
+  withheld: boolean;                // the model's words read as advice to change a medicine, so they are not shown
+  quotes: {
+    medicineId: ID | null;
+    productName: string;
+    instruction: string;            // as on the prescription or as reported
+    documentId: ID | null;
+    documentTitle: string | null;
+    documentDate: ISODate | null;
+    prescriberName: string | null;
+  }[];
+  documents: { documentId: ID; title: string; clinicalDate: ISODate | null }[];
+  duplicates: { ingredient: string; products: string[] }[];
+  closing: string;                  // always: ask the prescriber or a pharmacist
 }
 
 // ---------- Gmail ----------

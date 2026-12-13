@@ -222,9 +222,9 @@ describe('documents: reassign and remove', () => {
 
 describe('settings, backup and subscribe', () => {
   it('cloud reading setting', async () => {
-    expect(await services.settings.get()).toEqual({ cloudReadingAllowed: false, cloudCodeSaved: false, lastBackupAt: null });
+    expect(await services.settings.get()).toEqual({ cloudReadingAllowed: false, assistantAllowed: false, cloudCodeSaved: false, lastBackupAt: null });
     await services.settings.setCloudReadingAllowed(true);
-    expect(await services.settings.get()).toEqual({ cloudReadingAllowed: true, cloudCodeSaved: false, lastBackupAt: null });
+    expect(await services.settings.get()).toEqual({ cloudReadingAllowed: true, assistantAllowed: false, cloudCodeSaved: false, lastBackupAt: null });
     await services.settings.setCloudCode(' a-long-test-code ');
     expect((await services.settings.get()).cloudCodeSaved).toBe(true);
     await services.settings.setCloudCode(null);

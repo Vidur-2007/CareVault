@@ -4,7 +4,7 @@
 // and is flagged by rules/verify.ts.
 //
 // Reuses the v1 helpers whose behaviour is unchanged (dates, doses, forms, doctor names).
-import type { DoseUnit, MedicineForm } from '../../../contract/types';
+import type { DoseUnit, MedicineForm, MedicineSchedule } from '../../../contract/types';
 import { findProductsInText, isKnownIngredient, type DrugEntry } from '../../drugref/lookup';
 import { cleanOcrText, findDate, findDocumentType, findDose, findForm, findPrescriber } from '../../reading/parse';
 import { normalizeIngredientName } from '../../rules/normalize';
@@ -40,6 +40,8 @@ export interface ParsedLine {
   doseRaw: string | null;
   /** The schedule is not a plain number a day, so its wording is kept and checked. */
   scheduleUnclear: boolean;
+  /** When it is taken, as the cloud reader wrote it. Absent: worked out from the instruction. */
+  schedule?: MedicineSchedule | null;
   warnings: string[];
   reference: DrugEntry | null;
 }

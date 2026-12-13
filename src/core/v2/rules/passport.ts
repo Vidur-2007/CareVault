@@ -177,6 +177,9 @@ export function buildPassport(input: PassportInput): Passport {
       source: m.source,
       lastConfirmedOn: m.lastConfirmedAt ? dateOf(m.lastConfirmedAt) : null,
       ...paperOf(m),
+      medicineId: m.id,
+      schedule: m.schedule ?? null,
+      reason: m.reason ?? null,
     })),
     unconfirmed,
     unresolved: unresolvedLines({

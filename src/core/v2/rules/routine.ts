@@ -20,6 +20,7 @@ import {
 import { describeChange } from '../../rules/diff';
 import { normalizeIngredientName, normalizeIngredients } from '../../rules/normalize';
 import { isReviewed } from '../../../contract/review';
+import { cleanSchedule, describeSchedule, proposeSchedule, sameTiming } from '../../../contract/schedule';
 import { applyEvidence, lineVerified } from './verify';
 
 export interface RuleContextV2 {
@@ -72,13 +73,33 @@ function cleanInput(input: RoutineMedicineInput, opts: { allowUnknownStrength?: 
     if (opts.allowUnknownStrength && i.strength === 0) continue;
     if (!(Number.isFinite(i.strength) && i.strength > 0)) throw new ServiceError('unknown', 'Each strength must be a number above zero.');
   }
+  const reason = (input.reason ?? '').trim().replace(/\s+/g, ' ');
+  if (reason.length > 200) throw new ServiceError('unknown', 'Please keep the reason short.');
   return {
     productName,
     ingredients: normalizeIngredients(input.ingredients),
     form: input.form,
     dosesPerDay: input.dosesPerDay,
     instruction: input.instruction.trim(),
+    schedule: input.schedule ? cleanSchedule(input.schedule) : null,
+    reason: reason || null,
   };
+}
+
+/** The schedule a line gives a new entry: as set in Check the values, or proposed from its instruction. */
+export const scheduleOfLine = (line: Pick<ExtractedLine, 'instruction' | 'dosesPerDay' | 'schedule'>) =>
+  line.schedule ? cleanSchedule(line.schedule) : proposeSchedule(line.instruction, line.dosesPerDay);
+
+/** In words, what an edit changed. */
+function describeEdit(before: RoutineMedicineInput, after: RoutineMedicineInput): string {
+  const parts: string[] = [];
+  const core = (x: RoutineMedicineInput) => JSON.stringify([x.productName, x.ingredients, x.form, x.dosesPerDay, x.instruction]);
+  if (core(before) !== core(after)) parts.push(describeChange(before, after));
+  if (!sameTiming(before.schedule, after.schedule) || Boolean(before.schedule?.confirmed) !== Boolean(after.schedule?.confirmed)) {
+    parts.push(after.schedule ? `When taken: ${describeSchedule(after.schedule)}` : 'When taken: not known');
+  }
+  if ((before.reason ?? null) !== (after.reason ?? null)) parts.push(after.reason ? `Prescribed for: ${after.reason}` : 'Reason removed');
+  return parts.join('; ');
 }
 
 export function newEntry(
@@ -204,7 +225,7 @@ export function refreshLines(lines: readonly PrescriptionLine[], evidence: reado
   const applied = applyEvidence(lines.map((l) => ({ ...l, warnings: [] })), evidence);
   return lines.map((line, i) => {
     const { productName, ingredients, dosesPerDay, instruction } = applied[i];
-    const next = { ...line, productName, ingredients: normalizeIngredients(ingredients), dosesPerDay, instruction };
+    const next = { ...line, productName, ingredients: normalizeIngredients(ingredients), dosesPerDay, instruction, schedule: line.schedule ?? null };
     return { ...next, verified: isLineVerified(evidence, next) };
   });
 }
@@ -224,9 +245,9 @@ export function planAdd(
 export function planUpdate(entry: RoutineMedicine, patch: Partial<RoutineMedicineInput>, ctx: RuleContextV2): RoutinePlan {
   const clean = cleanInput({ ...entry, ...patch });
   const after: RoutineMedicine = { ...entry, ...clean, updatedAt: ctx.now };
-  const sameValues = JSON.stringify(clean) === JSON.stringify(cleanInput(entry));
-  if (sameValues) return emptyRoutinePlan();
-  return { upserts: [after], deleteIds: [], events: [routineEvent('changed', entry, after, describeChange(entry, after), ctx)] };
+  const was = cleanInput(entry);
+  if (JSON.stringify(clean) === JSON.stringify(was)) return emptyRoutinePlan();
+  return { upserts: [after], deleteIds: [], events: [routineEvent('changed', entry, after, describeEdit(was, clean), ctx)] };
 }
 
 const STATUS_EVENT: Record<RoutineStatus, [RoutineEventType, string]> = {

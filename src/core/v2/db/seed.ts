@@ -2,6 +2,7 @@
 import { sampleCase } from '../../../contract/fixtures/sampleCase';
 import type { Profile } from '../../../contract/types';
 import type { ReposV2 } from './repos';
+import { withScheduleFields } from '../rules/schedules';
 
 /**
  * Writes each sample profile that is not on the device yet, in one batch, and returns the
@@ -33,7 +34,8 @@ export async function loadSampleProfiles(repos: ReposV2): Promise<Profile> {
       await repos.documents.bulkPut(mine(c.documents));
       await repos.prescriptionLines.bulkPut(c.prescriptionLines.filter((l) => documentIds.has(l.documentId)));
       await repos.fieldEvidence.bulkPut(mine(c.fieldEvidence));
-      await repos.routine.bulkPut(mine(c.routine));
+      // The packs' times are proposed from their instructions and left for the family to confirm.
+      await repos.routine.bulkPut(mine(c.routine).map(withScheduleFields));
       await repos.routineEvents.bulkPut(mine(c.routineEvents));
       await repos.healthEntries.bulkPut(mine(c.healthEntries));
       await repos.visits.bulkPut(mine(c.visits));
