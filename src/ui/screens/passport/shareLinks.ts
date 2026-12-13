@@ -6,7 +6,7 @@ import { formatDate } from '../../lib/format';
 
 export const SHARE_EXPLANATION = 'The passport is encrypted on this device. Anyone who has the link can read it until it expires, including anyone it is forwarded to.';
 /** What turning a link off can and cannot do. */
-export const REVOKE_LIMIT = 'Turning a link off stops it from opening again. It cannot take back what someone already saw, printed or saved.';
+export const REVOKE_LIMIT = 'Turning a link off cannot take back what someone already saw or saved.';
 
 /** What the link shows, item by item, in the order of the page: read before the link is made. */
 export function sharedContents(p: PassportSnapshot['passport']): { label: string; value: string }[] {

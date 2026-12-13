@@ -1,5 +1,7 @@
 // Values and checks for the medicine form (MedicineForm.tsx). Pure, unit-tested.
+import { proposeSchedule } from '../../../contract/schedule';
 import type { DoseUnit, MedicineForm as Form, RoutineMedicineInput } from '../../../contract/types';
+import { draftError, draftFrom, EMPTY_DRAFT, scheduleFrom, type ScheduleDraft } from '../../components/scheduleDraft';
 
 export interface IngredientRow { name: string; strength: string; unit: DoseUnit }
 
@@ -9,22 +11,27 @@ export interface MedicineValues {
   form: Form;
   dosesPerDay: string;
   instruction: string;
+  schedule: ScheduleDraft;
+  reason: string;
 }
 
-export type MedicineErrors = Partial<Record<'productName' | 'dosesPerDay' | 'instruction', string>> & { ingredients?: Record<number, { name?: string; strength?: string }> };
+export type MedicineErrors = Partial<Record<'productName' | 'dosesPerDay' | 'instruction' | 'schedule' | 'reason', string>> & { ingredients?: Record<number, { name?: string; strength?: string }> };
 
 export const UNITS: DoseUnit[] = ['mg', 'mcg', 'g', 'ml', 'IU'];
 export const FORMS: { value: Form; label: string }[] = [
   { value: 'tablet', label: 'Tablet' }, { value: 'capsule', label: 'Capsule' }, { value: 'syrup', label: 'Syrup' }, { value: 'other', label: 'Other' },
 ];
 
-export const EMPTY_MEDICINE: MedicineValues = { productName: '', ingredients: [{ name: '', strength: '', unit: 'mg' }], form: 'tablet', dosesPerDay: '', instruction: '' };
+export const EMPTY_MEDICINE: MedicineValues = { productName: '', ingredients: [{ name: '', strength: '', unit: 'mg' }], form: 'tablet', dosesPerDay: '', instruction: '', schedule: EMPTY_DRAFT, reason: '' };
 
 export function valuesFrom(m: RoutineMedicineInput): MedicineValues {
   return {
     productName: m.productName,
     ingredients: m.ingredients.length ? m.ingredients.map((i) => ({ name: i.name, strength: String(i.strength), unit: i.unit })) : EMPTY_MEDICINE.ingredients,
     form: m.form, dosesPerDay: m.dosesPerDay === null ? '' : String(m.dosesPerDay), instruction: m.instruction,
+    // A schedule not set yet starts from what the instruction suggests; saving the form confirms it.
+    schedule: draftFrom(m.schedule ?? proposeSchedule(m.instruction, m.dosesPerDay)),
+    reason: m.reason ?? '',
   };
 }
 
@@ -48,6 +55,9 @@ export function validateMedicine(v: MedicineValues): { errors: MedicineErrors; i
   const doses = v.dosesPerDay.trim();
   if (doses && !(num(doses) > 0 && num(doses) <= 24)) errors.dosesPerDay = 'Please enter how many doses a day, like 1 or 3, or leave it empty.';
   if (v.instruction.trim().length > 120) errors.instruction = 'Please use 120 characters or fewer.';
+  const scheduleError = draftError(v.schedule);
+  if (scheduleError) errors.schedule = scheduleError;
+  if (v.reason.trim().length > 200) errors.reason = 'Please use 200 characters or fewer.';
   if (Object.keys(errors).length) return { errors, input: null };
   return {
     errors,
@@ -57,6 +67,8 @@ export function validateMedicine(v: MedicineValues): { errors: MedicineErrors; i
       form: v.form,
       dosesPerDay: doses ? num(doses) : null,
       instruction: v.instruction.trim().replace(/\s+/g, ' '),
+      schedule: scheduleFrom(v.schedule),
+      reason: v.reason.trim().replace(/\s+/g, ' ') || null,
     },
   };
 }

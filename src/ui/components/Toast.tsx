@@ -14,7 +14,7 @@ interface ToastItem extends Required<Pick<ToastInput, 'message' | 'tone' | 'dura
 }
 
 const ICON: Record<ToastTone, ReactNode> = {
-  success: <CircleCheck aria-hidden className="size-5 shrink-0 text-teal-tint" />,
+  success: <CircleCheck aria-hidden className="size-5 shrink-0 text-white/80" />,
   error: <CircleAlert aria-hidden className="size-5 shrink-0 text-red-tint" />,
   info: <Info aria-hidden className="size-5 shrink-0 text-blue-tint" />,
 };
@@ -95,7 +95,7 @@ function ToastViewport({ items, onAction, onClose }: { items: ToastItem[]; onAct
             {...presets.toast}
             className={cx(
               'pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-panel px-4 py-3 text-white shadow-overlay',
-              item.tone === 'error' ? 'bg-red-ink' : 'bg-teal-dark',
+              item.tone === 'error' ? 'bg-red-ink' : 'bg-ink',
             )}
           >
             {ICON[item.tone]}

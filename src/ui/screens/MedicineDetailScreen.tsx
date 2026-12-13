@@ -1,12 +1,15 @@
 // Medicine detail, UI spec 4.9: the entry's fields, source, prescriber and source record, its
 // history with before and after values, and edit, set status and Undo on the latest event.
-import { ArrowLeft, Pencil, Undo2 } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowLeft, FileText, Pencil, Undo2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
-import type { RoutineStatus } from '../../contract/types';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { describeSchedule, proposeSchedule } from '../../contract/schedule';
+import type { RoutineMedicine, RoutineStatus } from '../../contract/types';
 import { Button } from '../components/Button';
-import { Card } from '../components/Card';
+import { Field } from '../components/Field';
+import { ScheduleEditor } from '../components/ScheduleEditor';
+import { draftError, draftFrom, scheduleFrom } from '../components/scheduleDraft';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Dialog } from '../components/Dialog';
 import { ErrorPanel } from '../components/ErrorPanel';
@@ -55,7 +58,7 @@ export function MedicineDetailScreen() {
   });
 
   const back = (
-    <Link to="/passport" className="inline-flex min-h-11 items-center gap-2 font-semibold text-teal hover:text-teal-ink">
+    <Link to="/passport" className="inline-flex min-h-11 items-center gap-2 font-semibold text-teal-ink hover:underline">
       <ArrowLeft aria-hidden className="size-5" />
       Passport
     </Link>
@@ -98,31 +101,45 @@ export function MedicineDetailScreen() {
 
   const rows: [string, ReactNode][] = [
     ['Active ingredients', ingredientsText(m)],
-    ['How it is taken', howTaken(m)],
+    ['On the paper', howTaken(m)],
     ['Doses a day', m.dosesPerDay === null ? 'Not entered' : String(m.dosesPerDay)],
     ['Source', sourceLabel(m, profile!)],
-    ['Doctor', prescriber ? [prescriber.name, prescriber.specialty].filter(Boolean).join(', ') : 'No doctor'],
-    ['Source record', !m.sourceDocumentId ? 'None' : sourceGone ? 'The source record was removed' : sourceDoc.data ? <Link to={`/records/${m.sourceDocumentId}`} className="inline-flex min-h-11 items-center font-semibold text-teal underline underline-offset-4">{sourceDoc.data.title}{sourceDoc.data.clinicalDate ? `, ${formatDate(sourceDoc.data.clinicalDate)}` : ''}</Link> : '…'],
     ['Last confirmed', lastConfirmedText(m).replace('Last confirmed ', '')],
-    ...(m.replacedByMedicineId ? [['Replaced by', replacement.data ? <Link to={`/passport/medicines/${m.replacedByMedicineId}`} className="inline-flex min-h-11 items-center font-semibold text-teal underline underline-offset-4">{replacement.data.productName}</Link> : 'A newer entry'] as [string, ReactNode]] : []),
+    ...(m.replacedByMedicineId ? [['Replaced by', replacement.data ? <Link to={`/passport/medicines/${m.replacedByMedicineId}`} className="inline-flex min-h-11 items-center font-semibold text-teal-ink underline underline-offset-4">{replacement.data.productName}</Link> : 'A newer entry'] as [string, ReactNode]] : []),
   ];
+  const doctor = prescriber ? [prescriber.name, prescriber.specialty].filter(Boolean).join(', ') : null;
 
   return (
     <div className="page-gutter py-6 md:py-12">
       {back}
       <header className="mt-2 flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-page-sm md:text-page">{m.productName}</h1>
+          {/* Where it was prescribed, first: the paper the family can go back to. */}
+          <p className="mt-2 flex flex-wrap items-center gap-x-2 text-[17px] text-ink-2">
+            <FileText aria-hidden className="size-5 shrink-0 text-ink-3" />
+            {!m.sourceDocumentId ? (
+              <span>{doctor ? `${doctor} · no prescription added` : 'No prescription added'}</span>
+            ) : sourceGone ? (
+              <span>The prescription was removed</span>
+            ) : sourceDoc.data ? (
+              <Link to={`/records/${m.sourceDocumentId}`} className="font-semibold text-teal-ink underline underline-offset-4">
+                {[doctor ?? sourceDoc.data.title, sourceDoc.data.clinicalDate ? formatDate(sourceDoc.data.clinicalDate) : 'date not known'].join(' · ')}
+              </Link>
+            ) : '…'}
+          </p>
           <div className="mt-3 flex flex-wrap gap-2"><Pill spec={statusPill(m)} /></div>
         </div>
         <Button variant="secondary" icon={<Pencil aria-hidden className="size-5" />} onClick={() => setEditing(true)}>Edit</Button>
       </header>
 
-      <div className="mt-8 grid gap-6 wide:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] wide:gap-8">
-        <div className="flex flex-col gap-6">
-          <Card as="section" aria-labelledby="med-details-title">
+      <div className="mt-8 grid gap-10 wide:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] wide:gap-12">
+        <div className="flex flex-col divide-y divide-line border-y border-line">
+          <WhenTaken medicine={m} />
+          <Reason medicine={m} />
+          <section aria-labelledby="med-details-title" className="py-6">
             <h2 id="med-details-title" className="font-sans text-card-sm font-semibold">Details</h2>
-            <dl className="mt-4 grid gap-3 sm:grid-cols-[11rem_minmax(0,1fr)]">
+            <dl className="mt-3 grid gap-x-4 gap-y-2 sm:grid-cols-[10rem_minmax(0,1fr)]">
               {rows.map(([label, value]) => (
                 <div key={label} className="contents">
                   <dt className="text-secondary font-semibold text-ink-3">{label}</dt>
@@ -130,11 +147,10 @@ export function MedicineDetailScreen() {
                 </div>
               ))}
             </dl>
-          </Card>
-          <Card as="section" aria-labelledby="status-title">
-            <h2 id="status-title" className="font-sans text-card-sm font-semibold">What is true now?</h2>
-            <p className="mt-2 text-ink-2">This records what is taken. It is not advice to start or stop a medicine.</p>
-            <div role="group" aria-label="Status" className="mt-4 flex flex-wrap gap-2">
+          </section>
+          <section aria-labelledby="status-title" className="py-6">
+            <h2 id="status-title" className="font-sans text-card-sm font-semibold">Taken now?</h2>
+            <div role="group" aria-label="Status" className="mt-3 flex flex-wrap gap-2">
               {STATUS_CHOICES.map((c) => (
                 <Button
                   key={c.status}
@@ -152,7 +168,7 @@ export function MedicineDetailScreen() {
                 </Button>
               ))}
             </div>
-          </Card>
+          </section>
         </div>
 
         <section aria-labelledby="history-title" className="flex flex-col gap-4">
@@ -197,7 +213,7 @@ export function MedicineDetailScreen() {
         </section>
       </div>
 
-      <Dialog open={editing} onClose={() => setEditing(false)} title={`Edit ${m.productName}`} description="The change is recorded in the history." size="lg">
+      <Dialog open={editing} onClose={() => setEditing(false)} title={`Edit ${m.productName}`} description="Kept in the history." size="lg">
         {editing && (
           <MedicineForm
             initial={valuesFrom(m)}
@@ -223,5 +239,87 @@ export function MedicineDetailScreen() {
         }}
       />
     </div>
+  );
+}
+
+/** "When it is taken": the confirmed times, or a suggestion to check, edited in place. */
+function WhenTaken({ medicine: m }: { medicine: RoutineMedicine }) {
+  const { hash } = useLocation();
+  const suggestion = m.schedule?.confirmed ? null : m.schedule ?? proposeSchedule(m.instruction, m.dosesPerDay);
+  const [open, setOpen] = useState(hash === '#when');
+  const [draft, setDraft] = useState(() => draftFrom(m.schedule ?? suggestion));
+  const [error, setError] = useState<string | null>(null);
+  const save = useServiceAction((s, schedule: RoutineMedicine['schedule']) => s.routine.update(m.id, { schedule }), {
+    success: 'Times saved', errorPrefix: 'The times could not be saved',
+  });
+  useEffect(() => {
+    if (hash === '#when') document.getElementById('when')?.scrollIntoView?.({ block: 'start' });
+  }, [hash]);
+
+  return (
+    <section id="when" aria-labelledby="when-title" className="scroll-mt-24 py-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="when-title" className="font-sans text-card-sm font-semibold">When it is taken</h2>
+        {!open && <Button size="sm" variant="secondary" onClick={() => { setDraft(draftFrom(m.schedule ?? suggestion)); setOpen(true); }}>{m.schedule?.confirmed ? 'Change' : 'Set the times'}</Button>}
+      </div>
+      {!open && (
+        m.schedule?.confirmed
+          ? <p className="mt-2 text-[18px] text-ink">{describeSchedule(m.schedule)}</p>
+          : <p className="mt-2 text-amber-ink">{suggestion ? `Not set. Suggested: ${describeSchedule(suggestion)}.` : 'Not set.'}</p>
+      )}
+      {open && (
+        <form
+          noValidate
+          className="mt-4 flex flex-col gap-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const problem = draftError(draft);
+            setError(problem);
+            if (problem) return;
+            if (await save.run(scheduleFrom(draft))) setOpen(false);
+          }}
+        >
+          {suggestion && <p className="text-secondary text-ink-3">Suggested from &ldquo;{m.instruction}&rdquo;. Check it against the prescription.</p>}
+          <ScheduleEditor value={draft} onChange={setDraft} error={error} hideLegend legend="When it is taken" />
+          <div className="flex gap-2">
+            <Button type="submit" size="sm" loading={save.pending}>Save the times</Button>
+            <Button size="sm" variant="secondary" onClick={() => { setOpen(false); setError(null); }}>Cancel</Button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
+/** "Why it was prescribed", as the family understands it. Optional. */
+function Reason({ medicine: m }: { medicine: RoutineMedicine }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(m.reason ?? '');
+  const save = useServiceAction((s, reason: string | null) => s.routine.update(m.id, { reason }), { success: 'Saved', errorPrefix: 'It could not be saved' });
+  return (
+    <section aria-labelledby="reason-title" className="py-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="reason-title" className="font-sans text-card-sm font-semibold">Why it was prescribed</h2>
+        {!open && <Button size="sm" variant="secondary" onClick={() => { setText(m.reason ?? ''); setOpen(true); }}>{m.reason ? 'Change' : 'Add'}</Button>}
+      </div>
+      {!open ? (
+        <p className={m.reason ? 'mt-2 text-[18px] text-ink' : 'mt-2 text-ink-3'}>{m.reason ?? 'Not added.'}</p>
+      ) : (
+        <form
+          noValidate
+          className="mt-3 flex flex-col gap-3"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (await save.run(text.trim() || null)) setOpen(false);
+          }}
+        >
+          <Field label="Why it was prescribed" hint="In your words, like blood pressure." value={text} onChange={(e) => setText(e.target.value)} maxLength={200} autoComplete="off" autoFocus />
+          <div className="flex gap-2">
+            <Button type="submit" size="sm" loading={save.pending}>Save</Button>
+            <Button size="sm" variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
+          </div>
+        </form>
+      )}
+    </section>
   );
 }

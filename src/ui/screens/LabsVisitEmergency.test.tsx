@@ -210,7 +210,7 @@ describe('Emergency card', () => {
 describe('Passport: completeness and tools', () => {
   it('shows what is recorded and links each gap, and links the passport tools', async () => {
     renderAt('/passport', make());
-    const card = await screen.findByRole('region', { name: 'Record completeness' });
+    const card = await screen.findByRole('group', { name: /^How complete it is/ });
     await waitFor(() => expect(card).toHaveTextContent('6 of 10 complete (60%)'));
     expect(within(card).getByRole('link', { name: 'Fix: Current use of every medicine confirmed' })).toHaveAttribute('href', '/passport#medicines');
     const tools = screen.getByRole('navigation', { name: 'Passport tools' });

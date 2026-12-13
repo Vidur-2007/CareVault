@@ -1,28 +1,29 @@
-// Passport, UI spec 4.8: the live passport, plus the reported routine, which is edited here.
-// Print and Share with QR (4.11) always go through a snapshot, created or reused first.
-import { History, Printer, QrCode as QrIcon, Save } from 'lucide-react';
+// Passport: the week's medicines first; everything else folded below it, each fold showing a count
+// so nothing that needs an answer is hidden. Print and Share with QR always go through a snapshot.
+import { Printer, QrCode as QrIcon, Save } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, useLocation } from 'react-router';
 import { Button } from '../components/Button';
-import { Card } from '../components/Card';
 import { ErrorPanel } from '../components/ErrorPanel';
+import { Count, Fold } from '../components/Fold';
+import { openFoldFor } from '../lib/fold';
 import { Pill } from '../components/Pill';
-import { SectionHeader } from '../components/SectionHeader';
 import { Skeleton, SkeletonList } from '../components/Skeleton';
 import { useProfile, useToast } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceAction } from '../hooks/useServiceAction';
 import { useServiceQuery } from '../hooks/useServiceQuery';
 import { CHANGE_LABEL, changeDates, changeText } from '../lib/changes';
-import { ageFrom } from '../lib/format';
+import { ageFrom, formatShortDate } from '../lib/format';
+import { allergyLine } from './home/homeText';
 import { ActiveLinks } from './passport/ActiveLinks';
-import { completenessChecks } from './passport/completeness';
+import { completenessChecks, completenessSummary } from './passport/completeness';
 import { CompletenessCard } from './passport/CompletenessCard';
 import { DuplicateCard } from './passport/DuplicateCard';
 import { HealthSection } from './passport/HealthSection';
-import { MedicinesSection } from './passport/MedicinesSection';
+import { UnconfirmedList, UnresolvedList, WeekSection } from './passport/MedicinesSection';
 import { PassportTools } from './passport/PassportTools';
-import { snapshotLine } from './passport/passportText';
+import { currentOrder, snapshotLine, unconfirmedOf } from './passport/passportText';
 import { isActive } from './passport/shareLinks';
 import { usePassportOutputs } from './passport/usePassportOutputs';
 import { VisitSection } from './passport/VisitSection';
@@ -53,51 +54,31 @@ export function PassportScreen() {
   const age = ageFrom(p.birthYear, today);
   const loading = routine.loading || health.loading || visit.loading;
 
-  // "/passport#questions" and "/passport#medicines" (from Ask) open at that section once it is shown.
+  // "/passport#questions", "#duplicates" and the like open the fold around that part first.
   const { hash } = useLocation();
   useEffect(() => {
     if (loading || !hash) return;
-    document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView?.({ block: 'start' });
+    openFoldFor(decodeURIComponent(hash.slice(1)))?.scrollIntoView?.({ block: 'start' });
   }, [loading, hash]);
   const error = routine.error ?? health.error ?? visit.error;
 
   const header = (
     <header className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
-      <div>
+      <div className="min-w-0">
         <h1 className="text-page-sm md:text-page">Passport</h1>
-        <p className="mt-3 text-[18px] text-ink md:text-[20px]">
+        <p className="mt-2 text-[18px] text-ink">
           <span className="font-semibold">{p.name}</span>
           {age !== null && <span className="text-ink-2"> · {age} years</span>}
           <span className="text-ink-2"> · {p.relation}</span>
         </p>
         <p className="mt-1 text-ink-2">
           Emergency contact: {p.emergencyContact ?? 'not added'}
-          {p.caregiverName && <> · Prepared by {p.caregiverName}{p.caregiverRelation ? `, ${p.caregiverRelation}` : ''}</>}
+          {live.data && <span className={live.data.allergies.state === 'listed' ? 'font-semibold text-red-ink' : undefined}> · {allergyLine(live.data.allergies)}</span>}
         </p>
       </div>
-      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-        <Button icon={<Printer aria-hidden className="size-5" />} onClick={() => void outputs.print()} loading={outputs.pending}>
-          Print
-        </Button>
-        <Button variant="secondary" icon={<QrIcon aria-hidden className="size-5" />} onClick={() => void outputs.share()}>
-          Share with QR
-        </Button>
-        <Button
-          variant="secondary"
-          icon={<Save aria-hidden className="size-5" />}
-          loading={save.pending}
-          onClick={async () => {
-            const before = snapshots.data?.[0]?.id;
-            const snapshot = await save.run();
-            if (!snapshot) return;
-            toast.show({
-              message: snapshot.id === before ? `Nothing changed since passport ${snapshot.revision}. It is kept as it is.` : `Saved as passport ${snapshot.revision}`,
-              tone: 'success',
-            });
-          }}
-        >
-          Save a copy
-        </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button icon={<Printer aria-hidden className="size-5" />} onClick={() => void outputs.print()} loading={outputs.pending}>Print</Button>
+        <Button variant="secondary" icon={<QrIcon aria-hidden className="size-5" />} onClick={() => void outputs.share()}>Share with QR</Button>
       </div>
     </header>
   );
@@ -106,7 +87,7 @@ export function PassportScreen() {
     return (
       <div className="page-gutter py-6 md:py-12">
         {header}
-        <Skeleton className="mt-8 h-32 w-full rounded-card" />
+        <Skeleton className="mt-8 h-64 w-full rounded-card" />
         <div className="mt-6"><SkeletonList count={3} label="Loading the passport" /></div>
       </div>
     );
@@ -122,79 +103,110 @@ export function PassportScreen() {
 
   const meds = routine.data ?? [];
   const recent = live.data?.recentChanges ?? [];
+  const unconfirmed = unconfirmedOf(meds);
+  const unresolved = live.data?.unresolved ?? [];
+  const duplicates = totals.data ?? [];
+  const checks = live.data
+    ? completenessChecks({ profile: p, passport: live.data, routine: meds, documents: documents.data ?? [], attention: attention.data ?? [], labs: labs.data ?? [], visit: visit.data ?? null, today })
+    : null;
+  const activeLinks = (links.data ?? []).filter((l) => isActive(l));
+  const v = visit.data ?? null;
 
   return (
     <div className="page-gutter py-6 md:py-12">
       {header}
-      <div className="mt-8 grid gap-8 wide:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-10">
-          <MedicinesSection profile={p} routine={meds} visit={visit.data ?? null} prescribers={prescribers} documents={documents.data ?? []} passport={live.data ?? null} />
 
-          {(totals.data ?? []).length > 0 && (
-            <section id="duplicates" aria-labelledby="duplicates-title" className="flex scroll-mt-24 flex-col gap-4">
-              <SectionHeader id="duplicates-title" title="Possible duplicate ingredients" />
-              {totals.data!.map((t) => <DuplicateCard key={t.ingredient} total={t} medicines={meds} />)}
-            </section>
+      <div className="mt-10">
+        <WeekSection profile={p} current={currentOrder(meds, v, prescribers)} today={today} />
+      </div>
+
+      <div className="mt-12 border-t border-line">
+        <Fold id="unconfirmed" title="Use not confirmed" badge={<Count n={unconfirmed.length} tone={unconfirmed.length ? 'alert' : 'plain'} />}>
+          <UnconfirmedList profile={p} routine={meds} />
+        </Fold>
+        <Fold id="unresolved" title="On a prescription, not settled" badge={<Count n={unresolved.length} tone={unresolved.length ? 'alert' : 'plain'} />}>
+          <UnresolvedList passport={live.data ?? null} />
+        </Fold>
+        <Fold id="duplicates" title="Possible duplicate ingredients" badge={<Count n={duplicates.length} tone={duplicates.length ? 'alert' : 'plain'} />}>
+          {duplicates.length === 0 ? <p className="text-ink-3">None found.</p> : (
+            <div className="flex flex-col gap-4">{duplicates.map((t) => <DuplicateCard key={t.ingredient} total={t} medicines={meds} />)}</div>
           )}
-
+        </Fold>
+        <Fold id="health" title="Allergies and history">
           <HealthSection profile={p} health={health.data ?? []} />
-
-          <section aria-labelledby="recent-title" className="flex flex-col gap-4">
-            <SectionHeader id="recent-title" title="Recent changes" description="What was reported in the last 90 days, and the date of the prescription when there is one." />
-            {live.loading ? <SkeletonList count={1} label="Loading recent changes" /> : recent.length === 0 ? (
-              <p className="text-ink-2">No changes in the last 90 days.</p>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {recent.map((c, i) => (
-                  <li key={`${c.on}-${i}`} className="flex flex-wrap items-baseline justify-between gap-2 rounded-panel bg-surface px-4 py-3">
-                    <span className="flex flex-wrap items-center gap-2 text-ink"><Pill tone={RECENT_TONE[c.kind]}>{CHANGE_LABEL[c.kind]}</Pill>{changeText(c)}</span>
-                    <span className="text-secondary text-ink-3">{changeDates(c)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </div>
-
-        <aside className="flex min-w-0 flex-col gap-6" aria-label="Visit and earlier passports">
-          <VisitSection profile={p} visit={visit.data ?? null} prescribers={prescribers} documents={documents.data ?? []} />
-          <PassportTools />
-          {live.data && (
-            <CompletenessCard
-              checks={completenessChecks({
-                profile: p, passport: live.data, routine: meds, documents: documents.data ?? [], attention: attention.data ?? [],
-                labs: labs.data ?? [], visit: visit.data ?? null, today,
-              })}
-            />
+        </Fold>
+        <Fold id="visit" title="Next visit and questions" badge={v ? <Pill tone="grey">{formatShortDate(v.at)}</Pill> : undefined}>
+          <VisitSection profile={p} visit={v} prescribers={prescribers} documents={documents.data ?? []} />
+        </Fold>
+        <Fold id="recent" title="Recent changes" badge={<Count n={recent.length} />}>
+          {live.loading ? <SkeletonList count={1} label="Loading recent changes" /> : recent.length === 0 ? (
+            <p className="text-ink-3">None in the last 90 days.</p>
+          ) : (
+            <ul aria-label="Recent changes" className="flex flex-col divide-y divide-line">
+              {recent.map((c, i) => (
+                <li key={`${c.on}-${i}`} className="flex flex-wrap items-baseline justify-between gap-2 py-2.5">
+                  <span className="flex flex-wrap items-center gap-2 text-ink"><Pill tone={RECENT_TONE[c.kind]}>{CHANGE_LABEL[c.kind]}</Pill>{changeText(c)}</span>
+                  <span className="text-secondary text-ink-3">{changeDates(c)}</span>
+                </li>
+              ))}
+            </ul>
           )}
-          <ActiveLinks
-            links={(links.data ?? []).filter((l) => isActive(l))}
-            labelFor={(id) => {
-              const r = snapshots.data?.find((x) => x.id === id)?.revision;
-              return r ? `Passport ${r}` : 'Passport';
-            }}
-            onChanged={links.reload}
-          />
-          <Card as="section" aria-labelledby="earlier-title">
-            <h2 id="earlier-title" className="flex items-center gap-2 font-sans text-card-sm font-semibold">
-              <History aria-hidden className="size-5 text-ink-3" />
-              Earlier passports
-            </h2>
-            {snapshots.loading ? <SkeletonList count={1} label="Loading earlier passports" /> : (snapshots.data ?? []).length === 0 ? (
-              <p className="mt-3 text-ink-2">None yet. A copy is saved each time the passport is printed, shared or saved.</p>
-            ) : (
-              <ul className="mt-3 flex flex-col gap-1">
-                {snapshots.data!.map((s) => (
-                  <li key={s.id}>
-                    <Link to={`/passport/snapshots/${s.id}`} className="flex min-h-11 items-center rounded-button px-2 text-teal-ink hover:bg-teal-tint">
-                      {snapshotLine(s)}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-        </aside>
+        </Fold>
+        {checks && (
+          <Fold id="completeness" title="How complete it is" badge={<Pill tone="grey">{completenessSummary(checks).percent}%</Pill>}>
+            <CompletenessCard checks={checks} />
+          </Fold>
+        )}
+        <Fold id="copies" title="Links and saved copies" badge={activeLinks.length ? <Count n={activeLinks.length} /> : undefined}>
+          <div className="flex flex-col gap-6">
+            <ActiveLinks
+              links={activeLinks}
+              labelFor={(id) => {
+                const r = snapshots.data?.find((x) => x.id === id)?.revision;
+                return r ? `Passport ${r}` : 'Passport';
+              }}
+              onChanged={links.reload}
+            />
+            <section aria-labelledby="earlier-title">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 id="earlier-title" className="font-sans font-semibold">Earlier passports</h3>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<Save aria-hidden className="size-4" />}
+                  loading={save.pending}
+                  onClick={async () => {
+                    const before = snapshots.data?.[0]?.id;
+                    const snapshot = await save.run();
+                    if (!snapshot) return;
+                    toast.show({
+                      message: snapshot.id === before ? `Nothing changed since passport ${snapshot.revision}. It is kept as it is.` : `Saved as passport ${snapshot.revision}`,
+                      tone: 'success',
+                    });
+                  }}
+                >
+                  Save a copy
+                </Button>
+              </div>
+              {snapshots.loading ? <SkeletonList count={1} label="Loading earlier passports" /> : (snapshots.data ?? []).length === 0 ? (
+                <p className="mt-2 text-ink-3">None yet. One is kept each time you print or share.</p>
+              ) : (
+                <ul className="mt-2 flex flex-col">
+                  {snapshots.data!.map((s) => (
+                    <li key={s.id}>
+                      <Link to={`/passport/snapshots/${s.id}`} className="flex min-h-11 items-center rounded-button px-2 text-teal-ink hover:bg-teal-tint">
+                        {snapshotLine(s)}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+        </Fold>
+        <Fold id="tools" title="More pages from these records">
+          <PassportTools />
+        </Fold>
       </div>
       {outputs.dialog}
     </div>

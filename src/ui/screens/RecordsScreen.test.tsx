@@ -82,7 +82,7 @@ describe('Records: search and filters', () => {
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-10-31' } });
     await expectTitles(['Cardiology prescription', 'ECG report']);
     expect(screen.getAllByText('Matched: date')).toHaveLength(2);
-    expect(screen.getByText(/no known date are left out/)).toBeInTheDocument();
+    expect(screen.getByText(/no date are hidden/)).toBeInTheDocument();
   });
 
   it('filters by kind with counts, by star, and sorts oldest first', async () => {

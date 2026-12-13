@@ -6,7 +6,6 @@ import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import type { RecordHit } from '../../contract/types';
 import { Button } from '../components/Button';
-import { Card } from '../components/Card';
 import { DocumentCard } from '../components/DocumentCard';
 import { DocumentThumbnail } from '../components/DocumentThumbnail';
 import { EmptyState } from '../components/EmptyState';
@@ -113,7 +112,7 @@ export function RecordsScreen() {
     <header className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between md:gap-10">
       <div className="md:max-w-[640px]">
         <h1 className="text-page-sm md:text-page">Records</h1>
-        <p className="mt-3 text-ink-2 md:text-[20px] md:leading-[1.5]">The originals of every prescription, report and test, kept on this device.</p>
+        <p className="mt-2 text-ink-2">Prescriptions, reports and tests.</p>
       </div>
       <div className="flex flex-col gap-2 md:items-end">
         <Button to="/records/add" cta icon={<Plus aria-hidden className="size-5" />} className="w-full md:w-auto">
@@ -158,7 +157,7 @@ export function RecordsScreen() {
             </Button>
           }
         >
-          Add a prescription, lab report or test as a photo or a PDF, or import report PDFs from Gmail.
+          A photo or PDF of a prescription, report or test.
         </EmptyState>
       </div>
     );
@@ -171,9 +170,9 @@ export function RecordsScreen() {
       {header}
 
       {unowned.length > 0 && (
-        <Card as="section" tone="action" className="mt-8" aria-labelledby="unowned-title">
+        <section className="mt-8 border-l-4 border-red-line pl-4" aria-labelledby="unowned-title">
           <h2 id="unowned-title" className="font-sans text-card-sm font-semibold">Whose record is this?</h2>
-          <p className="mt-1 text-ink-2">The name on {unowned.length === 1 ? 'it' : 'these'} needs an answer before {unowned.length === 1 ? 'it is' : 'they are'} used or found by a search.</p>
+          <p className="mt-1 text-ink-2">Answer before {unowned.length === 1 ? 'it is' : 'they are'} used or searched.</p>
           <ul aria-label="Records waiting for an owner" className="mt-3 flex flex-col gap-2">
             {unowned.map((d) => (
               <li key={d.id}>
@@ -184,12 +183,12 @@ export function RecordsScreen() {
               </li>
             ))}
           </ul>
-        </Card>
+        </section>
       )}
 
       <div role="search" className="mt-8 flex flex-col gap-4 md:mt-10" aria-label="Search and filters">
         <div className="relative">
-          <label htmlFor="records-search" className="mb-2 block font-semibold text-ink">
+          <label htmlFor="records-search" className="sr-only">
             Search by test, doctor, hospital or medicine
           </label>
           <Search aria-hidden className="pointer-events-none absolute bottom-3.5 left-4 size-5 text-ink-3" />
@@ -198,7 +197,7 @@ export function RecordsScreen() {
             type="search"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="For example “cholesterol” or “Dr. Rao”"
+            placeholder="Search by test, doctor, hospital or medicine"
             autoComplete="off"
             className="min-h-12 w-full rounded-button border border-line-strong bg-surface py-2 pl-12 pr-4 text-ink placeholder:text-ink-3 focus-visible:border-teal focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/40"
           />
@@ -220,7 +219,7 @@ export function RecordsScreen() {
         >
           <SlidersHorizontal aria-hidden className="size-4" />
           {moreOpen ? 'Hide filters' : 'Filter and sort'}
-          {moreCount > 0 && <span className="rounded-full bg-teal px-2 text-min text-white">{moreCount}</span>}
+          {moreCount > 0 && <span className="rounded-full bg-ink px-2 text-min text-white">{moreCount}</span>}
         </button>
           <SegmentedControl
             label="View"
@@ -279,7 +278,7 @@ export function RecordsScreen() {
             ]}
           />
         </div>
-        {(filters.from || filters.to) && <p className="text-secondary text-ink-3">Records with no known date are left out while a date range is set.</p>}
+        {(filters.from || filters.to) && <p className="text-secondary text-ink-3">Records with no date are hidden while a date range is set.</p>}
       </div>
 
       <p aria-live="polite" className="sr-only">
@@ -297,7 +296,7 @@ export function RecordsScreen() {
             title="No records match"
             action={active ? <Button variant="secondary" onClick={clear}>Clear the search and filters</Button> : undefined}
           >
-            Try one word on its own, such as the test or the doctor’s name, or fewer filters.
+            Try one word, or fewer filters.
           </EmptyState>
         ) : view === 'grid' ? (
           <>

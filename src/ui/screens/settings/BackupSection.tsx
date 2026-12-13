@@ -4,7 +4,6 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { Button } from '../../components/Button';
-import { Card } from '../../components/Card';
 import { Field } from '../../components/Field';
 import { toServiceError } from '../../hooks/toServiceError';
 import { useServices, useToast } from '../../hooks/useContexts';
@@ -61,18 +60,14 @@ export function BackupSection({ today }: { today: string }) {
   };
 
   return (
-    <Card as="section" id="backup" aria-labelledby="backup-title" className="scroll-mt-24">
+    <section id="backup" aria-labelledby="backup-title" className="scroll-mt-24">
       <h2 id="backup-title" className="font-sans text-card-sm font-semibold md:text-card">
         Backup
       </h2>
-      <p className="mt-3 text-ink-2">
-        Everything lives only on this device. A backup is one encrypted file you can keep elsewhere, for example on a computer. It can only be
-        opened with its passphrase.
-      </p>
-      <p className="mt-2 text-ink-2">Backups made with earlier versions can still be restored.</p>
+      <p className="mt-2 text-ink-2">One encrypted file to keep elsewhere, opened only with its passphrase.</p>
       {settings.data && (
         <p className="mt-2 font-semibold text-ink">
-          {settings.data.lastBackupAt ? `Last backup made on this device: ${formatLocalDateTime(settings.data.lastBackupAt)}` : 'No backup has been made on this device yet.'}
+          {settings.data.lastBackupAt ? `Last backup: ${formatLocalDateTime(settings.data.lastBackupAt)}` : 'No backup yet.'}
         </p>
       )}
 
@@ -107,6 +102,6 @@ export function BackupSection({ today }: { today: string }) {
 
         <RestoreForm onRestored={() => void navigate('/profiles')} />
       </div>
-    </Card>
+    </section>
   );
 }

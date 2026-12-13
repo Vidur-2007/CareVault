@@ -45,7 +45,7 @@ const ROUTE_CASES = [
   { path: '/passport/print/x', heading: 'Passport not found', title: 'Print the passport · CareVault', bare: false },
   { path: '/', heading: 'Ramesh Iyer', title: 'Home · CareVault', bare: false },
   { path: '/settings', heading: 'Settings', title: 'Settings · CareVault', bare: false },
-  { path: '/ask', heading: 'Ask CareVault', title: 'Ask · CareVault', bare: false },
+  { path: '/ask', heading: 'Ask', title: 'Ask · CareVault', bare: false },
   { path: '/share/x', heading: 'This link is incomplete', title: 'Shared passport · CareVault', bare: true },
   { path: '/passport', heading: 'Passport', title: 'Passport · CareVault', bare: false },
   { path: '/passport/medicines/x', heading: 'Medicine not found', title: 'Medicine · CareVault', bare: false },
@@ -56,20 +56,22 @@ const ROUTE_CASES = [
 ];
 
 describe('v2 shell and navigation', () => {
-  it('shows Home, Records and Passport, with Settings in the profile menu', async () => {
+  it('shows Home, Records, Passport, Ask and Settings, and a footer that it is not medical advice', async () => {
     renderAt('/records');
     expect(await screen.findByRole('heading', { level: 1, name: 'Records' })).toBeInTheDocument();
     const navs = screen.getAllByRole('navigation', { name: 'Main' });
     expect(navs).toHaveLength(2); // desktop top bar and phone tabs; CSS shows one
     for (const nav of navs) {
-      expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Home', 'Records', 'Passport']);
+      expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Home', 'Records', 'Passport', 'Ask', 'Settings']);
       expect(within(nav).getByRole('link', { name: 'Records' })).toHaveAttribute('aria-current', 'page');
     }
     // Phone, tablet and desktop menus are all in the DOM; CSS shows one per breakpoint.
     const menus = screen.getAllByRole('button', { name: 'Profile: Ramesh Iyer, Father, 71. Profile menu' });
     expect(menus).toHaveLength(3);
+    expect(within(navs[0]).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
+    expect(within(navs[0]).getByRole('link', { name: 'Ask' })).toHaveAttribute('href', '/ask');
+    expect(screen.getByRole('contentinfo')).toHaveTextContent('It is not medical advice.');
     await userEvent.click(menus[0]);
-    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
     expect(screen.getByRole('link', { name: 'Add a profile' })).toHaveAttribute('href', '/welcome?new=profile');
     expect(screen.getByRole('button', { name: /Lakshmi Iyer/ })).toBeInTheDocument();
   });

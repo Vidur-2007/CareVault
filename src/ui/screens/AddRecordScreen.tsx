@@ -2,19 +2,22 @@
 // (documents.add), so leaving at any later step keeps it as "Not added yet".
 //   capture → saved (duplicate?) → reading (consent? locked?) → details → check the values →
 //   prescription: save prescription | pack photo: add to the routine? | other: file it → done
-import { ArrowLeft, CircleCheck, FileWarning } from 'lucide-react';
+import { ArrowLeft, CircleCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type {
-  DocumentRecord, DuplicateInfo, ExtractedLine, ExtractionCandidate, FieldEvidence, RoutineProposal,
+  DocumentRecord, DuplicateInfo, ExtractedLine, ExtractionCandidate, FieldEvidence, MedicineSchedule, RoutineProposal,
 } from '../../contract/types';
+import { describeSchedule, proposeSchedule } from '../../contract/schedule';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { CloudConsentPanel } from '../components/CloudConsentPanel';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Field } from '../components/Field';
 import { Pill } from '../components/Pill';
+import { ScheduleEditor } from '../components/ScheduleEditor';
+import { draftError, draftFrom, EMPTY_DRAFT, scheduleFrom, type ScheduleDraft } from '../components/scheduleDraft';
 import { ReadingProgress } from '../components/ReadingProgress';
 import { toServiceError } from '../hooks/toServiceError';
 import { useCloudNotice, useProfile, useServices, useToast } from '../hooks/useContexts';
@@ -363,10 +366,10 @@ export function AddRecordScreen() {
           lines={step.lines}
           unchecked={step.unchecked}
           busy={busy}
-          onSave={async () => {
+          onSave={async (lines) => {
             setBusy(true);
             try {
-              const { proposal } = await services.prescriptions.save(step.record.id, step.record.prescriberId!, step.lines);
+              const { proposal } = await services.prescriptions.save(step.record.id, step.record.prescriberId!, lines);
               await fileAndFinish(
                 step.record,
                 proposal
@@ -479,30 +482,79 @@ export function AddRecordScreen() {
   );
 }
 
-function PrescriptionEnding({ lines, unchecked, busy, onSave }: { lines: ExtractedLine[]; unchecked: ReadonlySet<number>; busy: boolean; onSave: () => void }) {
+function PrescriptionEnding({ lines, unchecked, busy, onSave }: { lines: ExtractedLine[]; unchecked: ReadonlySet<number>; busy: boolean; onSave: (lines: ExtractedLine[]) => void }) {
+  // Times read from the paper are a suggestion until someone sets them here or on the medicine's page.
+  const [times, setTimes] = useState<Record<number, MedicineSchedule | null>>(() =>
+    Object.fromEntries(lines.map((l) => [l.lineIndex, l.schedule ?? proposeSchedule(l.instruction, l.dosesPerDay)])));
+  const [editing, setEditing] = useState<number | null>(null);
+  const [draft, setDraft] = useState<ScheduleDraft>(EMPTY_DRAFT);
+  const [error, setError] = useState<string | null>(null);
+  const open = (l: ExtractedLine) => {
+    setDraft(draftFrom(times[l.lineIndex]));
+    setError(null);
+    setEditing(l.lineIndex);
+  };
+  const use = () => {
+    const problem = draftError(draft);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setTimes({ ...times, [editing!]: scheduleFrom(draft) });
+    setEditing(null);
+  };
   return (
-    <Card as="section" aria-labelledby="rx-title">
+    <section aria-labelledby="rx-title" className="max-w-3xl">
       <h2 id="rx-title" className="font-sans text-card-sm font-semibold">Medicines on this prescription</h2>
-      <p className="mt-2 text-ink-2">Saving the prescription never changes the medicine list. Any differences are shown for you to decide.</p>
-      <ul className="mt-4 flex flex-col gap-2">
-        {lines.map((l) => (
-          <li key={l.lineIndex} className="rounded-panel bg-surface-muted px-4 py-3">
-            <span className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-ink [overflow-wrap:anywhere]">{l.productName}</span>
-              {unchecked.has(l.lineIndex) ? <Pill tone="check">Not checked yet</Pill> : <Pill tone="teal">Checked</Pill>}
-            </span>
-            <span className="block text-secondary text-ink-2">{l.instruction || 'No instruction read'}</span>
-            {l.warnings.map((w) => <span key={w} className="mt-1 block text-secondary text-amber-ink">{w}</span>)}
-          </li>
-        ))}
+      <p className="mt-1 text-ink-2">Saving never changes the medicine list.</p>
+      <ul className="mt-4 flex flex-col divide-y divide-line border-y border-line">
+        {lines.map((l) => {
+          const s = times[l.lineIndex];
+          return (
+            <li key={l.lineIndex} className="py-4">
+              <span className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-ink [overflow-wrap:anywhere]">{l.productName}</span>
+                {unchecked.has(l.lineIndex) ? <Pill tone="check">Not checked yet</Pill> : <Pill tone="grey">Checked</Pill>}
+              </span>
+              <span className="block text-secondary text-ink-2">{l.instruction || 'No instruction read'}</span>
+              {l.warnings.map((w) => <span key={w} className="mt-1 block text-secondary text-amber-ink">{w}</span>)}
+              {editing === l.lineIndex ? (
+                <div className="mt-3 flex flex-col gap-3">
+                  <ScheduleEditor value={draft} onChange={setDraft} error={error} legend={`When is ${l.productName} taken?`} />
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" onClick={use}>Use these times</Button>
+                    <Button size="sm" variant="secondary" onClick={() => setEditing(null)}>Cancel</Button>
+                  </div>
+                </div>
+              ) : (
+                <span className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3">
+                  <span className="text-secondary text-ink">
+                    <span className="text-ink-3">When taken: </span>
+                    {s ? `${describeSchedule(s)}${s.confirmed ? '' : ' (suggested)'}` : 'Not known'}
+                  </span>
+                  <button type="button" onClick={() => open(l)} aria-label={`Set the times for ${l.productName}`} className="min-h-11 px-1 font-semibold text-teal underline underline-offset-4 hover:text-teal-ink">
+                    {s?.confirmed ? 'Change' : 'Set the times'}
+                  </button>
+                </span>
+              )}
+            </li>
+          );
+        })}
       </ul>
       {unchecked.size > 0 && (
         <p className="mt-4 text-ink-2">
-          {unchecked.size === 1 ? 'One medicine is' : `${unchecked.size} medicines are`} not checked yet. Saved with the prescription, but not added to any list until you compare {unchecked.size === 1 ? 'it' : 'them'} with the paper.
+          {unchecked.size === 1 ? 'One medicine is' : `${unchecked.size} medicines are`} not checked yet. Kept, but not added to any list until checked.
         </p>
       )}
-      <Button className="mt-6" onClick={onSave} loading={busy}>Save prescription</Button>
-    </Card>
+      <Button
+        className="mt-6"
+        loading={busy}
+        disabled={editing !== null}
+        onClick={() => onSave(lines.map((l) => ({ ...l, schedule: times[l.lineIndex] ?? null })))}
+      >
+        Save prescription
+      </Button>
+    </section>
   );
 }
 
@@ -515,6 +567,8 @@ function PackEnding({ line, busy, takesLabel, onChoose }: {
   const [doses, setDoses] = useState(line.dosesPerDay === null ? '' : String(line.dosesPerDay));
   const [instruction, setInstruction] = useState(line.instruction);
   const [error, setError] = useState<string | null>(null);
+  const [times, setTimes] = useState<ScheduleDraft>(() => draftFrom(line.schedule ?? proposeSchedule(line.instruction, line.dosesPerDay)));
+  const [timesError, setTimesError] = useState<string | null>(null);
   const unclear = line.ingredients.some((i) => !(i.strength > 0));
   const input = () => {
     const n = doses.trim() ? Number(doses.replace(',', '.')) : null;
@@ -523,7 +577,12 @@ function PackEnding({ line, busy, takesLabel, onChoose }: {
       return null;
     }
     setError(null);
-    return { productName: line.productName, ingredients: line.ingredients, form: line.form, dosesPerDay: n, instruction: instruction.trim() };
+    const problem = draftError(times);
+    setTimesError(problem);
+    if (problem) return null;
+    // Left as "Not sure yet", the words typed above still give a suggestion to confirm later.
+    const schedule = times.mode === 'unknown' ? proposeSchedule(instruction, n) : scheduleFrom(times);
+    return { productName: line.productName, ingredients: line.ingredients, form: line.form, dosesPerDay: n, instruction: instruction.trim(), schedule };
   };
   const choose = (choice: 'taking' | 'uncertain' | 'keep') => {
     const value = input();
@@ -541,16 +600,15 @@ function PackEnding({ line, busy, takesLabel, onChoose }: {
       <div className={unclear ? 'hidden' : 'mt-5 grid gap-4 sm:grid-cols-2'}>
         <Field label="Doses a day (optional)" hint="How often it is taken is rarely printed on a pack." inputMode="decimal" value={doses} onChange={(e) => setDoses(e.target.value)} error={error} />
         <Field label="How it is taken (optional)" hint="For example: 1 tablet, after dinner" value={instruction} onChange={(e) => setInstruction(e.target.value)} />
+        <div className="sm:col-span-2">
+          <ScheduleEditor value={times} onChange={setTimes} error={timesError} legend="When is it taken? (optional)" />
+        </div>
       </div>
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
         {!unclear && <Button onClick={() => choose('taking')} loading={busy}>{takesLabel}</Button>}
         {!unclear && <Button variant="secondary" onClick={() => choose('uncertain')} disabled={busy}>Not sure</Button>}
         <Button variant="secondary" onClick={() => choose('keep')} disabled={busy}>Just keep the photo</Button>
       </div>
-      <p className="mt-4 flex items-start gap-2 text-secondary text-ink-3">
-        <FileWarning aria-hidden className="mt-0.5 size-4 shrink-0" />
-        Adding it to the list records what is taken. It is not advice to take it.
-      </p>
     </Card>
   );
 }

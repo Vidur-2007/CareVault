@@ -1,19 +1,23 @@
-// Ask, UI spec 4.12: one question box with example chips. The answer comes from records.ask, which
-// reads the question with fixed rules (no model) and searches the records on this device. One
-// question at a time, kept in the address (?q=) so Back returns to it; there is no chat history.
-import { ArrowRight, ChevronRight, FileText, MessageCircleQuestion, Pill as PillIcon, Search } from 'lucide-react';
-import { useState } from 'react';
+// Ask, UI spec 4.12: one question box with example chips. Two answers can come back:
+//  - records.ask reads the question with fixed rules and searches the records on this device;
+//  - records.askAssistant, once the family agrees, sends the matching records of this profile to the
+//    server's AI model. It quotes the prescriptions and links them; it never advises.
+// One question at a time, kept in the address (?q=) so Back returns to it; there is no chat history.
+import { AlertTriangle, ArrowRight, ChevronRight, FileText, MessageCircleQuestion, Pill as PillIcon, Search, Sparkles } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import type { AskAnswer, Prescriber } from '../../contract/types';
+import type { AskAnswer, AssistantAnswer, Prescriber, ServiceError } from '../../contract/types';
 import { Button } from '../components/Button';
-import { Card } from '../components/Card';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Pill } from '../components/Pill';
 import { SkeletonList } from '../components/Skeleton';
-import { useProfile } from '../hooks/useContexts';
+import { toServiceError } from '../hooks/toServiceError';
+import { useProfile, useServices } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { useServiceAction } from '../hooks/useServiceAction';
 import { useServiceQuery } from '../hooks/useServiceQuery';
+import { formatDate } from '../lib/format';
 import { howTaken } from './passport/passportText';
 import { ASK_FOOTER, examples, kindLabel, lookingFor, NOT_UNDERSTOOD, resultMeta } from './ask/askText';
 
@@ -24,15 +28,17 @@ export function AskScreen() {
   const [params, setParams] = useSearchParams();
   const question = (params.get('q') ?? '').trim();
   const answer = useServiceQuery((s) => s.records.ask(pid, question), [pid, question], { enabled: question !== '' });
+  const settings = useServiceQuery((s) => s.settings.get(), []);
   const chips = examples(profile!);
   const ask = (text: string) => setParams(text.trim() ? { q: text.trim() } : {}, { replace: true });
+  const assistantOn = settings.data?.assistantAllowed ?? false;
 
   return (
     <div className="page-gutter py-6 md:py-12">
       <div className="mx-auto flex max-w-3xl flex-col gap-8">
         <header>
-          <h1 className="text-page-sm md:text-page">Ask CareVault</h1>
-          <p className="mt-3 text-[18px] text-ink-2">Ask about {profile!.name.split(' ')[0]}&rsquo;s records: a test, a doctor, a place or a date.</p>
+          <h1 className="text-page-sm md:text-page">Ask</h1>
+          <p className="mt-2 text-ink-2">About {profile!.name.split(' ')[0]}&rsquo;s records, medicines, doctors and dates.</p>
         </header>
 
         <QuestionForm key={question} initial={question} onAsk={ask} />
@@ -42,7 +48,11 @@ export function AskScreen() {
           <Chips chips={chips} onAsk={ask} className="mt-2" />
         </section>
 
-        <section aria-label="Answer" aria-live="polite" aria-busy={answer.loading}>
+        {question !== '' && settings.data && (
+          <AssistantPart key={`${pid}:${question}:${assistantOn}`} profileId={pid} question={question} allowed={assistantOn} />
+        )}
+
+        <section aria-label={assistantOn ? 'Records found' : 'Answer'} aria-live="polite" aria-busy={answer.loading}>
           {question === '' ? null : answer.loading ? (
             <SkeletonList count={2} label="Looking through the records" />
           ) : answer.error ? (
@@ -52,8 +62,129 @@ export function AskScreen() {
           ) : null}
         </section>
 
-        <footer className="border-t border-line pt-5 text-secondary text-ink-3">{ASK_FOOTER}</footer>
+        <footer className="border-t border-line pt-4 text-secondary text-ink-3">{ASK_FOOTER}</footer>
       </div>
+    </div>
+  );
+}
+
+// ---------- the assistant ----------
+
+type AssistantState = { status: 'loading' } | { status: 'done'; answer: AssistantAnswer } | { status: 'error'; error: ServiceError };
+
+/** One call per question: the answer is not refreshed when other data changes, so nothing is sent twice. */
+function AssistantPart({ profileId, question, allowed }: { profileId: string; question: string; allowed: boolean }) {
+  const services = useServices();
+  const [state, setState] = useState<AssistantState>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const allow = useServiceAction((s) => s.settings.setAssistantAllowed(true));
+
+  useEffect(() => {
+    if (!allowed) return;
+    let live = true;
+    services.records.askAssistant(profileId, question).then(
+      (answer) => live && setState({ status: 'done', answer }),
+      (err: unknown) => live && setState({ status: 'error', error: toServiceError(err) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [services, profileId, question, allowed, attempt]);
+
+  if (!allowed) {
+    return (
+      <section aria-labelledby="assistant-offer" className="border-y border-line py-5">
+        <h2 id="assistant-offer" className="flex items-center gap-2 font-sans text-[18px] font-semibold">
+          <Sparkles aria-hidden className="size-5 text-ink-3" />
+          Ask the AI assistant too?
+        </h2>
+        <p className="mt-1 text-ink-2">Sends the records that match to an AI model. It quotes them and never advises. Change this in Settings.</p>
+        <Button className="mt-4" variant="secondary" loading={allow.pending} onClick={() => void allow.run()}>Allow and ask</Button>
+      </section>
+    );
+  }
+
+  return (
+    <section aria-labelledby="assistant-title" aria-live="polite" aria-busy={state.status === 'loading'}>
+      <h2 id="assistant-title" className="flex items-center gap-2 text-secondary font-semibold text-ink-3">
+        <Sparkles aria-hidden className="size-4" />
+        Assistant
+      </h2>
+      {state.status === 'loading' ? (
+        <SkeletonList count={1} label="Asking the assistant" />
+      ) : state.status === 'error' ? (
+        state.error.code === 'not_configured' ? (
+          <p className="mt-2 text-ink-2">The assistant is not available on this copy of CareVault. The records found are below.</p>
+        ) : (
+          <ErrorPanel className="mt-2" title="The assistant could not answer" message={state.error.message} onRetry={() => { setState({ status: 'loading' }); setAttempt((n) => n + 1); }} />
+        )
+      ) : (
+        <AssistantReply answer={state.answer} />
+      )}
+    </section>
+  );
+}
+
+export function AssistantReply({ answer: a }: { answer: AssistantAnswer }) {
+  return (
+    <div className="mt-2 flex flex-col gap-4">
+      {a.withheld ? (
+        <p className="text-ink-2">The model&rsquo;s words read like advice, so they are not shown. Here is what the records say.</p>
+      ) : a.text ? (
+        <p className="text-[18px] text-ink">{a.text}</p>
+      ) : null}
+
+      {a.quotes.length > 0 && (
+        <ul aria-label="What the prescriptions say" className="flex flex-col divide-y divide-line border-y border-line">
+          {a.quotes.map((q) => (
+            <li key={`${q.medicineId ?? q.productName}:${q.documentId ?? ''}`} className="py-3">
+              <p className="font-semibold text-ink">
+                {q.medicineId ? <Link to={`/passport/medicines/${q.medicineId}`} className="underline-offset-4 hover:underline">{q.productName}</Link> : q.productName}
+              </p>
+              <p className="text-ink">&ldquo;{q.instruction}&rdquo;</p>
+              <p className="text-secondary text-ink-3">
+                {q.documentId ? (
+                  <Link to={`/records/${q.documentId}`} className="font-semibold text-teal underline underline-offset-4 hover:text-teal-ink">
+                    {[q.prescriberName, q.documentDate ? formatDate(q.documentDate) : null].filter(Boolean).join(' · ') || q.documentTitle || 'The prescription'}
+                  </Link>
+                ) : 'As reported, no prescription added'}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {a.duplicates.length > 0 && (
+        <ul aria-label="Same ingredient" className="flex flex-col gap-1">
+          {a.duplicates.map((d) => (
+            <li key={d.ingredient} className="flex items-start gap-2 text-amber-ink">
+              <AlertTriangle aria-hidden className="mt-0.5 size-5 shrink-0" />
+              <span>{d.products.join(' and ')} both contain {d.ingredient}.</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {a.documents.length > 0 && (
+        <ul aria-label="Records used" className="flex flex-col gap-2">
+          {a.documents.map((d) => (
+            <li key={d.documentId}>
+              <Link to={`/records/${d.documentId}`} className={resultLink}>
+                <span className="flex min-w-0 items-start gap-3">
+                  <FileText aria-hidden className="mt-0.5 size-5 shrink-0 text-ink-3" />
+                  <span className="min-w-0">
+                    <span className="block font-semibold text-ink">{d.title}</span>
+                    <span className="block text-secondary text-ink-2">{d.clinicalDate ? formatDate(d.clinicalDate) : 'Date not known'}</span>
+                  </span>
+                </span>
+                <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <p className="font-semibold text-ink">{a.closing}</p>
     </div>
   );
 }
@@ -108,7 +239,7 @@ const resultLink = 'flex min-h-11 items-center justify-between gap-3 rounded-pan
 function Answer({ answer: a, prescribers, chips, onAsk }: { answer: AskAnswer; prescribers: Prescriber[]; chips: string[]; onAsk: (text: string) => void }) {
   if (!a.understood) {
     return (
-      <Card tone="muted">
+      <div className="rounded-panel bg-grey-tint p-4">
         <p className="flex items-start gap-2 text-ink">
           <MessageCircleQuestion aria-hidden className="mt-0.5 size-5 shrink-0 text-ink-3" />
           <span>
@@ -125,7 +256,7 @@ function Answer({ answer: a, prescribers, chips, onAsk }: { answer: AskAnswer; p
             .
           </span>
         </p>
-      </Card>
+      </div>
     );
   }
 

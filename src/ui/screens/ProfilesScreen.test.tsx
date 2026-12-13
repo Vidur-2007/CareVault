@@ -41,7 +41,7 @@ describe('Choose a profile (the main page)', () => {
     expect(ramesh).toHaveTextContent('Looked after by Anjali Iyer (daughter)');
     expect(await within(ramesh).findByText(/\d+ medicines? taken · \d+ records?/)).toBeInTheDocument();
     expect(within(list).getByRole('link', { name: /Add a profile/ })).toHaveAttribute('href', '/welcome?new=profile');
-    expect(screen.getByText(/no accounts or passwords/)).toBeInTheDocument();
+    expect(screen.getByText(/No accounts or passwords/)).toBeInTheDocument();
 
     await userEvent.click(lakshmi);
     expect(await screen.findByRole('heading', { level: 1, name: 'Lakshmi Iyer' })).toBeInTheDocument();

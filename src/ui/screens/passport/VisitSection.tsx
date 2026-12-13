@@ -5,7 +5,6 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { DocumentRecord, Prescriber, Profile, Visit } from '../../../contract/types';
 import { Button } from '../../components/Button';
-import { Card } from '../../components/Card';
 import { Checkbox } from '../../components/Checkbox';
 import { Dialog } from '../../components/Dialog';
 import { Field } from '../../components/Field';
@@ -28,26 +27,25 @@ export function VisitSection({ profile, visit, prescribers, documents }: VisitSe
 
   return (
     <>
-      <Card tone="dark" as="section" aria-labelledby="visit-title">
-        <p className="text-secondary font-semibold uppercase tracking-wide text-teal-tint">Next visit</p>
+      <section aria-labelledby="visit-title">
+        <p className="text-secondary font-semibold uppercase tracking-wide text-ink-3">Next visit</p>
         {visit ? (
           <>
-            <h2 id="visit-title" className="mt-2 text-card">{formatWeekdayDate(visit.at)}</h2>
-            <p className="mt-1 text-white/85">
+            <h3 id="visit-title" className="mt-1 text-card-sm">{formatWeekdayDate(visit.at)}</h3>
+            <p className="mt-1 text-ink-2">
               {[prescriber?.name, prescriber?.specialty.toLowerCase()].filter(Boolean).join(', ')} · {formatTime(visit.at)}
             </p>
             <Button size="sm" variant="secondary" className="mt-4" onClick={() => setEditing(true)}>Change the visit</Button>
           </>
         ) : (
           <>
-            <h2 id="visit-title" className="mt-2 text-card">No visit planned yet</h2>
-            <p className="mt-1 text-white/85">Add it to keep questions and reports ready for the doctor.</p>
+            <h3 id="visit-title" className="mt-1 text-card-sm">No visit planned</h3>
             <Button size="sm" variant="secondary" className="mt-4" icon={<CalendarPlus aria-hidden className="size-4" />} onClick={() => setEditing(true)}>
               Add the next visit
             </Button>
           </>
         )}
-      </Card>
+      </section>
       <Dialog open={editing} onClose={() => setEditing(false)} title={visit ? 'Change the next visit' : 'Add the next visit'} size="md">
         {editing && <VisitForm profile={profile} visit={visit} prescribers={prescribers} onDone={() => setEditing(false)} />}
       </Dialog>
@@ -151,10 +149,10 @@ function QuestionsCard({ visit }: { visit: Visit | null }) {
   };
 
   return (
-    <Card as="section" id="questions" aria-labelledby="questions-title" className="scroll-mt-24">
-      <h2 id="questions-title" className="font-sans text-card-sm font-semibold">Questions for the doctor</h2>
+    <section id="questions" aria-labelledby="questions-title" className="mt-6 scroll-mt-24 border-t border-line pt-5">
+      <h3 id="questions-title" className="font-sans font-semibold">Questions for the doctor</h3>
       {!visit ? (
-        <p className="mt-3 text-ink-2">Add the next visit to keep questions for it.</p>
+        <p className="mt-2 text-ink-3">Add the visit first.</p>
       ) : (
         <>
           {visit.questions.length === 0 ? (
@@ -179,7 +177,7 @@ function QuestionsCard({ visit }: { visit: Visit | null }) {
           </form>
         </>
       )}
-    </Card>
+    </section>
   );
 }
 
@@ -187,15 +185,15 @@ function ReportsCard({ visit, documents }: { visit: Visit | null; documents: Doc
   const reports = shareableReports(documents);
   const set = useServiceAction((s, id: string, ids: string[]) => s.visits.setSharedDocuments(id, ids), { errorPrefix: 'The choice could not be saved' });
   return (
-    <Card as="section" aria-labelledby="reports-title">
-      <h2 id="reports-title" className="font-sans text-card-sm font-semibold">Reports to share</h2>
+    <section aria-labelledby="reports-title" className="mt-6 border-t border-line pt-5">
+      <h3 id="reports-title" className="font-sans font-semibold">Reports to share</h3>
       {!visit ? (
-        <p className="mt-3 text-ink-2">Add the next visit to choose the reports that go with the passport.</p>
+        <p className="mt-2 text-ink-3">Add the visit first.</p>
       ) : reports.length === 0 ? (
         <p className="mt-3 text-ink-2">No reports added yet.</p>
       ) : (
         <>
-          <p className="mt-2 text-secondary text-ink-3">Their titles and dates are listed on the passport. The files themselves are not included in a link.</p>
+          <p className="mt-1 text-secondary text-ink-3">Listed by title on the passport. Files are not shared.</p>
           <div className="mt-2 flex flex-col">
             {reports.map((d) => (
               <Checkbox
@@ -212,6 +210,6 @@ function ReportsCard({ visit, documents }: { visit: Visit | null; documents: Doc
           </div>
         </>
       )}
-    </Card>
+    </section>
   );
 }

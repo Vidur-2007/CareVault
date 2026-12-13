@@ -18,7 +18,7 @@ export function CloudNotice({ message, showOnDevice = false, className }: CloudN
       role="status"
       className={cx(
         'flex items-center gap-3 px-5 py-2.5 text-secondary font-medium md:px-10',
-        leaving ? 'bg-blue-tint text-blue-ink' : 'bg-teal-tint text-teal-ink',
+        leaving ? 'bg-blue-tint text-blue-ink' : 'bg-grey-tint text-ink-2',
         className,
       )}
     >

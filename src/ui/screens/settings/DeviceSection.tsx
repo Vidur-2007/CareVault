@@ -5,7 +5,6 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { Profile } from '../../../contract/types';
 import { Button } from '../../components/Button';
-import { Card } from '../../components/Card';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { toServiceError } from '../../hooks/toServiceError';
 import { useProfile, useServices, useToast } from '../../hooks/useContexts';
@@ -65,9 +64,9 @@ export function DeviceSection() {
   const persisted = storage.data?.persisted;
 
   return (
-    <Card as="section" aria-labelledby="device-title">
+    <section aria-labelledby="device-title">
       <h2 id="device-title" className="flex items-center gap-2 font-sans text-card-sm font-semibold md:text-card">
-        <HardDrive aria-hidden className="size-6 shrink-0 text-teal" />
+        <HardDrive aria-hidden className="size-6 shrink-0 text-ink-3" />
         This device
       </h2>
 
@@ -76,11 +75,11 @@ export function DeviceSection() {
         {storage.loading
           ? 'Asking the browser…'
           : persisted
-            ? 'This browser has agreed not to clear the records when the device runs low on space. Clearing the browser’s data yourself still deletes them.'
+            ? 'This browser keeps the records when space runs low.'
             : persisted === false
-              ? 'This browser may clear the records if the device runs very low on space.'
-              : 'This browser does not say whether it keeps the records when space runs low.'}{' '}
-        {!storage.loading && 'A backup is the only copy that survives a lost phone.'}
+              ? 'This browser may clear the records when space runs low.'
+              : 'This browser does not say if it keeps the records.'}{' '}
+        {!storage.loading && 'Only a backup survives a lost phone.'}
       </p>
       {persisted === false && (
         <>
@@ -96,20 +95,18 @@ export function DeviceSection() {
           >
             Ask the browser to keep them
           </Button>
-          {refused && <p role="status" className="mt-2 text-secondary text-ink-2">The browser did not agree this time. Browsers often agree once the app is used more or installed. Until then, save a backup.</p>}
+          {refused && <p role="status" className="mt-2 text-secondary text-ink-2">The browser said no for now. Save a backup.</p>}
         </>
       )}
       {isIosTab() && (
         <p className="mt-3 rounded-panel bg-amber-tint p-4 text-ink">
-          On an iPhone or iPad, Safari can clear a website that is not opened for a while. Tap Share, then Add to Home Screen, and use CareVault
-          from there. The Home Screen app starts empty, so save a backup here first and restore it there.
+          Safari can clear sites left unopened. Save a backup, then Share › Add to Home Screen and restore it there.
         </p>
       )}
 
       <h3 className="mt-6 text-[18px]">Delete from this device</h3>
       <p className="mt-2 text-ink-2">
-        Deleting removes the records, medicines and saved passports, and turns off their share links. Backup files you saved elsewhere are not
-        changed, and nobody can take back what was already seen, printed or saved.
+        Also turns off share links. Backups kept elsewhere are not touched.
       </p>
       <ul aria-label="People on this device" className="mt-3 flex flex-col gap-2">
         {profiles.map((p) => (
@@ -140,6 +137,6 @@ export function DeviceSection() {
         onCancel={() => setTarget(null)}
         onConfirm={() => void remove()}
       />
-    </Card>
+    </section>
   );
 }

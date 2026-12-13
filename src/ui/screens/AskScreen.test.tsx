@@ -2,7 +2,9 @@ import '../test/configureTesting';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ASSISTANT_CLOSING } from '../../contract/assistant';
+import { ServiceError } from '../../contract/types';
 import { IDS } from '../../contract/fixtures/sampleCase';
 import type { CareVaultServices } from '../../contract/services';
 import { App } from '../app/App';
@@ -11,7 +13,8 @@ import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
 import { ASK_FOOTER, examples, lookingFor, NOT_UNDERSTOOD } from './ask/askText';
 
 const D = IDS.documents;
-const make = () => createMockServicesV2({ delayMs: 0, fail: () => null });
+let failure: string | null = null;
+const make = () => createMockServicesV2({ delayMs: 0, fail: () => failure });
 
 function renderAsk(services: CareVaultServices, path = '/ask') {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
@@ -25,12 +28,13 @@ const chip = (name: string) => within(examplesList()).getByRole('button', { name
 
 afterEach(() => {
   localStorage.removeItem('cv.profileId');
+  failure = null;
 });
 
 describe('Ask', () => {
   it('shows the box, the five example chips and the footer, and no answer yet', async () => {
     renderAsk(make());
-    expect(await screen.findByRole('heading', { level: 1, name: 'Ask CareVault' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ask' })).toBeInTheDocument();
     expect(document.title).toBe('Ask · CareVault');
     expect(screen.getByRole('searchbox', { name: 'Your question' })).toHaveValue('');
     expect(within(examplesList()).getAllByRole('button').map((b) => b.textContent)).toEqual([
@@ -43,7 +47,7 @@ describe('Ask', () => {
   it('each example chip asks its question and shows the interpretation, the factual text and the results', async () => {
     const s = make();
     const router = renderAsk(s);
-    await screen.findByRole('heading', { level: 1, name: 'Ask CareVault' });
+    await screen.findByRole('heading', { level: 1, name: 'Ask' });
 
     for (const question of examples({ relation: 'Father' })) {
       const expected = await s.records.ask(IDS.ramesh, question);
@@ -100,7 +104,7 @@ describe('Ask', () => {
   it('when the question is not understood, says what can be asked and offers the examples', async () => {
     const s = make();
     const router = renderAsk(s);
-    await screen.findByRole('heading', { level: 1, name: 'Ask CareVault' });
+    await screen.findByRole('heading', { level: 1, name: 'Ask' });
     const box = screen.getByRole('searchbox', { name: 'Your question' });
     await userEvent.type(box, 'tell me a joke');
     await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
@@ -121,7 +125,7 @@ describe('Ask', () => {
     const s = make();
     const router = renderAsk(s, `/ask?q=${encodeURIComponent('latest lipid profile')}`);
     // A question in the address (from the Records "Ask CareVault" link) is answered at once.
-    await screen.findByRole('heading', { level: 1, name: 'Ask CareVault' });
+    await screen.findByRole('heading', { level: 1, name: 'Ask' });
     expect(screen.getByRole('searchbox', { name: 'Your question' })).toHaveValue('latest lipid profile');
     await userEvent.click(await within(answer()).findByRole('link', { name: /Lipid profile/ }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Lipid profile' })).toBeInTheDocument();
@@ -129,17 +133,17 @@ describe('Ask', () => {
 
     // Back returns to the same answer.
     await router.navigate(-1);
-    await screen.findByRole('heading', { level: 1, name: 'Ask CareVault' });
+    await screen.findByRole('heading', { level: 1, name: 'Ask' });
     expect(await within(answer()).findByRole('link', { name: /Lipid profile/ })).toBeInTheDocument();
 
     await router.navigate(`/ask?q=${encodeURIComponent('What medicines does he take?')}`);
-    await screen.findByRole('heading', { level: 1, name: 'Ask CareVault' });
+    await screen.findByRole('heading', { level: 1, name: 'Ask' });
     await userEvent.click(await within(answer()).findByRole('link', { name: /^Metformin 500 mg/ }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Metformin 500 mg' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/passport/medicines/${IDS.medicines.metformin500}`);
 
     await router.navigate(`/ask?q=${encodeURIComponent('What questions did I save?')}`);
-    await screen.findByRole('heading', { level: 1, name: 'Ask CareVault' });
+    await screen.findByRole('heading', { level: 1, name: 'Ask' });
     await userEvent.click(await within(answer()).findByRole('link', { name: 'Open the questions in the passport' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/passport'));
     expect(router.state.location.hash).toBe('#questions');
@@ -150,7 +154,7 @@ describe('Ask', () => {
     localStorage.setItem('cv.profileId', IDS.lakshmi);
     const s = make();
     renderAsk(s, `/ask?q=${encodeURIComponent('latest lipid profile')}`);
-    await screen.findByRole('heading', { level: 1, name: 'Ask CareVault' });
+    await screen.findByRole('heading', { level: 1, name: 'Ask' });
     const none = await s.records.ask(IDS.lakshmi, 'latest lipid profile');
     expect(none.documents).toEqual([]);
     expect(await within(answer()).findByText(none.text)).toBeInTheDocument();
@@ -165,4 +169,75 @@ describe('Ask', () => {
     expect(lookingFor('Latest report with Lipid profile')).toBe('Looking for: latest report with Lipid profile');
     expect(lookingFor('')).toBe('');
   });
+
 });
+
+describe('Ask: the assistant', () => {
+  const q = (text: string) => `/ask?q=${encodeURIComponent(text)}`;
+  const assistant = () => screen.getByRole('region', { name: 'Assistant' });
+
+  it('sends nothing until the family agrees, then quotes the prescription with its record and the closing line', async () => {
+    const s = make();
+    const spy = vi.spyOn(s.records, 'askAssistant');
+    renderAsk(s, q('How is Amlodipine taken?'));
+    const offer = await screen.findByRole('region', { name: 'Ask the AI assistant too?' });
+    expect(offer).toHaveTextContent('never advises');
+    expect(spy).not.toHaveBeenCalled();
+    // The search on this device still answers.
+    await waitFor(() => expect(answer()).not.toBeEmptyDOMElement());
+
+    await userEvent.click(within(offer).getByRole('button', { name: 'Allow and ask' }));
+    expect((await s.settings.get()).assistantAllowed).toBe(true);
+    const quotes = await within(await screen.findByRole('region', { name: 'Assistant' })).findByRole('list', { name: 'What the prescriptions say' });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith(IDS.ramesh, 'How is Amlodipine taken?');
+    expect(quotes).toHaveTextContent('Amlodipine 10 mg');
+    expect(quotes).toHaveTextContent('“1 tablet, morning”');
+    expect(within(quotes).getByRole('link', { name: 'Amlodipine 10 mg' })).toHaveAttribute('href', `/passport/medicines/${IDS.medicines.amlodipine10}`);
+    expect(within(quotes).getByRole('link', { name: /Dr\. Kavita Rao · 28 Oct 2026/ })).toHaveAttribute('href', `/records/${D.raoLatest}`);
+    expect(assistant()).toHaveTextContent(ASSISTANT_CLOSING);
+  });
+
+  it('points out two products with the same ingredient', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    renderAsk(s, q('How are Dolo 650 and Crocin taken?'));
+    const same = await within(await screen.findByRole('region', { name: 'Assistant' })).findByRole('list', { name: 'Same ingredient' });
+    expect(same).toHaveTextContent(/Dolo 650 and Crocin Advance 500 both contain paracetamol|Crocin Advance 500 and Dolo 650 both contain paracetamol/);
+  });
+
+  it('shows what the records say, not the model’s words, when they read as advice', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    const real = await s.records.askAssistant(IDS.ramesh, 'How is Amlodipine taken?');
+    vi.spyOn(s.records, 'askAssistant').mockResolvedValue({ ...real, text: '', withheld: true });
+    renderAsk(s, q('Should he stop amlodipine?'));
+    const region = await screen.findByRole('region', { name: 'Assistant' });
+    expect(await within(region).findByText(/read like advice, so they are not shown/)).toBeInTheDocument();
+    expect(within(region).getByRole('list', { name: 'What the prescriptions say' })).toHaveTextContent('Amlodipine 10 mg');
+    expect(region).toHaveTextContent(ASSISTANT_CLOSING);
+  });
+
+  it('says when the assistant is not set up, and offers a retry when it cannot be reached', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    const spy = vi.spyOn(s.records, 'askAssistant').mockRejectedValueOnce(new ServiceError('not_configured', 'Not set up.'));
+    renderAsk(s, q('How is Amlodipine taken?'));
+    expect(await within(await screen.findByRole('region', { name: 'Assistant' })).findByText(/not available on this copy/)).toBeInTheDocument();
+
+    spy.mockRestore();
+    failure = 'assistant';
+    cleanupAndRender(s, q('How is Metformin taken?'));
+    const region = await screen.findByRole('region', { name: 'Assistant' });
+    expect(await within(region).findByText('The assistant could not answer')).toBeInTheDocument();
+    failure = null;
+    await userEvent.click(within(region).getByRole('button', { name: /Try again/ }));
+    expect(await within(region).findByRole('list', { name: 'What the prescriptions say' })).toHaveTextContent('Metformin');
+  });
+});
+
+function cleanupAndRender(services: CareVaultServices, path: string) {
+  document.body.innerHTML = '';
+  renderAsk(services, path);
+}
+
