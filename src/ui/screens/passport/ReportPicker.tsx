@@ -1,6 +1,6 @@
 // Which reports go into a visit share: a checklist of this profile's reports, newest first, with
-// the reports chosen for the planned visit ticked to start with (no visit: the last twelve
-// months). Under it, how many are chosen and how large the encrypted link will be against the
+// the reports chosen for the planned visit ticked to start with (no visit, or none chosen for
+// it: the last twelve months). Under it, how many are chosen and how large the encrypted link will be against the
 // server's limit; over the limit, the link cannot be made.
 import type { DocumentRecord, ID, ShareSize } from '../../../contract/types';
 import { sizeText } from '../../../contract/visitShare';
@@ -15,7 +15,7 @@ export interface ReportPickerProps {
   onChange: (ids: ID[]) => void;
   /** The measured size of the link with these reports; null while it is measured. */
   size: ShareSize | null;
-  /** The planned visit, whose chosen reports are ticked to start with; null: the last 12 months are. */
+  /** The planned visit when its chosen reports are ticked to start with; null when the last 12 months are. */
   visitAt: string | null;
 }
 

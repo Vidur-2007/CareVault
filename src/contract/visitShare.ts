@@ -40,14 +40,19 @@ export function defaultReportIds(documents: readonly DocumentRecord[], today: IS
     .map((d) => d.id);
 }
 
+/** The reports chosen for a visit that can go in a link, in list order. */
+export function reportsForVisit(documents: readonly DocumentRecord[], visit: Pick<Visit, 'sharedDocumentIds'> | null): ID[] {
+  const forVisit = new Set(visit?.sharedDocumentIds ?? []);
+  return shareableReports(documents).filter((d) => forVisit.has(d.id)).map((d) => d.id);
+}
+
 /**
- * What the share dialog ticks to start with: the reports chosen for the planned visit, in list
- * order (only those that can be shared); with no visit planned, the last twelve months.
+ * What the share dialog ticks to start with: the reports chosen for the planned visit. With no
+ * visit planned, or none of its reports chosen (or none that can be shared), the last twelve months.
  */
 export function initialReportIds(documents: readonly DocumentRecord[], today: ISODate, visit: Pick<Visit, 'sharedDocumentIds'> | null): ID[] {
-  if (!visit) return defaultReportIds(documents, today);
-  const forVisit = new Set(visit.sharedDocumentIds);
-  return shareableReports(documents).filter((d) => forVisit.has(d.id)).map((d) => d.id);
+  const forVisit = reportsForVisit(documents, visit);
+  return forVisit.length > 0 ? forVisit : defaultReportIds(documents, today);
 }
 
 export interface ReportSources {

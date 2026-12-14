@@ -86,6 +86,16 @@ describe('choosing the reports', () => {
     );
   });
 
+  it('with a visit planned but no reports chosen for it, the last 12 months are ticked', async () => {
+    const s = make();
+    const visit = (await s.visits.next(IDS.ramesh))!;
+    await s.visits.setSharedDocuments(visit.id, []);
+    const dialog = await openDialog(s);
+    const defaults = defaultReportIds(await s.documents.list(IDS.ramesh), TODAY);
+    expect(within(dialog).getByText(/^The last 12 months are ticked\./)).toBeInTheDocument();
+    expect(within(dialog).getByText(new RegExp(`^${defaults.length} reports? chosen`))).toBeInTheDocument();
+  });
+
   it('None leaves the passport and the visit brief only; All takes every report', async () => {
     const s = make();
     const dialog = await openDialog(s);
@@ -211,7 +221,9 @@ describe('what goes into a report', () => {
     expect(defaultReportIds(documents, TODAY)).toEqual(['rx', 'lab']);
     // A planned visit decides instead: its reports, in list order, only those that can be shared.
     expect(initialReportIds(documents, TODAY, { sharedDocumentIds: ['old', 'pending', 'lab'] })).toEqual(['lab', 'old']);
-    expect(initialReportIds(documents, TODAY, { sharedDocumentIds: [] })).toEqual([]);
+    // A visit with no reports chosen, or only ones that cannot be shared: the last 12 months.
+    expect(initialReportIds(documents, TODAY, { sharedDocumentIds: [] })).toEqual(['rx', 'lab']);
+    expect(initialReportIds(documents, TODAY, { sharedDocumentIds: ['pending', 'pack'] })).toEqual(['rx', 'lab']);
 
     const out = buildSharedReports({ documents, labs: [lab('lab', 'checked', 6.1), lab('lab', 'read', 6.4), lab('lab', 'corrected', 5.9)], lines, prescribers }, ['lab', 'rx', 'pending']);
     expect(out.map((r) => r.documentId)).toEqual(['rx', 'lab']);

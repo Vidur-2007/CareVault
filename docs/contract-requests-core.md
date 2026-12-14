@@ -117,7 +117,7 @@ Each change is additive. Core, the mock and the UI follow it in the same branch.
 - `sharing.open` returns a `SharedPassport`. Links made earlier open with `reports: null`.
 
 **Rules (src/contract/visitShare.ts, shared by core and the mock):**
-- A report can be shared when its owner is settled, it is filed, and it is not a pack photo. Reports are listed newest first, with undated ones last. The dialog starts with the reports chosen for the planned visit (`initialReportIds`). With no visit planned, it starts with the reports dated in the last 365 days.
+- A report can be shared when its owner is settled, it is filed, and it is not a pack photo. Reports are listed newest first, with undated ones last. The dialog starts with the reports chosen for the planned visit (`initialReportIds`). With no visit planned, or no shareable reports chosen for it, it starts with the reports dated in the last 365 days.
 - Only checked or corrected lab values go in. Unchecked ones are counted. Original files never go in.
 - `MAX_SHARE_CHARS` equals the server's `MAX_CIPHERTEXT_CHARS` (200 KB), and a test keeps them equal. Links last 1, 3 or 7 days.
 
