@@ -22,7 +22,7 @@ export function TopNav({ items, right }: { items: NavItem[]; right?: ReactNode }
                   className={({ isActive }) =>
                     cx(
                       'inline-flex min-h-12 items-center rounded-full px-3.5 text-[17px] font-medium transition-colors lg:px-5',
-                      isActive ? 'bg-teal-tint font-semibold text-teal-ink' : 'text-ink-2 hover:bg-surface-muted hover:text-ink',
+                      isActive ? 'bg-surface-muted font-semibold text-ink' : 'text-ink-2 hover:bg-surface-muted hover:text-ink',
                     )
                   }
                 >

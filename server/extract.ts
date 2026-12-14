@@ -20,6 +20,9 @@ export const SYSTEM_INSTRUCTION = [
   'Do not give advice, a diagnosis or an opinion.',
   'ingredients: name, strength and unit exactly as printed, per tablet or capsule.',
   'dosesPerDay: the number of dose units per day only if it is written (1-0-1 is 2). Otherwise null.',
+  'timing: when each medicine is taken, only if it is written. slots: the meals it is taken before or after, or bedtime',
+  '(1-0-1 after food is after_breakfast and after_dinner). days: only when it is not every day (alternate days, a weekday).',
+  'asNeeded: true for SOS, when required or if pain. Use null for timing when nothing is written.',
   'documentDate: the date of the document as YYYY-MM-DD, or null. Never a manufacturing or expiry date.',
   'rawText: all the text you can read, line by line.',
 ].join(' ');
@@ -53,6 +56,18 @@ export const RESPONSE_SCHEMA = {
           form: { type: 'string', enum: ['tablet', 'capsule', 'syrup', 'other'] },
           dosesPerDay: { type: ['number', 'null'] },
           instruction: { type: 'string' },
+          timing: {
+            type: ['object', 'null'],
+            properties: {
+              slots: {
+                type: 'array',
+                items: { type: 'string', enum: ['before_breakfast', 'after_breakfast', 'before_lunch', 'after_lunch', 'before_dinner', 'after_dinner', 'bedtime'] },
+              },
+              days: { type: 'array', items: { type: 'string', enum: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] } },
+              asNeeded: { type: 'boolean' },
+            },
+            required: ['slots', 'days', 'asNeeded'],
+          },
           warnings: { type: 'array', items: { type: 'string' } },
         },
         required: ['productName', 'ingredients', 'form', 'dosesPerDay', 'instruction', 'warnings'],

@@ -5,7 +5,7 @@ import { formatDate } from '../../lib/format';
 import { KIND_LABEL, sourceLabel } from '../../lib/labels';
 import { pronounsFor } from '../../lib/pronouns';
 
-export const ASK_FOOTER = 'Answers come from the records on this device. CareVault does not give medical advice.';
+export const ASK_FOOTER = 'Answers come only from this profile\'s records.';
 export const NOT_UNDERSTOOD = 'CareVault can search your records by test, doctor, place and date. Try:';
 
 /** The example chips, with the medicines question in the profile's words. */

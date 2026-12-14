@@ -3,6 +3,7 @@
 // use is not confirmed) is always shown, and in print it continues on further pages rather than
 // being cut: nothing here has a fixed height or hides overflow.
 import type { ReactNode } from 'react';
+import { asNeededOnly, describeSchedule, onGrid } from '../../contract/schedule';
 import type { Passport, RoutineSource } from '../../contract/types';
 import { cx } from '../lib/cx';
 import { formatDate, formatLongDate, formatShortDate, formatTime, formatWeekday } from '../lib/format';
@@ -11,6 +12,8 @@ import { KIND_LABEL } from '../lib/labels';
 import { Logo } from './Logo';
 import { Pill } from './Pill';
 import type { PillTone } from './pills';
+import { WeekGrid } from './WeekGrid';
+import { amountOf } from './weekGridText';
 
 export const PASSPORT_DISCLAIMER =
   'Prepared by the patient or a family caregiver from what they entered and confirmed. It is not a clinical record and gives no medical advice. Please verify medicines with a pharmacist or the prescriber.';
@@ -131,6 +134,8 @@ export function PassportView({ passport: p, revision, qr, headingLevel = 1, clas
         </Section>
       )}
 
+      <WeekSchedule medicines={p.currentMedicines} />
+
       <Section id="pp-current" title="Medicines reported as taken">
         {p.currentMedicines.length === 0 ? (
           <p className="text-ink-3">No medicine is reported as taken.</p>
@@ -150,6 +155,7 @@ export function PassportView({ passport: p, revision, qr, headingLevel = 1, clas
                   <th scope="row" className="py-2.5 pr-3 text-left font-normal max-sm:col-span-2 max-sm:py-0.5 print:py-1">
                     <span className="block font-semibold text-ink">{m.productName}</span>
                     {addsToName(m) && <span className="block text-secondary text-ink-3 print:text-[8.5pt]">{m.ingredientsText}</span>}
+                    {m.reason && <span className="block text-secondary text-ink-2 print:text-[8.5pt]">For: {m.reason}</span>}
                   </th>
                   <td className="py-2.5 pr-3 max-sm:py-0.5 print:py-1">{m.instruction || 'Not entered'}</td>
                   <td className="py-2.5 pr-3 max-sm:py-0.5 print:py-1">{m.prescriberName ?? 'No prescriber'}</td>
@@ -248,5 +254,43 @@ export function PassportView({ passport: p, revision, qr, headingLevel = 1, clas
 
       <footer className="mt-10 border-t border-line pt-4 text-secondary text-ink-3 print:mt-5 print:pt-2 print:text-[8pt]">{PASSPORT_DISCLAIMER}</footer>
     </article>
+  );
+}
+
+/**
+ * The week of the medicines reported as taken. Medicines without confirmed times (and every
+ * medicine on a passport frozen before times were recorded) are listed under it, never dropped.
+ */
+function WeekSchedule({ medicines }: { medicines: Passport['currentMedicines'] }) {
+  if (medicines.length === 0) return null;
+  const grid = medicines.filter((m) => onGrid(m.schedule));
+  const asNeeded = medicines.filter((m) => asNeededOnly(m.schedule));
+  const unset = medicines.filter((m) => !onGrid(m.schedule) && !asNeededOnly(m.schedule));
+  return (
+    <Section id="pp-week" title="Medicines this week">
+      {grid.length > 0 && (
+        <WeekGrid medicines={grid.map((m, i) => ({ key: `${i}-${m.productName}`, name: m.productName, amount: amountOf(m.instruction), schedule: m.schedule! }))} />
+      )}
+      {(asNeeded.length > 0 || unset.length > 0) && (
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 print:mt-2 print:grid-cols-2 print:gap-2">
+          {asNeeded.length > 0 && (
+            <div className="break-inside-avoid">
+              <h3 className="text-secondary font-semibold text-ink-3 print:text-[8.5pt]">Only when needed</h3>
+              <ul className="mt-1">{asNeeded.map((m, i) => <li key={i}><span className="font-semibold text-ink">{m.productName}</span>{m.instruction && <span>: {m.instruction}</span>}</li>)}</ul>
+            </div>
+          )}
+          {unset.length > 0 && (
+            <div className="break-inside-avoid">
+              <h3 className="text-secondary font-semibold text-ink-3 print:text-[8.5pt]">Times not confirmed</h3>
+              <ul className="mt-1">
+                {unset.map((m, i) => (
+                  <li key={i}><span className="font-semibold text-ink">{m.productName}</span>: {m.instruction || (m.schedule ? describeSchedule(m.schedule) : 'not entered')}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </Section>
   );
 }

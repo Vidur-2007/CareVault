@@ -2,6 +2,7 @@
 // Simple, deterministic versions of the core rules; the real ones live in src/core.
 import * as T from '../../../contract/types';
 import { lineReviewed } from '../../../contract/review';
+import { cleanSchedule, proposeSchedule } from '../../../contract/schedule';
 import type { MockCtx, StoredProposal } from './state';
 import { ACTIVE_FOR_REVIEW, changeNote, firstWord, identical, ingredientKey, isMass, longDate, norm, round3, toMg } from './text';
 
@@ -50,6 +51,7 @@ export function createEntry(
   const m: T.RoutineMedicine = {
     productName: input.productName, ingredients: structuredClone(input.ingredients), form: input.form,
     dosesPerDay: input.dosesPerDay, instruction: input.instruction,
+    schedule: input.schedule ? cleanSchedule(input.schedule) : null, reason: input.reason?.trim() || null,
     id: ctx.newId(), profileId, status, source, prescriberId, sourceDocumentId: documentId, replacedByMedicineId: null,
     lastConfirmedAt: status === 'taking' ? at : null, legacyStatus: null, legacyReviewPending: false, createdAt: at, updatedAt: at,
   };
@@ -178,7 +180,8 @@ export function rebuildLines(ctx: MockCtx, documentId: T.ID): T.PrescriptionLine
     return {
       id: previous.find((p) => p.lineIndex === l.lineIndex)?.id ?? ctx.newId(),
       documentId, lineIndex: l.lineIndex, productName: l.productName, ingredients: l.ingredients, form: l.form,
-      dosesPerDay: l.dosesPerDay, instruction: l.instruction, verified: lineVerified(l.lineIndex, evidence),
+      dosesPerDay: l.dosesPerDay, instruction: l.instruction, ...(l.schedule ? { schedule: cleanSchedule(l.schedule) } : {}),
+      verified: lineVerified(l.lineIndex, evidence),
     };
   });
   ctx.state.lines = [...ctx.state.lines.filter((l) => l.documentId !== documentId), ...lines];
@@ -357,8 +360,9 @@ export function decide(
     const eventsBefore = state.events.length;
     const line = r.line;
     const med = r.medicine ? state.routine.find((m) => m.id === r.medicine!.id) ?? null : null;
-    const fromLine = (status: T.RoutineStatus) =>
-      createEntry(ctx, p.profileId, line!, status, 'from_prescription', p.prescriberId, p.documentId);
+    // As set in Check the values, or proposed from the instruction and left for the family to confirm.
+    const fromLine = (status: T.RoutineStatus, reason: string | null = null) =>
+      createEntry(ctx, p.profileId, { ...line!, schedule: line!.schedule ?? proposeSchedule(line!.instruction, line!.dosesPerDay), reason }, status, 'from_prescription', p.prescriberId, p.documentId);
 
     switch (choice) {
       case 'started': {
@@ -374,7 +378,7 @@ export function decide(
         break;
       }
       case 'started_new': {
-        const m = fromLine('taking');
+        const m = fromLine('taking', med?.reason ?? null);
         if (med) {
           const before = structuredClone(med);
           Object.assign(med, { status: 'stopped', replacedByMedicineId: m.id, updatedAt: at });

@@ -138,7 +138,7 @@ export function DetailsStep({ record, candidate: found, notice, resumed = false,
       )}
 
       {askOwner && (ownerSettled ? (
-        <p role="status" className="rounded-panel bg-teal-tint px-4 py-3 font-semibold text-teal-ink">Noted: it is {profile!.name}&rsquo;s record.</p>
+        <p role="status" className="rounded-panel bg-grey-tint px-4 py-3 font-semibold text-ink">Noted: it is {profile!.name}&rsquo;s record.</p>
       ) : (
         <OwnerQuestion
           id="add-patient"

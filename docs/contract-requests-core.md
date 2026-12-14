@@ -79,3 +79,30 @@ Each change is additive, except where it says otherwise. Core, the mock and the 
 **Fixtures:** the sample documents carry the real SHA-256 of their PDFs, so uploading one again is recognised.
 
 **`vite.config.ts` and `package.json`:** the Tesseract.js worker, engine and English data are served at `/ocr` and cached after first use; build tools moved to `devDependencies`. PaddleOCR.js is now for the developer benchmark only, because it fetches its models from another server.
+
+## 5. The week schedule, why it was prescribed, and the Ask assistant (applied 2026-12-12, both sides together)
+
+Each change is additive. Core, the mock and the UI follow it in the same branch.
+
+**Types**
+- `MealSlot` (before or after breakfast, lunch or dinner, and bedtime), `Weekday` and `MedicineSchedule { slots, days, asNeeded, confirmed }`.
+- `RoutineMedicine` gains `schedule` and `reason` (200 characters at most), and `RoutineMedicineInput` takes both. `ExtractedLine` and `PrescriptionLine` gain an optional `schedule`.
+- `Passport.currentMedicines` gains `medicineId`, `schedule` and `reason`. All three are absent on older snapshots, which list every medicine under "Times not confirmed" instead of on the grid.
+- `AssistantAnswer`: the model's short text, or `withheld` when it reads as advice, then the prescription quotes with their records, the records used, duplicate ingredients, and the fixed closing line.
+
+**Rules** live in `src/contract/schedule.ts` and `src/contract/assistant.ts`.
+- `proposeSchedule` reads the times from an instruction ("1-0-1", "BD after food", "HS", "SOS", "alternate days"). It never returns a confirmed schedule.
+- `buildChunks` and `pickChunks` choose the records sent. `readsAsAdvice` decides when the model's words are withheld, and `assembleAnswer` builds the answer from the records themselves.
+
+**Behaviour**
+- A schedule is confirmed only when the user sets it, on the prescription step, the medicine's page or the passport. A schedule read from the paper or by the cloud reader is a suggestion.
+- A change of times or reason is recorded in the history like any other edit, and can be undone.
+- `prescriptions.save` keeps each line's schedule. A new entry from a line takes it, or a suggestion from the instruction.
+
+**Services**
+- `records.askAssistant(profileId, question)` rejects with `cloud_consent_required` until `settings.setAssistantAllowed(true)`, a switch separate from cloud reading. It rejects with `not_configured` when the server has no model or access code.
+- `settings.get` adds `assistantAllowed`.
+
+**Storage:** Dexie schema 6. Stored medicines get an unconfirmed suggestion and an empty reason, and backups do the same on restore.
+
+**Server:** `POST /api/ask` uses the same Gemini key, model, access code and limits as `/api/extract`. It takes at most 80 records of this profile's own data, stores nothing, and returns only record ids that were sent. The cloud reader's schema gains an optional `timing`.

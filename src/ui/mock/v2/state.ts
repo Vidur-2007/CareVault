@@ -1,5 +1,6 @@
 // In-memory tables for the v2 mock, seeded from the frozen v2 sample case.
 import { IDS, sampleCase } from '../../../contract/fixtures/sampleCase';
+import { proposeSchedule } from '../../../contract/schedule';
 import type * as T from '../../../contract/types';
 import { wrapV1Passport } from './migrate';
 
@@ -42,7 +43,7 @@ export interface MockState {
   shares: StoredShare[];
   /** Per-profile routine revision. */
   revisions: Map<T.ID, number>;
-  settings: { cloudReadingAllowed: boolean; cloudCodeSaved: boolean; lastBackupAt: T.ISODateTime | null };
+  settings: { cloudReadingAllowed: boolean; assistantAllowed: boolean; cloudCodeSaved: boolean; lastBackupAt: T.ISODateTime | null };
   gmail: { connected: boolean; imported: Set<string> };
 }
 
@@ -59,7 +60,7 @@ export function emptyState(): MockState {
   return {
     profiles: [], prescribers: [], documents: [], files: new Map(), fileNames: new Map(), lines: [], evidence: [],
     savedInput: new Map(), routine: [], events: [], health: [], visits: [], labResults: [], proposals: [], snapshots: [], shares: [],
-    revisions: new Map(), settings: { cloudReadingAllowed: false, cloudCodeSaved: false, lastBackupAt: null }, gmail: { connected: false, imported: new Set() },
+    revisions: new Map(), settings: { cloudReadingAllowed: false, assistantAllowed: false, cloudCodeSaved: false, lastBackupAt: null }, gmail: { connected: false, imported: new Set() },
   };
 }
 
@@ -90,7 +91,8 @@ export function seedSample(state: MockState): T.Profile {
     state.documents.push(...c.documents);
     state.lines.push(...c.lines);
     state.evidence.push(...c.evidence);
-    state.routine.push(...c.routine);
+    // As in core: the packs' times are proposed from their instructions, not confirmed.
+    state.routine.push(...c.routine.map((m) => (m.schedule === undefined ? { ...m, schedule: proposeSchedule(m.instruction, m.dosesPerDay), reason: m.reason ?? null } : { ...m, reason: m.reason ?? null })));
     state.labResults.push(...c.labResults);
     state.events.push(...c.events);
     state.health.push(...c.health);

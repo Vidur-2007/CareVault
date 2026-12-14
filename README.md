@@ -68,11 +68,12 @@ Every screen, at desktop and phone size, is in [docs/screenshots/](docs/screensh
 
 Records live **only in the browser on your device** (IndexedDB). There is no account and no cloud database of records.
 
-They leave the device in exactly three cases, each behind an explicit action and announced while it happens:
+They leave the device in exactly four cases, each behind an explicit action and announced while it happens:
 
 | When | What leaves the device | Safeguards |
 | --- | --- | --- |
 | **Cloud reading of one page** | That one page, only when it was too hard to read on the device | Off by default: you are asked each time. It can be set to "send without asking" in Settings; a notice still shows on every send. The server forwards the page to the reader and stores nothing. Every value read is still checked by you. |
+| **The Ask assistant** | The records of the open profile that match the question (medicines, their change history, prescription lines, checked lab values, allergies and conditions), as short text | Off by default, with its own switch in Settings, separate from cloud reading. Needs the same access code. The server forwards them to the model and stores nothing. The model's words are shown only if they do not read as advice to start, stop or change a medicine; the quotes, links and duplicate-ingredient notes are built on the device from the records themselves. |
 | **Gmail import** | Read-only requests from this browser to Google's Gmail API, returning the report PDFs you choose | Read-only access for this session only. The token stays in the browser's memory. Nothing passes through CareVault's server. |
 | **Sharing a passport** | One passport snapshot, **encrypted on the device first** (AES-GCM) | The key is only in the link after `#`, which browsers never send to a server. The server stores ciphertext it cannot read. Links expire after 2, 8 or 24 hours and can be revoked. |
 
@@ -102,13 +103,14 @@ npm run dev:server   # the API on http://localhost:8787
 npm run dev          # the app; /api is proxied to the server
 ```
 
-The app works without any keys. Cloud reading, sharing and Gmail import need their settings in `.env` (`GEMINI_API_KEY`, `GEMINI_MODEL`, `EXTRACT_ACCESS_CODE`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `VITE_GOOGLE_CLIENT_ID`). Without them those three features say they are not set up, and everything else keeps working. On your own machine, `SHARE_STORE=local` makes share links work without Supabase: they are kept in `.carevault-local/shares.json`, which git ignores. Never commit a real `.env`.
+The app works without any keys. Cloud reading, the Ask assistant, sharing and Gmail import need their settings in `.env` (`GEMINI_API_KEY`, `GEMINI_MODEL`, `EXTRACT_ACCESS_CODE`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `VITE_GOOGLE_CLIENT_ID`). Without them those features say they are not set up, and everything else keeps working. On your own machine, `SHARE_STORE=local` makes share links work without Supabase: they are kept in `.carevault-local/shares.json`, which git ignores. Never commit a real `.env`.
 
 **Production build:** `npm run build`, then `npm start` serves the app and the API on `PORT` (default 8787).
 
 **Before putting it on the internet:**
 
-- `EXTRACT_ACCESS_CODE` (12 characters or more) is required for cloud reading: each page costs money, so the server refuses anyone without the code. Each person enters it once in Settings, under Cloud reading.
+- `EXTRACT_ACCESS_CODE` (12 characters or more) is required for cloud reading and the Ask assistant (`POST /api/ask`, same Gemini key and model): each call costs money, so the server refuses anyone without the code. Each person enters it once in Settings, under Cloud reading.
+- The assistant shares the cloud-reading limits: `EXTRACT_PER_HOUR` and `EXTRACT_PER_DAY` count questions and pages together.
 - `TRUSTED_PROXIES` is the number of proxies in front of the server (usually 1 on a hosting platform). Left out, the `x-forwarded-for` header is ignored and the limits count the address that connects.
 - `EXTRACT_PER_HOUR` (per caller, default 30) and `EXTRACT_PER_DAY` (everyone together, default 300) bound the cost of cloud reading.
 - Serve it over HTTPS. The server sends a content security policy and the other security headers itself.

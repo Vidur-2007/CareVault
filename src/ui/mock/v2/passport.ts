@@ -111,6 +111,9 @@ export function livePassport(ctx: MockCtx, profileId: T.ID): T.Passport {
       source: m.source,
       lastConfirmedOn: m.lastConfirmedAt ? localDay(m.lastConfirmedAt) : null,
       ...paperOf(m),
+      medicineId: m.id,
+      schedule: m.schedule ?? null,
+      reason: m.reason ?? null,
     })),
     unconfirmed,
     unresolved: unresolvedLines({

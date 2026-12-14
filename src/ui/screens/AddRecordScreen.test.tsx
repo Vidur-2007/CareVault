@@ -197,6 +197,39 @@ describe('add a record: the demo prescription and Check the values', () => {
     expect((await services.prescriptions.lines(doc.id)).find((l) => l.lineIndex === 3)?.verified).toBe(false);
   });
 
+  it('each medicine on the prescription gets its times: suggested from the paper, set here, and saved with the line', async () => {
+    const { services } = await toCheckStep();
+    for (const name of ['Amlodipine 10 mg', 'Telmisartan 80 mg', 'Rosuvastatin 10 mg']) {
+      await userEvent.click(within(card(name)).getByRole('button', { name: 'This line matches the paper' }));
+    }
+    await userEvent.click(within(screen.getByRole('article', { name: /^Aspirin/ })).getByRole('button', { name: 'The rest matches the paper' }));
+    await userEvent.click(within(screen.getByRole('article', { name: /^Aspirin/ })).getByRole('button', { name: 'Keep as unknown' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save the checks and continue' }));
+    expect(await h1('Save the prescription')).toBeInTheDocument();
+
+    const rows = screen.getAllByText('When taken:');
+    expect(rows).toHaveLength(4);
+    await userEvent.click(screen.getByRole('button', { name: 'Set the times for Amlodipine 10 mg' }));
+    const editor = screen.getByRole('group', { name: 'When is Amlodipine 10 mg taken?' });
+    await userEvent.click(within(editor).getByRole('button', { name: 'At set times' }));
+    for (const b of within(editor).queryAllByRole('button', { pressed: true })) if (!['At set times', 'Every day'].includes(b.textContent ?? '')) await userEvent.click(b);
+    // A times choice needs a time.
+    await userEvent.click(screen.getByRole('button', { name: 'Use these times' }));
+    expect(within(editor).getByRole('alert')).toHaveTextContent('Choose at least one time');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Before breakfast' }));
+    await userEvent.click(within(editor).getByRole('button', { name: 'Bedtime' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Use these times' }));
+    expect(screen.getByText('Before breakfast and bedtime, every day')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save prescription' }));
+    await screen.findByText(/Prescription saved/);
+    const doc = (await services.documents.list(IDS.ramesh)).find((d) => d.clinicalDate === '2026-11-13')!;
+    const lines = await services.prescriptions.lines(doc.id);
+    expect(lines.find((l) => l.productName === 'Amlodipine 10 mg')?.schedule).toEqual({ slots: ['before_breakfast', 'bedtime'], days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], asNeeded: false, confirmed: true });
+    // The others keep only a suggestion: nothing the user did not set is marked as confirmed.
+    expect(lines.filter((l) => l.productName !== 'Amlodipine 10 mg').every((l) => !l.schedule?.confirmed)).toBe(true);
+  });
+
   it('"Check later" keeps the answers given, and the record page takes the user back to finish', async () => {
     const { services, router } = await toCheckStep();
     await userEvent.click(within(card('Amlodipine 10 mg')).getByRole('button', { name: 'This line matches the paper' }));

@@ -1,4 +1,4 @@
-import { Folder, House, IdCard } from 'lucide-react';
+import { Folder, House, IdCard, MessageCircleQuestion, Settings } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 export interface NavItem {
@@ -9,11 +9,13 @@ export interface NavItem {
   end?: boolean;
 }
 
-/** The three sections. Settings is in the profile menu; Ask (/ask) is not offered in this release. */
+/** The sections, in the top bar on desktop and the tab bar on phones. */
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Home', icon: House, end: true },
   { to: '/records', label: 'Records', icon: Folder },
   { to: '/passport', label: 'Passport', icon: IdCard },
+  { to: '/ask', label: 'Ask', icon: MessageCircleQuestion },
+  { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
 /** A record, medicine or snapshot belongs to one profile: after a switch, show its section instead. */

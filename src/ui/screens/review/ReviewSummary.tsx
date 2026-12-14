@@ -24,7 +24,7 @@ export const ReviewSummary = forwardRef<HTMLHeadingElement, { items: SummaryItem
     return (
       <Card as="section" aria-labelledby="review-summary-title">
         <h2 id="review-summary-title" ref={ref} tabIndex={-1} className="flex items-center gap-2 font-sans text-card-sm font-semibold outline-none">
-          <CircleCheck aria-hidden className="size-6 text-teal" />
+          <CircleCheck aria-hidden className="size-6 text-ink-3" />
           Your choices are saved
         </h2>
         <ul className="mt-4 flex flex-col gap-2" aria-label="What changed">

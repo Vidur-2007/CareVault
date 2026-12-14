@@ -75,7 +75,7 @@ describe('Welcome screen', () => {
     renderWelcome();
     expect(await screen.findByRole('heading', { level: 1, name: 'Welcome to CareVault' })).toBeInTheDocument();
     expect(document.title).toBe('Welcome · CareVault');
-    expect(screen.getByText(/stays on this device/)).toBeInTheDocument();
+    expect(screen.getByText(/Kept on this device. Records are sent only if you allow cloud reading or the Ask assistant/)).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'How it works' })).getAllByRole('listitem')).toHaveLength(3);
     expect(screen.getByRole('button', { name: 'Try the sample profiles' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create a profile' })).toBeInTheDocument();
@@ -132,8 +132,12 @@ describe('Welcome screen', () => {
 
   it('"Add a profile" opens the form straight away, with a way back', async () => {
     renderWelcome('/welcome?new=profile', true);
-    expect(await screen.findByRole('heading', { level: 2, name: 'Create a profile' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Add a profile' })).toBeInTheDocument();
     expect(screen.getByLabelText('Their name')).toHaveFocus();
+    // Only the form: not the welcome text, the steps or the sample profiles.
+    expect(screen.queryByRole('heading', { name: 'Welcome to CareVault' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'How it works' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try the sample profiles' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Back to Home' })).toHaveAttribute('href', '/');
     expect(document.title).toBe('Add a profile · CareVault');
   });

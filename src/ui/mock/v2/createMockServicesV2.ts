@@ -9,12 +9,15 @@
 //     'cloud_consent'  reading.read rejects with 'cloud_consent_required' unless allowCloud
 //                      (then it reads with the cloud engine, every field needing verification);
 //     'verification'   every routine write that takes values from a document rejects with
-//                      'verification_required'.
+//                      'verification_required';
+//     'assistant'      records.askAssistant rejects with 'network'.
 // - "Today" is todayFor(profileId, device date): the sample profiles stay on 14 Nov 2026.
 // Reading scenarios are chosen by file name: see ./reading.ts.
 import type { CareVaultServices } from '../../../contract/services';
 import { SAMPLE_DOCUMENT_FILES, SAMPLE_TODAY } from '../../../contract/fixtures/sampleCase';
 import { todayFor } from '../../../contract/today';
+import { cleanSchedule, describeSchedule } from '../../../contract/schedule';
+import { assembleAnswer, buildChunks, medicinesNamed, pickChunks } from '../../../contract/assistant';
 import { applyLabDecision, labFromInput, labOrder, mergeReadResults, parseLabLines } from '../../../contract/labs';
 import { mockLabText } from './labText';
 import * as T from '../../../contract/types';
@@ -44,7 +47,7 @@ type Group =
   | 'profiles' | 'documents' | 'reading' | 'prescriptions' | 'routine' | 'health' | 'attention' | 'records'
   | 'visits' | 'passport' | 'sharing' | 'gmail' | 'backup' | 'settings' | 'labs' | 'device';
 
-type Special = 'stale' | 'locked' | 'cloud_consent' | 'verification';
+type Special = 'stale' | 'locked' | 'cloud_consent' | 'verification' | 'assistant';
 
 function readFailSwitch(): string | null {
   try {
@@ -442,9 +445,19 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
       update: (id, patch) => write('routine', () => {
         const m = getMedicine(ctx, id);
         const before = clone(m);
-        Object.assign(m, clone(patch), { updatedAt: ctx.now() });
+        const tidy: Partial<T.RoutineMedicineInput> = { ...clone(patch) };
+        if ('schedule' in patch) tidy.schedule = patch.schedule ? cleanSchedule(patch.schedule) : null;
+        if ('reason' in patch) {
+          tidy.reason = patch.reason?.trim().replace(/\s+/g, ' ') || null;
+          if ((tidy.reason ?? '').length > 200) throw new T.ServiceError('unknown', 'Please keep the reason short.');
+        }
+        Object.assign(m, tidy, { updatedAt: ctx.now() });
         if (JSON.stringify({ ...before, updatedAt: '' }) !== JSON.stringify({ ...m, updatedAt: '' })) {
-          recordEvent(ctx, m, 'changed', changeNote(before, m), before);
+          const core = (x: T.RoutineMedicine) => JSON.stringify([x.productName, x.ingredients, x.form, x.dosesPerDay, x.instruction]);
+          const parts = [core(before) !== core(m) ? changeNote(before, m) : ''];
+          if (JSON.stringify(before.schedule ?? null) !== JSON.stringify(m.schedule ?? null)) parts.push(m.schedule ? `When taken: ${describeSchedule(m.schedule)}` : 'When taken: not known');
+          if ((before.reason ?? null) !== (m.reason ?? null)) parts.push(m.reason ? `Prescribed for: ${m.reason}` : 'Reason removed');
+          recordEvent(ctx, m, 'changed', parts.filter(Boolean).join('; '), before);
         } else m.updatedAt = before.updatedAt;
         return m;
       }),
@@ -587,6 +600,33 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
     records: {
       search: (profileId, query) => read('records', () => searchRecords(ctx, profileId, query)),
       ask: (profileId, question) => read('records', () => ask(ctx, profileId, question)),
+      // No model in the mock: a fixed answer quoting the medicines the question names.
+      askAssistant: (profileId, question) => read('records', () => {
+        getProfile(ctx, profileId);
+        const text = question.trim().replace(/\s+/g, ' ');
+        if (!text) throw new T.ServiceError('unknown', 'Please type a question.');
+        if (!state.settings.assistantAllowed) throw new T.ServiceError('cloud_consent_required', 'Turn on the assistant first. It sends records to the server to answer.');
+        if (on('assistant')) throw new T.ServiceError('network', 'The assistant could not be reached. Check the connection and try again.');
+        const documents = ownDocuments(ctx, profileId);
+        const own = new Set(documents.map((d) => d.id));
+        const routine = state.routine.filter((m) => m.profileId === profileId);
+        const data = {
+          routine, documents,
+          events: state.events.filter((e) => e.profileId === profileId),
+          lines: state.lines.filter((l) => own.has(l.documentId)),
+          prescribers: state.prescribers.filter((p) => p.profileId === profileId),
+          labs: state.labResults.filter((r) => r.profileId === profileId),
+          health: state.health.filter((h) => h.profileId === profileId),
+        };
+        const sent = pickChunks(text, buildChunks(data));
+        const named = medicinesNamed(text, routine);
+        const used = sent.filter((c) => c.medicineId !== null && named.some((m) => m.id === c.medicineId) && c.id.startsWith('m'));
+        const answer = named.length === 0
+          ? 'The records do not say.'
+          : named.map((m) => `${m.productName}: the record says "${m.instruction || 'no instruction'}".`).join(' ');
+        const totals = ingredientTotals(ctx, profileId).map((t) => ({ ingredient: t.ingredient, medicines: routine.filter((m) => t.parts.some((p) => p.medicineId === m.id)) }));
+        return assembleAnswer({ question: text, reply: { answer, usedRecordIds: used.map((c) => c.id) }, sent, data, duplicates: totals });
+      }),
     },
 
     visits: {
@@ -763,6 +803,9 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
       get: () => read('settings', () => state.settings),
       setCloudReadingAllowed: (value) => write('settings', () => {
         state.settings.cloudReadingAllowed = value;
+      }),
+      setAssistantAllowed: (value) => write('settings', () => {
+        state.settings.assistantAllowed = value;
       }),
       setCloudCode: (code) => write('settings', () => {
         state.settings.cloudCodeSaved = Boolean(code?.trim());

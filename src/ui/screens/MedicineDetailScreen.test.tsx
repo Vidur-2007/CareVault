@@ -35,8 +35,8 @@ describe('medicine detail', () => {
     // The status pill sits under the heading (the history also says "Replaced").
     expect(within(screen.getByRole('heading', { level: 1 }).parentElement!).getByText('Replaced')).toBeInTheDocument();
     expect(row('Source')).toHaveTextContent('Reported by Anjali');
-    expect(row('Doctor')).toHaveTextContent('Dr. Kavita Rao, Cardiology');
-    expect(await within(row('Source record') as HTMLElement).findByRole('link', { name: 'Cardiology prescription, 5 Aug 2026' })).toHaveAttribute('href', `/records/${IDS.documents.raoPrevious}`);
+    // The first line under the name is the prescription it came from, linked.
+    expect(await screen.findByRole('link', { name: 'Dr. Kavita Rao, Cardiology · 5 Aug 2026' })).toHaveAttribute('href', `/records/${IDS.documents.raoPrevious}`);
     expect(await within(row('Replaced by') as HTMLElement).findByRole('link', { name: 'Amlodipine 10 mg' })).toBeInTheDocument();
     const items = within(await screen.findByRole('list', { name: 'History, newest first' })).getAllByRole('listitem');
     expect(items[0]).toHaveTextContent('Replaced');
@@ -97,7 +97,7 @@ describe('medicine detail', () => {
     }, { status: 'taking', source: 'caregiver_reported', documentId: null });
     const { router } = renderMedicine(added.id, { services });
     await screen.findByRole('heading', { level: 1, name: 'Shelcal 500' });
-    expect(row('Source record')).toHaveTextContent('None');
+    expect(screen.getByText('No prescription added')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit Shelcal 500' });
@@ -131,7 +131,40 @@ describe('medicine detail', () => {
     await services.documents.remove(IDS.documents.menon);
     renderMedicine(M.metformin500, { services });
     await screen.findByRole('heading', { level: 1, name: 'Metformin 500 mg' });
-    expect(await within(row('Source record') as HTMLElement).findByText('The source record was removed')).toBeInTheDocument();
+    expect(await screen.findByText('The prescription was removed')).toBeInTheDocument();
+  });
+
+  it('sets when it is taken, from the suggestion, and why it was prescribed; both go into the history', async () => {
+    const { services } = renderMedicine(M.dolo650);
+    await screen.findByRole('heading', { level: 1, name: 'Dolo 650' });
+    const when = screen.getByRole('region', { name: 'When it is taken' });
+    expect(within(when).getByText('Not set. Suggested: After breakfast, after lunch and after dinner, every day.')).toBeInTheDocument();
+    await userEvent.click(within(when).getByRole('button', { name: 'Set the times' }));
+    // The suggestion is filled in; the family changes it to "only when needed".
+    expect(within(when).getAllByRole('button', { pressed: true }).map((b) => b.textContent)).toEqual(['At set times', 'After', 'After', 'After', 'Every day']);
+    await userEvent.click(within(when).getByRole('button', { name: 'Only when needed' }));
+    await userEvent.click(within(when).getByRole('button', { name: 'Save the times' }));
+    expect(await within(when).findByText('Only when needed')).toBeInTheDocument();
+    expect((await services.routine.get(M.dolo650)).schedule).toMatchObject({ asNeeded: true, confirmed: true });
+
+    const reason = screen.getByRole('region', { name: 'Why it was prescribed' });
+    expect(within(reason).getByText('Not added.')).toBeInTheDocument();
+    await userEvent.click(within(reason).getByRole('button', { name: 'Add' }));
+    await userEvent.type(within(reason).getByLabelText('Why it was prescribed'), 'Fever and body ache');
+    await userEvent.click(within(reason).getByRole('button', { name: 'Save' }));
+    expect(await within(reason).findByText('Fever and body ache')).toBeInTheDocument();
+    expect((await services.routine.get(M.dolo650)).reason).toBe('Fever and body ache');
+    await waitFor(() => expect(within(history()).getAllByRole('listitem')[0]).toHaveTextContent('Fever and body ache'));
+  });
+
+  it('a times choice needs at least one time', async () => {
+    renderMedicine(M.amlodipine10);
+    const when = await screen.findByRole('region', { name: 'When it is taken' });
+    expect(await within(when).findByText('After breakfast, every day')).toBeInTheDocument();
+    await userEvent.click(within(when).getByRole('button', { name: 'Change' }));
+    for (const b of within(when).getAllByRole('button', { pressed: true })) if (b.textContent === 'After') await userEvent.click(b);
+    await userEvent.click(within(when).getByRole('button', { name: 'Save the times' }));
+    expect(await within(when).findByText('Choose at least one time, or "Only when needed".')).toBeInTheDocument();
   });
 
   it('never shows another profile’s medicine', async () => {
@@ -157,7 +190,7 @@ describe('passport helpers', () => {
   it('validates a medicine typed by hand', () => {
     expect(validateMedicine(EMPTY_MEDICINE).errors.productName).toBeDefined();
     const ok = validateMedicine({ ...EMPTY_MEDICINE, productName: ' Dolo  650 ', ingredients: [{ name: 'Paracetamol', strength: '650', unit: 'mg' }], dosesPerDay: '3' });
-    expect(ok.input).toEqual({ productName: 'Dolo 650', ingredients: [{ name: 'paracetamol', strength: 650, unit: 'mg' }], form: 'tablet', dosesPerDay: 3, instruction: '' });
+    expect(ok.input).toEqual({ productName: 'Dolo 650', ingredients: [{ name: 'paracetamol', strength: 650, unit: 'mg' }], form: 'tablet', dosesPerDay: 3, instruction: '', schedule: null, reason: null });
     expect(validateMedicine({ ...EMPTY_MEDICINE, productName: 'X', ingredients: [{ name: 'a', strength: 'x', unit: 'mg' }] }).errors.ingredients?.[0]?.strength).toBeDefined();
     // An empty ingredient row is dropped: a name alone is enough.
     expect(validateMedicine({ ...EMPTY_MEDICINE, productName: 'Some syrup' }).input?.ingredients).toEqual([]);

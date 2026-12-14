@@ -12,6 +12,8 @@ import type {
   ID,
   IngredientTotal,
   LabResult,
+  MealSlot,
+  MedicineSchedule,
   PrescriptionLine,
   Prescriber,
   Profile,
@@ -231,29 +233,36 @@ function entry(e: Entry): RoutineMedicine {
 
 const mg = (name: string, strength: number) => [{ name, strength, unit: 'mg' as const }];
 
+/** Confirmed by the family, every day. The paracetamol packs are left for the family to set. */
+const daily = (...slots: MealSlot[]): MedicineSchedule => ({ slots, days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], asNeeded: false, confirmed: true });
+
 export const sampleRoutine: RoutineMedicine[] = [
   entry({
     id: M.amlodipine10, productName: 'Amlodipine 10 mg', ingredients: mg('amlodipine', 10),
     dosesPerDay: 1, instruction: '1 tablet, morning', status: 'taking', source: 'caregiver_reported',
     prescriberId: P.rao, sourceDocumentId: D.raoLatest, lastConfirmedAt: '2026-10-30T09:00:00+05:30',
+    schedule: daily('after_breakfast'),
     createdAt: '2026-10-30T09:00:00+05:30', updatedAt: '2026-10-30T09:00:00+05:30',
   }),
   entry({
     id: M.telmisartan40, productName: 'Telmisartan 40 mg', ingredients: mg('telmisartan', 40),
     dosesPerDay: 1, instruction: '1 tablet, morning', status: 'taking', source: 'caregiver_reported',
     prescriberId: P.rao, sourceDocumentId: D.raoPrevious, lastConfirmedAt: '2026-10-30T09:00:00+05:30',
+    schedule: daily('after_breakfast'),
     createdAt: '2026-08-07T10:00:00+05:30', updatedAt: '2026-10-30T09:00:00+05:30',
   }),
   entry({
     id: M.rosuvastatin10, productName: 'Rosuvastatin 10 mg', ingredients: mg('rosuvastatin', 10),
     dosesPerDay: 1, instruction: '1 tablet, night', status: 'taking', source: 'caregiver_reported',
     prescriberId: P.rao, sourceDocumentId: D.raoLatest, lastConfirmedAt: '2026-10-30T09:00:00+05:30',
+    schedule: daily('after_dinner'),
     createdAt: '2026-10-30T09:00:00+05:30', updatedAt: '2026-10-30T09:00:00+05:30',
   }),
   entry({
     id: M.metformin500, productName: 'Metformin 500 mg', ingredients: mg('metformin', 500),
     dosesPerDay: 2, instruction: '1 tablet, twice a day', status: 'taking', source: 'caregiver_reported',
     prescriberId: P.menon, sourceDocumentId: D.menon, lastConfirmedAt: '2026-07-20T09:00:00+05:30',
+    schedule: daily('after_breakfast', 'after_dinner'),
     createdAt: '2026-07-20T09:00:00+05:30', updatedAt: '2026-07-20T09:00:00+05:30',
   }),
   entry({
@@ -261,6 +270,7 @@ export const sampleRoutine: RoutineMedicine[] = [
     id: M.atorvastatin10, productName: 'Atorvastatin 10 mg', ingredients: mg('atorvastatin', 10),
     dosesPerDay: 1, instruction: '1 tablet, night', status: 'uncertain', source: 'caregiver_reported',
     prescriberId: P.rao, sourceDocumentId: D.raoPrevious, lastConfirmedAt: null,
+    schedule: daily('after_dinner'),
     createdAt: '2026-08-07T10:00:00+05:30', updatedAt: '2026-10-30T09:00:00+05:30',
   }),
   entry({
@@ -280,12 +290,14 @@ export const sampleRoutine: RoutineMedicine[] = [
     dosesPerDay: 1, instruction: '1 tablet, morning', status: 'stopped', source: 'caregiver_reported',
     prescriberId: P.rao, sourceDocumentId: D.raoPrevious, replacedByMedicineId: M.amlodipine10,
     lastConfirmedAt: '2026-08-07T10:00:00+05:30',
+    schedule: daily('after_breakfast'),
     createdAt: '2026-08-07T10:00:00+05:30', updatedAt: '2026-10-30T09:00:00+05:30',
   }),
   entry({
     id: M.pantoprazole40, productName: 'Pantoprazole 40 mg', ingredients: mg('pantoprazole', 40),
     dosesPerDay: 1, instruction: '1 tablet, before breakfast', status: 'stopped', source: 'caregiver_reported',
     prescriberId: null, sourceDocumentId: null, lastConfirmedAt: '2026-06-01T09:30:00+05:30',
+    schedule: daily('before_breakfast'),
     createdAt: '2026-06-01T09:30:00+05:30', updatedAt: '2026-08-05T19:00:00+05:30',
   }),
   entry({
@@ -293,6 +305,7 @@ export const sampleRoutine: RoutineMedicine[] = [
     ingredients: [{ name: 'levothyroxine', strength: 50, unit: 'mcg' }],
     dosesPerDay: 1, instruction: '1 tablet, before breakfast', status: 'taking', source: 'caregiver_reported',
     prescriberId: P.khan, sourceDocumentId: null, lastConfirmedAt: '2026-10-05T09:00:00+05:30',
+    schedule: daily('before_breakfast'),
     createdAt: '2026-10-05T09:00:00+05:30', updatedAt: '2026-10-05T09:00:00+05:30',
   }),
 ];

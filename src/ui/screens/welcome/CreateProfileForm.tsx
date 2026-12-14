@@ -16,10 +16,12 @@ export interface CreateProfileFormProps {
   onCancel?: () => void;
   /** Edit this profile instead of creating one (Settings, UI spec 4.13). */
   editing?: Profile;
+  /** The page heading already says it ("Add a profile"): the form's own heading is for screen readers only. */
+  hideTitle?: boolean;
 }
 
 /** Create-profile form (UI spec 4.1), also used to edit a profile. Errors appear on submit, then update as the user types. */
-export function CreateProfileForm({ onCreated, onCancel, editing }: CreateProfileFormProps) {
+export function CreateProfileForm({ onCreated, onCancel, editing, hideTitle }: CreateProfileFormProps) {
   const [values, setValues] = useState<ProfileFormValues>(() => (editing ? valuesFromProfile(editing) : EMPTY_PROFILE_FORM));
   const [errors, setErrors] = useState<ProfileFormErrors>({});
   const [submitted, setSubmitted] = useState(false);
@@ -55,7 +57,7 @@ export function CreateProfileForm({ onCreated, onCancel, editing }: CreateProfil
 
   return (
     <form noValidate onSubmit={onSubmit} aria-labelledby="create-profile-title" className="flex flex-col gap-5">
-      <h2 id="create-profile-title" className="text-card-sm md:text-card">
+      <h2 id="create-profile-title" className={hideTitle ? 'sr-only' : 'text-card-sm md:text-card'}>
         {editing ? `Edit ${editing.name}` : 'Create a profile'}
       </h2>
       <fieldset>

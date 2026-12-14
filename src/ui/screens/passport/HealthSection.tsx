@@ -5,17 +5,15 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { HealthEntry, HealthEntryKind, Profile } from '../../../contract/types';
 import { Button } from '../../components/Button';
-import { Card } from '../../components/Card';
 import { Field } from '../../components/Field';
 import { Pill } from '../../components/Pill';
-import { SectionHeader } from '../../components/SectionHeader';
 import { useServiceAction } from '../../hooks/useServiceAction';
 import { allergyState, isSelf } from './passportText';
 
 const LABEL: Record<Exclude<HealthEntryKind, 'note'>, { title: string; one: string; hint: string; empty: string }> = {
-  allergy: { title: 'Allergies', one: 'allergy', hint: 'The substance and what happens, for example "Penicillin: rash".', empty: '' },
-  condition: { title: 'Conditions', one: 'condition', hint: 'For example "High blood pressure".', empty: 'No conditions recorded.' },
-  procedure: { title: 'Procedures', one: 'procedure', hint: 'An operation or procedure, with the year if known.', empty: 'No procedures recorded.' },
+  allergy: { title: 'Allergies', one: 'allergy', hint: 'Like "Penicillin: rash".', empty: '' },
+  condition: { title: 'Conditions', one: 'condition', hint: 'Like "High blood pressure".', empty: 'None recorded.' },
+  procedure: { title: 'Procedures', one: 'procedure', hint: 'With the year, if known.', empty: 'None recorded.' },
 };
 
 export function HealthSection({ profile, health }: { profile: Profile; health: HealthEntry[] }) {
@@ -29,14 +27,12 @@ export function HealthSection({ profile, health }: { profile: Profile; health: H
   const allergies = allergyState(health);
 
   return (
-    <section aria-labelledby="health-title" className="flex flex-col gap-4">
-      <SectionHeader id="health-title" title="Allergies and history" />
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card as="section" aria-labelledby="allergies-title">
+    <div className="grid gap-x-10 gap-y-6 md:grid-cols-3">
+        <section aria-labelledby="allergies-title">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 id="allergies-title" className="font-sans text-card-sm font-semibold">Allergies</h3>
+            <h3 id="allergies-title" className="font-sans font-semibold">Allergies</h3>
             {allergies.state === 'listed' ? <Pill tone="red">{allergies.items.length === 1 ? '1 allergy' : `${allergies.items.length} allergies`}</Pill>
-              : allergies.state === 'none_known' ? <Pill tone="teal">No known allergies</Pill>
+              : allergies.state === 'none_known' ? <Pill tone="grey">None known</Pill>
                 : <Pill tone="amber">Not recorded</Pill>}
           </div>
           {allergies.state === 'listed' && <EntryList entries={allergies.items} onRemove={(id) => void remove.run(id)} pending={remove.pending} />}
@@ -48,26 +44,25 @@ export function HealthSection({ profile, health }: { profile: Profile; health: H
           )}
           {allergies.state === 'not_recorded' && (
             <div className="mt-3 flex flex-col gap-3">
-              <p className="text-ink-2">Nothing is recorded yet. The passport says &ldquo;Not recorded&rdquo;, which is not the same as no allergies.</p>
+              <p className="text-ink-2">Not recorded is not the same as none.</p>
               <Button size="sm" variant="secondary" className="self-start" onClick={() => void add.run('allergy', '', true)} disabled={add.pending}>
                 No known allergies
               </Button>
             </div>
           )}
           <AddEntry kind="allergy" onAdd={(text) => add.run('allergy', text, false)} pending={add.pending} />
-        </Card>
+        </section>
         {(['condition', 'procedure'] as const).map((kind) => {
           const entries = health.filter((h) => h.kind === kind);
           return (
-            <Card key={kind} as="section" aria-labelledby={`${kind}-title`}>
-              <h3 id={`${kind}-title`} className="font-sans text-card-sm font-semibold">{LABEL[kind].title}</h3>
+            <section key={kind} aria-labelledby={`${kind}-title`}>
+              <h3 id={`${kind}-title`} className="font-sans font-semibold">{LABEL[kind].title}</h3>
               {entries.length ? <EntryList entries={entries} onRemove={(id) => void remove.run(id)} pending={remove.pending} /> : <p className="mt-3 text-ink-2">{LABEL[kind].empty}</p>}
               <AddEntry kind={kind} onAdd={(text) => add.run(kind, text, false)} pending={add.pending} />
-            </Card>
+            </section>
           );
         })}
-      </div>
-    </section>
+    </div>
   );
 }
 

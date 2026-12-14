@@ -93,7 +93,7 @@ export function ProfilesScreen() {
                       <span aria-hidden className="flex size-14 shrink-0 items-center justify-center rounded-full bg-blue-tint text-[18px] font-bold text-blue-ink">
                         {initials(p.name)}
                       </span>
-                      {badge && <span className="rounded-full bg-teal-tint px-3 py-1 text-secondary font-semibold text-teal-ink">{badge}</span>}
+                      {badge && <span className="rounded-full bg-grey-tint px-3 py-1 text-secondary font-semibold text-ink">{badge}</span>}
                     </span>
                     <span className="flex flex-col gap-1">
                       <span className="text-[22px] font-semibold leading-tight text-ink">{p.name}</span>
@@ -127,12 +127,9 @@ export function ProfilesScreen() {
           </ul>
         )}
 
-        <p className="mt-8 flex max-w-2xl items-start gap-3 rounded-panel bg-teal-tint px-4 py-3 text-teal-ink">
-          <Smartphone aria-hidden className="mt-0.5 size-5 shrink-0" />
-          <span>
-            Everything stays on this device. CareVault has no accounts or passwords, so anyone using this device can open
-            these profiles.
-          </span>
+        <p className="mt-8 flex max-w-2xl items-start gap-3 text-ink-2">
+          <Smartphone aria-hidden className="mt-0.5 size-5 shrink-0 text-ink-3" />
+          <span>No accounts or passwords: anyone using this device can open these profiles.</span>
         </p>
 
         <p className="mt-auto pt-12 text-secondary text-ink-3">CareVault lists what you enter and confirm. It does not give medical advice.</p>

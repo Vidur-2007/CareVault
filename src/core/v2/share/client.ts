@@ -4,7 +4,8 @@
 // Error messages are written for the caregiver: no status codes in the text.
 import { z } from 'zod';
 import type * as L from '../../../contract/v1Data';
-import { ServiceError, type ISODateTime, type Passport, type PassportSnapshot } from '../../../contract/types';
+import { ServiceError, type ISODateTime, type MealSlot, type Passport, type PassportSnapshot, type Weekday } from '../../../contract/types';
+import { MEAL_SLOTS, WEEKDAYS } from '../../../contract/schedule';
 import { decryptJson, encryptJson, type Sealed } from '../../share/crypto';
 
 type Fetcher = typeof fetch;
@@ -54,6 +55,13 @@ const passportSchema = z.object({
     source: z.string(), lastConfirmedOn: isoDate.nullable(),
     sourceDocument: z.object({ title: z.string(), clinicalDate: isoDate.nullable() }).nullish(),
     paperCheck: z.enum(['checked', 'not_checked']).nullish(),
+    // Absent on passports frozen before schedules existed.
+    medicineId: z.string().optional(),
+    schedule: z.object({
+      slots: z.array(z.enum(MEAL_SLOTS as [MealSlot, ...MealSlot[]])), days: z.array(z.enum(WEEKDAYS as [Weekday, ...Weekday[]])),
+      asNeeded: z.boolean(), confirmed: z.boolean(),
+    }).nullish(),
+    reason: z.string().max(200).nullish(),
   })),
   unresolved: z.array(z.object({ label: z.string(), reason: z.string(), documentId: z.string(), documentTitle: z.string(), documentDate: isoDate.nullable() })).optional(),
   unconfirmed: z.array(z.object({ productName: z.string(), reason: z.string() })),

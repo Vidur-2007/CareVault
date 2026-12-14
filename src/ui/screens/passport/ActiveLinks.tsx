@@ -3,7 +3,6 @@
 import { Copy, Link2, Trash2 } from 'lucide-react';
 import type { ShareLink } from '../../../contract/types';
 import { Button } from '../../components/Button';
-import { Card } from '../../components/Card';
 import { useToast } from '../../hooks/useContexts';
 import { useServiceAction } from '../../hooks/useServiceAction';
 import { formatLocalDateTime } from '../../lib/format';
@@ -22,12 +21,12 @@ export function ActiveLinks({ links, labelFor, title = 'Active links', onChanged
   const revoke = useServiceAction((s, id: string) => s.sharing.revoke(id), { success: 'The link is turned off' });
   if (links.length === 0) return null;
   return (
-    <Card as="section" aria-labelledby="active-links-title">
-      <h2 id="active-links-title" className="flex items-center gap-2 font-sans text-card-sm font-semibold">
+    <section aria-labelledby="active-links-title">
+      <h3 id="active-links-title" className="flex items-center gap-2 font-sans font-semibold">
         <Link2 aria-hidden className="size-5 text-ink-3" />
         {title}
-      </h2>
-      <p className="mt-1 text-secondary text-ink-3">Anyone with one of these links can read that passport until it expires. {REVOKE_LIMIT}</p>
+      </h3>
+      <p className="mt-1 text-secondary text-ink-3">Anyone with a link can read it until it expires. {REVOKE_LIMIT}</p>
       <ul className="mt-3 flex flex-col gap-2">
         {links.map((l) => {
           const label = `${labelFor ? `${labelFor(l.snapshotId)} · ` : ''}expires ${formatLocalDateTime(l.expiresAt)}`;
@@ -63,6 +62,6 @@ export function ActiveLinks({ links, labelFor, title = 'Active links', onChanged
           );
         })}
       </ul>
-    </Card>
+    </section>
   );
 }

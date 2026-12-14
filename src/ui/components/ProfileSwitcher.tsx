@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Plus, Settings, Users } from 'lucide-react';
+import { Check, ChevronDown, Plus, Users } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { Profile } from '../../contract/types';
@@ -14,7 +14,7 @@ export interface ProfileSwitcherProps {
   compact?: boolean;
 }
 
-/** The profile menu (UI spec section 3): whose records are open, switch profile, add a profile, Settings. */
+/** The profile menu (UI spec section 3): whose records are open, switch profile, add a profile. */
 export function ProfileSwitcher({ profiles, current, onSelect, compact = false }: ProfileSwitcherProps) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -90,7 +90,7 @@ export function ProfileSwitcher({ profiles, current, onSelect, compact = false }
                     <span className="block truncate font-semibold text-ink">{p.name}</span>
                     <span className="block text-secondary text-ink-3">{subtitle(p)}</span>
                   </span>
-                  {p.id === current.id && <Check aria-label="Current profile" className="size-5 text-teal" />}
+                  {p.id === current.id && <Check aria-label="Current profile" className="size-5 text-ink" />}
                 </button>
               </li>
             ))}
@@ -111,14 +111,6 @@ export function ProfileSwitcher({ profiles, current, onSelect, compact = false }
             >
               <Plus aria-hidden className="size-5" />
               Add a profile
-            </Link>
-            <Link
-              to="/settings"
-              onClick={() => setOpen(false)}
-              className="flex min-h-12 items-center gap-2 rounded-button px-3 font-semibold text-ink-2 hover:bg-surface-muted"
-            >
-              <Settings aria-hidden className="size-5" />
-              Settings
             </Link>
           </div>
         </div>

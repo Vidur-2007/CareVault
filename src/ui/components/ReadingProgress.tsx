@@ -39,7 +39,7 @@ export function ReadingProgress({ what, fileName, onCancel, onManual }: ReadingP
   return (
     <div className="flex flex-col items-center gap-4 py-4 text-center">
       <div role="status" aria-live="polite" className="flex flex-col items-center gap-3">
-        <LoaderCircle aria-hidden className="size-10 animate-spin text-teal" />
+        <LoaderCircle aria-hidden className="size-10 animate-spin text-ink-3" />
         <p className="text-card-sm font-semibold text-ink">Reading on this device</p>
         {fileName && <p className="break-all text-secondary text-ink-3">{fileName}</p>}
         <p className="max-w-md text-ink-2">{hint}</p>

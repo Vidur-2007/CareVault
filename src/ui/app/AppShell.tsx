@@ -105,6 +105,9 @@ export function AppShell() {
             <Outlet />
           </motion.div>
         )}
+        <footer data-print-hide className="page-gutter mt-12 border-t border-line pt-4 text-secondary text-ink-3 print:hidden">
+          CareVault lists what you enter and confirm. It is not medical advice.
+        </footer>
       </main>
 
       <BottomTabs items={NAV_ITEMS} />

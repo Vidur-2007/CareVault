@@ -105,6 +105,10 @@ export interface CareVaultServices {
   records: {
     search(profileId: T.ID, query: T.RecordQuery): Promise<T.RecordHit[]>;
     ask(profileId: T.ID, question: string): Promise<T.AskAnswer>;
+    // Answers from this profile's own records with the server's language model. Rejects with
+    // 'cloud_consent_required' until settings.setAssistantAllowed(true), 'not_configured' when the
+    // server has no model or no access code is saved, and 'network' when it cannot be reached.
+    askAssistant(profileId: T.ID, question: string): Promise<T.AssistantAnswer>;
   };
 
   visits: {
@@ -145,8 +149,10 @@ export interface CareVaultServices {
 
   settings: {
     // cloudCodeSaved: an access code for the server's cloud reader is saved on this device.
-    get(): Promise<{ cloudReadingAllowed: boolean; cloudCodeSaved: boolean; lastBackupAt: T.ISODateTime | null }>;
+    // assistantAllowed: records may be sent to the server's language model to answer questions.
+    get(): Promise<{ cloudReadingAllowed: boolean; assistantAllowed: boolean; cloudCodeSaved: boolean; lastBackupAt: T.ISODateTime | null }>;
     setCloudReadingAllowed(value: boolean): Promise<void>;
+    setAssistantAllowed(value: boolean): Promise<void>;
     setCloudCode(code: string | null): Promise<void>;        // null or empty removes it
   };
 

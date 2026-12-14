@@ -1,12 +1,11 @@
 // Sections of Settings (UI spec 4.13): profiles, doctors, cloud reading, Gmail, older share links and
 // sample data. Backup is in BackupSection.tsx.
-import { CloudUpload, Link2Off, Mail, Pencil, Plus, RotateCcw, Stethoscope } from 'lucide-react';
+import { CloudUpload, Link2Off, MessageCircleQuestion, Mail, Pencil, Plus, RotateCcw, Stethoscope } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router';
 import type { Profile } from '../../../contract/types';
 import { Button } from '../../components/Button';
-import { Card } from '../../components/Card';
 import { ErrorPanel } from '../../components/ErrorPanel';
 import { Field } from '../../components/Field';
 import { Sheet } from '../../components/Sheet';
@@ -31,16 +30,15 @@ export function ProfilesSection({ startAdding = false }: { startAdding?: boolean
   const [sheet, setSheet] = useState<{ mode: 'add' } | { mode: 'edit'; profile: Profile } | null>(startAdding ? { mode: 'add' } : null);
 
   return (
-    <Card as="section" aria-labelledby="profiles-title">
+    <section aria-labelledby="profiles-title">
       <h2 id="profiles-title" className={title}>Profiles</h2>
-      <p className="mt-2 text-ink-2">Each profile is one person. Their records stay separate.</p>
       <ul className="mt-4 flex flex-col gap-2">
         {profiles.map((p) => {
           const current = p.id === profile?.id;
           const age = ageFrom(p.birthYear, today);
           const self = p.relation === 'Myself';
           return (
-            <li key={p.id} className={cx('flex flex-wrap items-center gap-3 rounded-panel border p-4', current ? 'border-teal bg-teal-tint/50' : 'border-line')}>
+            <li key={p.id} className={cx('flex flex-wrap items-center gap-3 rounded-panel border p-4', current ? 'border-ink-3 bg-surface-muted' : 'border-line')}>
               <div className="min-w-0 flex-1">
                 <p className="font-semibold text-ink">{p.name}</p>
                 <p className="text-secondary text-ink-3">
@@ -53,7 +51,7 @@ export function ProfilesSection({ startAdding = false }: { startAdding?: boolean
                   Edit
                 </Button>
                 {current ? (
-                  <span className="inline-flex min-h-11 items-center px-2 text-secondary font-semibold text-teal-ink">Open now</span>
+                  <span className="inline-flex min-h-11 items-center px-2 text-secondary font-semibold text-ink-3">Open now</span>
                 ) : (
                   <Button
                     size="sm"
@@ -93,7 +91,7 @@ export function ProfilesSection({ startAdding = false }: { startAdding?: boolean
           />
         )}
       </Sheet>
-    </Card>
+    </section>
   );
 }
 
@@ -126,9 +124,9 @@ export function DoctorsSection() {
   };
 
   return (
-    <Card as="section" aria-labelledby="doctors-title">
+    <section aria-labelledby="doctors-title">
       <h2 id="doctors-title" className={title}>
-        <Stethoscope aria-hidden className="size-6 text-teal" />
+        <Stethoscope aria-hidden className="size-6 text-ink-3" />
         Doctors of {p.name}
       </h2>
       {prescribers.length === 0 ? (
@@ -148,62 +146,72 @@ export function DoctorsSection() {
         <Field id="doctor-specialty" label="Specialty (optional)" hint="For example: Cardiology" value={specialty} onChange={(e) => setSpecialty(e.target.value)} autoComplete="off" />
         <Button type="submit" variant="secondary" loading={add.pending} icon={<Plus aria-hidden className="size-5" />}>Add the doctor</Button>
       </form>
-    </Card>
+    </section>
   );
 }
 
-// ---------- cloud reading (as v1) ----------
+// ---------- cloud reading and the assistant: each has its own agreement ----------
+
+function Switch({ on, label, pending, onFlip }: { on: boolean; label: string; pending: boolean; onFlip: () => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={onFlip}
+      disabled={pending}
+      className="mt-4 flex min-h-12 items-center gap-3 rounded-button pr-2 text-left disabled:opacity-60"
+    >
+      <span aria-hidden className={cx('relative h-8 w-14 shrink-0 rounded-full transition-colors', on ? 'bg-teal' : 'bg-line-strong')}>
+        <span className={cx('absolute top-1 size-6 rounded-full bg-white shadow-card transition-[left]', on ? 'left-7' : 'left-1')} />
+      </span>
+      <span className="font-semibold text-ink">{label}</span>
+      <span className="text-secondary text-ink-3">{on ? 'On' : 'Off'}</span>
+    </button>
+  );
+}
+
+function SettingSwitch({ name, label, read, write }: {
+  name: string;
+  label: string;
+  read: (s: { cloudReadingAllowed: boolean; assistantAllowed: boolean }) => boolean;
+  write: (services: ReturnType<typeof useServices>, value: boolean) => Promise<void>;
+}) {
+  const settings = useServiceQuery((s) => s.settings.get(), []);
+  const set = useServiceAction((s, value: boolean) => write(s, value), { success: () => 'Saved' });
+  const value = settings.data ? read(settings.data) : false;
+  if (settings.loading) return <div role="status" aria-label={`Loading the ${name} setting`}><Skeleton className="mt-4 h-12 w-64 rounded-full" /></div>;
+  if (settings.error) return <ErrorPanel className="mt-4" title="This setting could not be loaded" message={settings.error.message} onRetry={settings.reload} />;
+  return <Switch on={value} label={label} pending={set.pending} onFlip={() => void set.run(!value)} />;
+}
 
 export function CloudReadingSection() {
   const settings = useServiceQuery((s) => s.settings.get(), []);
-  const set = useServiceAction((s, value: boolean) => s.settings.setCloudReadingAllowed(value), { success: () => 'Saved' });
-  const allowed = settings.data?.cloudReadingAllowed ?? false;
   const codeSaved = settings.data?.cloudCodeSaved ?? false;
   const [code, setCode] = useState('');
   const setAccessCode = useServiceAction((s, value: string | null) => s.settings.setCloudCode(value).then(() => value), {
     success: (value) => (value ? 'Access code saved on this device' : 'Access code removed'),
   });
   return (
-    <Card as="section" aria-labelledby="cloud-title">
+    <section aria-labelledby="cloud-title">
       <h2 id="cloud-title" className={title}>
-        <CloudUpload aria-hidden className="size-6 text-teal" />
+        <CloudUpload aria-hidden className="size-6 text-ink-3" />
         Cloud reading
       </h2>
-      <div className="mt-3 flex flex-col gap-2 text-ink-2">
-        <p>Photos and PDFs are always read on this device first.</p>
-        <p>
-          When a page is too hard to read here, CareVault can send that one page to a cloud reader that reads the printed text. Only that page is
-          sent, it is not stored by CareVault, and every value it reads is checked by you before it is used.
-        </p>
-        <p>
-          <strong className="font-semibold text-ink">Off:</strong> you are asked each time. <strong className="font-semibold text-ink">On:</strong>{' '}
-          hard-to-read pages are sent without asking, and a notice shows every time one is sent.
-        </p>
-      </div>
-      {settings.loading ? (
-        <div role="status" aria-label="Loading the cloud reading setting"><Skeleton className="mt-5 h-12 w-64 rounded-full" /></div>
-      ) : settings.error ? (
-        <ErrorPanel className="mt-5" title="This setting could not be loaded" message={settings.error.message} onRetry={settings.reload} />
-      ) : (
-        <button
-          type="button"
-          role="switch"
-          aria-checked={allowed}
-          onClick={() => void set.run(!allowed)}
-          disabled={set.pending}
-          className="mt-5 flex min-h-12 items-center gap-3 rounded-button pr-2 text-left disabled:opacity-60"
-        >
-          <span aria-hidden className={cx('relative h-8 w-14 shrink-0 rounded-full transition-colors', allowed ? 'bg-teal' : 'bg-line-strong')}>
-            <span className={cx('absolute top-1 size-6 rounded-full bg-white shadow-card transition-[left]', allowed ? 'left-7' : 'left-1')} />
-          </span>
-          <span className="font-semibold text-ink">Send hard-to-read pages without asking</span>
-          <span className="text-secondary text-ink-3">{allowed ? 'On' : 'Off'}</span>
-        </button>
-      )}
+      <p className="mt-2 text-ink-2">A page too hard to read here can go to the cloud reader. Off: you are asked each time.</p>
+      <SettingSwitch name="cloud reading" label="Send hard-to-read pages without asking" read={(s) => s.cloudReadingAllowed} write={(s, v) => s.settings.setCloudReadingAllowed(v)} />
+
+      <h3 id="assistant-title" className="mt-8 flex items-center gap-2 text-[18px]">
+        <MessageCircleQuestion aria-hidden className="size-5 text-ink-3" />
+        Ask assistant
+      </h3>
+      <p className="mt-2 text-ink-2">Sends the records that match a question to an AI model. It quotes them; it never advises.</p>
+      <SettingSwitch name="assistant" label="Let Ask send records to the AI model" read={(s) => s.assistantAllowed} write={(s, v) => s.settings.setAssistantAllowed(v)} />
+
       {settings.data && (
         <form
           noValidate
-          className="mt-5 flex max-w-md flex-col gap-3"
+          className="mt-8 flex max-w-md flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (code.trim()) void setAccessCode.run(code.trim()).then(() => setCode(''));
@@ -214,7 +222,7 @@ export function CloudReadingSection() {
             label="Access code"
             type="password"
             autoComplete="off"
-            hint={codeSaved ? 'A code is saved on this device. Type a new one to replace it.' : 'Cloud reading works only with the code from the person who runs this copy of CareVault. Everything else works without it.'}
+            hint={codeSaved ? 'A code is saved. Type a new one to replace it.' : 'From whoever runs this copy of CareVault. Needed for both.'}
             value={code}
             onChange={(e) => setCode(e.target.value)}
           />
@@ -224,7 +232,7 @@ export function CloudReadingSection() {
           </div>
         </form>
       )}
-    </Card>
+    </section>
   );
 }
 
@@ -252,14 +260,13 @@ export function GmailSection() {
   };
 
   return (
-    <Card as="section" aria-labelledby="gmail-settings-title">
+    <section aria-labelledby="gmail-settings-title">
       <h2 id="gmail-settings-title" className={title}>
-        <Mail aria-hidden className="size-6 text-blue-ink" />
+        <Mail aria-hidden className="size-6 text-ink-3" />
         Gmail
       </h2>
       <p className="mt-3 text-ink-2">
-        CareVault can look for emails with report PDFs. It reads your inbox only when you ask, for this session only, and copies only the
-        attachments you choose.
+        Finds report PDFs in your inbox when you ask, for this session only.
       </p>
       {error && <ErrorPanel className="mt-4" title="Gmail could not be connected" message={error} />}
       {connected ? (
@@ -270,7 +277,7 @@ export function GmailSection() {
       ) : (
         <Button className="mt-4" variant="secondary" onClick={() => void connect()} loading={busy}>Connect Gmail for this session</Button>
       )}
-    </Card>
+    </section>
   );
 }
 
@@ -281,14 +288,13 @@ export function OlderLinksSection() {
   const revoke = useServiceAction((s, id: string) => s.sharing.revoke(id), { success: 'The link is turned off', errorPrefix: 'The link could not be turned off' });
   const active = (links.data ?? []).filter((l) => isActive(l));
   return (
-    <Card as="section" aria-labelledby="older-links-title">
+    <section aria-labelledby="older-links-title">
       <h2 id="older-links-title" className={title}>
         <Link2Off aria-hidden className="size-6 text-ink-3" />
         Older share links
       </h2>
       <p className="mt-3 text-ink-2">
-        Links made with the earlier version of CareVault are not tied to a profile. Anyone with one can read that passport until it expires.
-        Turn off any you no longer want open.
+        From the earlier version. Anyone with one can read it until it expires.
       </p>
       {links.loading ? (
         <SkeletonList count={1} lines={1} label="Loading older links" />
@@ -315,7 +321,7 @@ export function OlderLinksSection() {
           ))}
         </ul>
       )}
-    </Card>
+    </section>
   );
 }
 
@@ -326,11 +332,10 @@ export function SampleSection() {
   const toast = useToast();
   const load = useServiceAction((s) => s.profiles.loadSampleProfile(), { errorPrefix: 'The sample profiles could not be loaded' });
   return (
-    <Card as="section" aria-labelledby="sample-title">
+    <section aria-labelledby="sample-title">
       <h2 id="sample-title" className={title}>Sample data</h2>
       <p className="mt-2 text-ink-2">
-        Two invented profiles, a father and a mother, with medicines, prescriptions and reports, for trying CareVault out. Loading them again
-        adds whatever is missing; your own profiles are not changed.
+        Two invented parents to try CareVault with. Your own profiles are not changed.
       </p>
       <Button
         variant="secondary"
@@ -347,6 +352,6 @@ export function SampleSection() {
       >
         Load the sample profiles
       </Button>
-    </Card>
+    </section>
   );
 }

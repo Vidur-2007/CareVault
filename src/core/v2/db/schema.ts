@@ -6,6 +6,8 @@
 //   version 3  removes the v1-only tables (medicines, events, reviewItems)
 //   version 4  adds lab results (labResults)
 //   version 5  no new tables: looks again at values read by an earlier version (rules/reevaluate.ts)
+//   version 6  no new tables: each reported medicine gets a schedule proposed from its instruction,
+//              not confirmed, and an empty reason (rules/schedules.ts)
 // During the v2 build the v1 app still opens 'carevault' at version 1. Never point the v1 app
 // and real v2 services at the same browser profile: once upgraded, v1 cannot open it again.
 import Dexie, { type Table, type Transaction } from 'dexie';
@@ -27,6 +29,7 @@ import type {
   Visit,
 } from '../../../contract/types';
 import { reevaluate } from '../rules/reevaluate';
+import { withScheduleFields } from '../rules/schedules';
 import { migrateV1, type StoredShareV1, type V1Tables } from './migrate';
 
 export const DB_NAME = 'carevault';
@@ -173,6 +176,10 @@ export class CareVaultDbV2 extends Dexie {
         prescriptionLines: await read<PrescriptionLine>('prescriptionLines'),
       });
       for (const name of ['documents', 'fieldEvidence', 'prescriptionLines'] as const) await tx.table(name).bulkPut(changed[name]);
+    });
+    this.version(6).upgrade(async (tx) => {
+      const routine = await tx.table('routine').toArray() as RoutineMedicine[];
+      await tx.table('routine').bulkPut(routine.map(withScheduleFields));
     });
   }
 }

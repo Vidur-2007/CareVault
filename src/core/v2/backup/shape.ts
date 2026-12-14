@@ -3,7 +3,9 @@
 //
 // Rows are checked for the fields the app relies on; fields this version does not know are kept.
 import { z } from 'zod';
+import { MEAL_SLOTS, WEEKDAYS } from '../../../contract/schedule';
 import type { Passport } from '../../../contract/types';
+import { withScheduleFields } from '../rules/schedules';
 
 const id = z.string().min(1);
 const text = z.string();
@@ -15,14 +17,20 @@ const ingredients = z.array(z.looseObject({ name: text, strength: z.number().non
 const form = z.enum(['tablet', 'capsule', 'syrup', 'other']);
 const perDay = z.number().positive().nullable();
 
+// Absent in backups made before schedules existed.
+const schedule = z.object({
+  slots: z.array(z.enum(MEAL_SLOTS as [string, ...string[]])), days: z.array(z.enum(WEEKDAYS as [string, ...string[]])),
+  asNeeded: z.boolean(), confirmed: z.boolean(),
+}).nullable().optional();
 const medicine = z.looseObject({
   id, profileId: id, productName: z.string().min(1), ingredients, form, dosesPerDay: perDay, instruction: text,
+  schedule, reason: z.string().max(200).nullable().optional(),
   status: z.enum(['taking', 'not_started', 'uncertain', 'stopped']), source: text,
   prescriberId: id.nullable(), sourceDocumentId: id.nullable(), replacedByMedicineId: id.nullable(),
   lastConfirmedAt: iso.nullable(), legacyReviewPending: z.boolean(), createdAt: iso, updatedAt: iso,
 });
 const question = z.looseObject({ id, text });
-const prescriptionLine = z.looseObject({ id, documentId: id, lineIndex: z.number().int(), productName: text, ingredients, form, dosesPerDay: perDay, instruction: text, verified: z.boolean() });
+const prescriptionLine = z.looseObject({ id, documentId: id, lineIndex: z.number().int(), productName: text, ingredients, form, dosesPerDay: perDay, instruction: text, schedule, verified: z.boolean() });
 
 export const ROW_SHAPES = {
   profiles: z.looseObject({ id, name: z.string().min(1), relation: text, birthYear: z.number().int().nullable(), caregiverName: text, caregiverRelation: text, emergencyContact: text.nullable(), createdAt: iso }),
@@ -70,7 +78,10 @@ export function dropStaleLinks<T extends Record<string, Rows>>(tables: T): T {
     ...tables,
     visits: tables.visits.map((v) => ({ ...v, sharedDocumentIds: (v.sharedDocumentIds as string[]).filter((d) => mine(v, d)) })),
     gmailImports: tables.gmailImports.filter((g) => mine(g, g.documentId)),
-    routine: tables.routine.map((m) => (m.sourceDocumentId !== null && owner.has(m.sourceDocumentId) && !mine(m, m.sourceDocumentId) ? { ...m, sourceDocumentId: null } : m)),
+    routine: tables.routine
+      .map((m) => (m.sourceDocumentId !== null && owner.has(m.sourceDocumentId) && !mine(m, m.sourceDocumentId) ? { ...m, sourceDocumentId: null } : m))
+      // A backup from before schedules: the same proposal as the database upgrade.
+      .map((m) => withScheduleFields(m as never) as unknown as typeof m),
   };
 }
 

@@ -83,17 +83,18 @@ const fake = (kind: string, title: string, documentId: string | null = null): At
   ({ id: `${kind}:${title}`, kind, title, body: `${title} body`, documentId, medicineIds: [] }) as AttentionItem;
 
 describe('Home', () => {
-  it('shows the passport card, the next visit, Add a record, Find a record and the three newest records', async () => {
+  it('shows blood group and allergies by the name, the passport, the next visit, Add a record, Find a record and the three newest records', async () => {
     const s = make();
     const router = renderAt('/', s);
     expect(await screen.findByRole('heading', { level: 1, name: 'Ramesh Iyer' })).toBeInTheDocument();
     expect(document.title).toBe('Home · CareVault');
     expect(screen.getByText('Father · 71 years · cared for by Anjali Iyer')).toBeInTheDocument();
+    expect(await screen.findByText('Allergies: Sulfa drugs: rash')).toHaveClass('text-red-ink');
+    expect(screen.getByText('B+')).toBeInTheDocument();
 
     const passport = screen.getByRole('region', { name: 'Passport' });
     expect(await within(passport).findByText('6 medicines reported as taken')).toBeInTheDocument();
     expect(passport).toHaveTextContent('1 more not confirmed: Atorvastatin 10 mg');
-    expect(within(passport).getByText('Allergies: Sulfa drugs: rash')).toBeInTheDocument();
     expect(within(passport).getByRole('link', { name: 'Open the passport' })).toHaveAttribute('href', '/passport');
 
     const visit = screen.getByRole('region', { name: 'Wednesday, 18 November' });
@@ -107,7 +108,9 @@ describe('Home', () => {
 
     // The sample profiles never ask for a backup, and one with records has no first steps.
     expect(screen.queryByRole('region', { name: 'Save a backup' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Start here' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Nothing here yet' })).toBeNull();
+    // No numbered "how it works" steps on Home.
+    expect(screen.queryByRole('list', { name: 'How it works' })).toBeNull();
 
     await userEvent.type(screen.getByRole('searchbox', { name: 'Find a record' }), 'lipid');
     await userEvent.click(screen.getByRole('button', { name: 'Find' }));
@@ -120,10 +123,10 @@ describe('Home', () => {
     const p = await s.profiles.create({ name: 'Meera Nair', relation: 'Myself', birthYear: null, caregiverName: '', caregiverRelation: '', emergencyContact: null });
     localStorage.setItem('cv.profileId', p.id);
     renderAt('/', s);
-    const start = await screen.findByRole('region', { name: 'Start here' });
-    expect(within(start).getAllByRole('listitem')).toHaveLength(3);
-    expect(start).toHaveTextContent('Nothing is added to the list until you say so.');
+    const start = await screen.findByRole('region', { name: 'Nothing here yet' });
+    expect(within(start).queryAllByRole('listitem')).toHaveLength(0);
     expect(within(start).getByRole('link', { name: 'Add the first record' })).toHaveAttribute('href', '/records/add');
+    expect(within(start).getByRole('link', { name: 'Type the medicines in' })).toHaveAttribute('href', '/passport');
 
     const doc = { addedAt: '2026-11-20T10:00:00Z' };
     expect(backupDue([doc, doc], null)).toBe(0);
@@ -259,7 +262,7 @@ describe('Settings', () => {
     expect(await screen.findByRole('region', { name: 'Doctors of Lakshmi Iyer' })).toBeInTheDocument();
   });
 
-  it('cloud reading, Gmail for this session, backup with its version note, and sample data', async () => {
+  it('cloud reading, the assistant with its own switch, Gmail for this session, backup, and sample data', async () => {
     const s = make();
     const connect = vi.spyOn(s.gmail, 'connect');
     const load = vi.spyOn(s.profiles, 'loadSampleProfile');
@@ -272,13 +275,21 @@ describe('Settings', () => {
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
     expect((await s.settings.get()).cloudReadingAllowed).toBe(true);
 
+    // Agreeing to cloud reading does not let Ask send records: that has its own switch.
+    const assistant = screen.getByRole('switch', { name: /Let Ask send records to the AI model/ });
+    expect(assistant).toHaveAttribute('aria-checked', 'false');
+    expect((await s.settings.get()).assistantAllowed).toBe(false);
+    await userEvent.click(assistant);
+    await waitFor(() => expect(assistant).toHaveAttribute('aria-checked', 'true'));
+    expect((await s.settings.get()).assistantAllowed).toBe(true);
+    expect(screen.getByRole('region', { name: 'About CareVault' })).toHaveTextContent('the Ask assistant');
+
     await userEvent.click(screen.getByRole('button', { name: 'Connect Gmail for this session' }));
     expect(connect).toHaveBeenCalledTimes(1);
     const gmail = screen.getByRole('region', { name: 'Gmail' });
     expect(await within(gmail).findByText(/Gmail connected for this session/)).toBeInTheDocument();
 
     const backup = screen.getByRole('region', { name: 'Backup' });
-    expect(within(backup).getByText('Backups made with earlier versions can still be restored.')).toBeInTheDocument();
     expect(within(backup).getByRole('button', { name: 'Save backup file' })).toBeInTheDocument();
     expect(within(backup).getByRole('button', { name: 'Restore backup' })).toBeInTheDocument();
 
@@ -297,11 +308,11 @@ describe('Settings', () => {
     renderAt('/settings#backup', s);
     const backup = await screen.findByRole('region', { name: 'Backup' });
     expect(backup).toHaveAttribute('id', 'backup');
-    expect(await within(backup).findByText('No backup has been made on this device yet.')).toBeInTheDocument();
+    expect(await within(backup).findByText('No backup yet.')).toBeInTheDocument();
     await userEvent.type(within(backup).getByLabelText('Passphrase'), 'a long phrase');
     await userEvent.type(within(backup).getByLabelText('Passphrase again'), 'a long phrase');
     await userEvent.click(within(backup).getByRole('button', { name: 'Save backup file' }));
-    expect(await within(backup).findByText(/^Last backup made on this device: /)).toBeInTheDocument();
+    expect(await within(backup).findByText(/^Last backup: /)).toBeInTheDocument();
   });
 
   it('asks the browser to keep the records and shows the answer', async () => {
@@ -309,7 +320,7 @@ describe('Settings', () => {
     const device = await screen.findByRole('region', { name: 'This device' });
     expect(await within(device).findByText(/may clear the records/)).toBeInTheDocument();
     await userEvent.click(within(device).getByRole('button', { name: 'Ask the browser to keep them' }));
-    expect(await within(device).findByText(/has agreed not to clear the records/)).toBeInTheDocument();
+    expect(await within(device).findByText(/keeps the records when space runs low/)).toBeInTheDocument();
   });
 
   it('deletes one person after asking, then asks whose records to open', async () => {

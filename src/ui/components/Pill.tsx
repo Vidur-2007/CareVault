@@ -3,7 +3,8 @@ import { cx } from '../lib/cx';
 import type { PillSpec, PillTone } from './pills';
 
 const TONE: Record<PillTone, string> = {
-  teal: 'bg-teal-tint text-teal-ink',
+  // Teal is kept for actions: a status in teal would read as something to tap.
+  teal: 'bg-grey-tint text-ink',
   blue: 'bg-blue-tint text-blue-ink',
   amber: 'bg-amber-tint text-amber-ink',
   red: 'bg-red-tint text-red-ink',

@@ -27,6 +27,7 @@ import {
   type Visit,
 } from '../../contract/types';
 import { todayFor } from '../../contract/today';
+import { cleanSchedule } from '../../contract/schedule';
 import { applyLabDecision, labFromInput, labOrder, mergeReadResults, parseLabLines } from '../../contract/labs';
 import { ingredientTotals } from '../rules/totals';
 import { normalizeIngredients } from '../rules/normalize';
@@ -40,11 +41,14 @@ import { classify } from './rules/classify';
 import { matchPatient, readPatientName } from './rules/patient';
 import { assertBirthYear, assertLength, decideFields, isIsoDate, isOwnerPending, LIMITS } from '../../contract/review';
 import { applyEvidence, buildEvidence, mergeEvidence, toExtractedLines } from './rules/verify';
-import { attentionItems, mayBeTaken } from './rules/attention';
+import { attentionItems, duplicateIngredientGroups, mayBeTaken } from './rules/attention';
 import { compositionUnknown } from './rules/composition';
 import { documentsText, normalizeQuestion, parseQuestion, questionsAnswer, routineAnswer, HINT } from './rules/ask';
 import { keptQuestions, planDecisions, rebuildWith } from './rules/decide';
 import { buildPassport, planSnapshot } from './rules/passport';
+import { assembleAnswer, buildChunks, pickChunks } from '../../contract/assistant';
+import { askInServer } from './ask/client';
+
 import { newestFirst, searchRecords } from './rules/search';
 import { downloadSnapshot, revokeLink, uploadSnapshot } from './share/client';
 import { createTokenSource, type TokenSource } from '../gmail/token';
@@ -98,6 +102,7 @@ function evidenceOrder(a: FieldEvidence, b: FieldEvidence): number {
 
 const CLOUD_READING_KEY = 'cloudReadingAllowed';
 const CLOUD_CODE_KEY = 'cloudAccessCode';
+const ASSISTANT_KEY = 'assistantAllowed';
 
 function toServiceError(error: unknown): ServiceError {
   if (error instanceof ServiceError) return error;
@@ -738,6 +743,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
                 form: l.form,
                 dosesPerDay: l.dosesPerDay,
                 instruction: l.instruction.trim(),
+                ...(l.schedule ? { schedule: cleanSchedule(l.schedule) } : {}),
                 verified: false,
               };
               return { ...line, verified: isLineVerified(reviewed, line) };
@@ -1033,6 +1039,34 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         return searchRecords(await ownDocuments(profileId), await repos.prescribers.byProfile(profileId), query ?? {});
       }),
 
+      // The language model, only with the user's agreement. The device picks the records sent, and
+      // builds the quotes, links and duplicate warnings itself; the model's words are checked for advice.
+      askAssistant: guarded(async (profileId, question) => {
+        await need(repos.profiles.get(profileId), 'profile');
+        const text = typeof question === 'string' ? question.trim().replace(/\s+/g, ' ') : '';
+        if (!text) throw new ServiceError('unknown', 'Please type a question.');
+        if (text.length > 500) throw new ServiceError('unknown', 'Please keep the question under 500 characters.');
+        if ((await repos.settings.get<boolean>(ASSISTANT_KEY)) !== true) {
+          throw new ServiceError('cloud_consent_required', 'Turn on the assistant first. It sends records to the server to answer.');
+        }
+        const documents = await ownDocuments(profileId);
+        const own = new Set(documents.map((d) => d.id));
+        const routine = await repos.routine.byProfile(profileId);
+        const data = {
+          routine,
+          events: await repos.routineEvents.byProfile(profileId),
+          documents,
+          lines: await repos.prescriptionLines.byDocuments(documents.map((d) => d.id)),
+          prescribers: await repos.prescribers.byProfile(profileId),
+          labs: (await repos.labResults.byProfile(profileId)).filter((r) => r.documentId === null || own.has(r.documentId)),
+          health: await repos.healthEntries.byProfile(profileId),
+        };
+        const sent = pickChunks(text, buildChunks(data));
+        if (sent.length === 0) throw new ServiceError('not_found', 'There are no records to answer from yet.');
+        const reply = await askInServer(text, sent, fetcher, (await repos.settings.get<string>(CLOUD_CODE_KEY)) || null);
+        return assembleAnswer({ question: text, reply, sent, data, duplicates: duplicateIngredientGroups(routine) });
+      }),
+
       // Deterministic: fixed patterns, no model. The question and the records are only data.
       ask: guarded(async (profileId, question) => {
         await need(repos.profiles.get(profileId), 'profile');
@@ -1272,10 +1306,12 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     settings: {
       get: guarded(async () => ({
         cloudReadingAllowed: (await repos.settings.get<boolean>(CLOUD_READING_KEY)) === true,
+        assistantAllowed: (await repos.settings.get<boolean>(ASSISTANT_KEY)) === true,
         cloudCodeSaved: Boolean(await repos.settings.get<string>(CLOUD_CODE_KEY)),
         lastBackupAt: (await repos.settings.get<string>(LAST_BACKUP_KEY)) ?? null,
       })),
       setCloudReadingAllowed: guarded((value) => repos.settings.set(CLOUD_READING_KEY, value === true)),
+      setAssistantAllowed: guarded((value) => repos.settings.set(ASSISTANT_KEY, value === true)),
       setCloudCode: guarded((code) => repos.settings.set(CLOUD_CODE_KEY, code?.trim() ?? '')),
     },
 

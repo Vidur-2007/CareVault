@@ -12,14 +12,18 @@ import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
 
 const M = IDS.medicines;
 
-function renderPassport(services: CareVaultServices = createMockServicesV2({ delayMs: 0, fail: () => null })) {
-  const router = createMemoryRouter(routes, { initialEntries: ['/passport'] });
+function renderPassport(services: CareVaultServices = createMockServicesV2({ delayMs: 0, fail: () => null }), path = '/passport') {
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(<App services={services} router={router} />);
   return { services, router };
 }
 
-const ready = () => screen.findByRole('list', { name: 'Current medicines' });
-const currentNames = () => within(screen.getByRole('list', { name: 'Current medicines' })).getAllByRole('link').map((a) => a.querySelector('span span')?.textContent);
+const week = () => screen.getByRole('region', { name: 'Medicines this week' });
+const ready = () => screen.findByRole('region', { name: 'Medicines this week' });
+/** Every medicine in the week section (grid, "only when needed" and "times not set"), by name. */
+const currentNames = () => [...new Set(within(week()).getAllByRole('link')
+  .filter((a) => a.getAttribute('href')?.startsWith('/passport/medicines/'))
+  .map((a) => (a.getAttribute('aria-label') ?? a.textContent ?? '').split(/[,:]/)[0].trim()))].sort();
 
 afterEach(() => {
   localStorage.removeItem('cv.profileId');
@@ -35,17 +39,21 @@ describe('Passport: the live passport', () => {
     expect(screen.getByText(/Emergency contact: Anjali Iyer, \+91 90000 00000/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Wednesday, 18 November' })).toBeInTheDocument();
 
-    // Current medicines, in the passport order, with source and last confirmed.
-    expect(currentNames()).toEqual(expected.ramesh.passport.currentMedicineNames);
-    const dolo = screen.getByRole('link', { name: /^Dolo 650/ });
-    expect(dolo).toHaveAttribute('href', `/passport/medicines/${M.dolo650}`);
-    expect(within(dolo).getByText('From the pack · Last confirmed 10 Nov')).toBeInTheDocument();
-    expect(within(screen.getByRole('link', { name: /^Amlodipine 10 mg/ })).getByText('Reported by Anjali · Dr. Kavita Rao · Last confirmed 30 Oct')).toBeInTheDocument();
+    // Every medicine taken is in the week section; the grid comes first, before anything else.
+    expect(currentNames()).toEqual([...expected.ramesh.passport.currentMedicineNames].sort());
+    const amlodipine = within(week()).getByRole('link', { name: 'Amlodipine 10 mg, 1 tablet: after breakfast, every day' });
+    expect(amlodipine).toHaveAttribute('href', `/passport/medicines/${M.amlodipine10}`);
+    expect(within(week()).getByRole('list', { name: 'After breakfast' })).toContainElement(amlodipine);
+    // The two packs have no times yet: a suggestion each, to confirm or change.
+    const unset = within(week()).getByRole('list', { name: 'Times not set' });
+    expect(within(unset).getByRole('button', { name: /^Dolo 650: yes, after breakfast, after lunch and after dinner/i })).toBeInTheDocument();
+    expect(within(unset).getByRole('link', { name: 'Crocin Advance 500: change the times' })).toHaveAttribute('href', `/passport/medicines/${M.crocinAdvance500}#when`);
+    const first = screen.getAllByRole('heading', { level: 2 })[0];
+    expect(first).toHaveTextContent('Medicines this week');
 
     // Not confirmed, allergies, conditions, questions, reports.
     const unconfirmed = screen.getByRole('list', { name: 'Current use not confirmed' });
     expect(within(unconfirmed).getByText('Atorvastatin 10 mg')).toBeInTheDocument();
-    expect(within(unconfirmed).getByText('Current use not confirmed')).toBeInTheDocument();
     expect(screen.getByText('Sulfa drugs: rash')).toBeInTheDocument();
     expect(screen.getByText('High blood pressure')).toBeInTheDocument();
     expect(screen.getByText('Type 2 diabetes')).toBeInTheDocument();
@@ -55,7 +63,7 @@ describe('Passport: the live passport', () => {
     expect(screen.getAllByRole('checkbox', { name: /Cardiology prescription/ }).every((c) => !(c as HTMLInputElement).checked)).toBe(true);
     expect(screen.queryByRole('checkbox', { name: /HbA1c/ })).toBeNull(); // not filed
     // The kind is the pill; the text does not repeat it ("Reported taking" + "Rosuvastatin 10 mg").
-    const recent = screen.getByRole('region', { name: 'Recent changes' });
+    const recent = screen.getByRole('list', { name: 'Recent changes' });
     const rosuvastatin = (await within(recent).findAllByRole('listitem')).find((li) => li.textContent?.includes('Rosuvastatin 10 mg'))!;
     expect(rosuvastatin).toHaveTextContent(/^Reported takingRosuvastatin 10 mg/);
     expect(screen.getByText(/None yet/)).toBeInTheDocument();
@@ -72,11 +80,35 @@ describe('Passport: the live passport', () => {
   });
 });
 
+describe('Passport: the week first, the rest folded', () => {
+  it('folds every other section below the grid, and a link to one opens it', async () => {
+    renderPassport(undefined, '/passport#questions');
+    await ready();
+    const folds = [...document.querySelectorAll('details')];
+    expect(folds.map((d) => d.id)).toEqual(['unconfirmed', 'unresolved', 'duplicates', 'health', 'visit', 'recent', 'completeness', 'copies', 'tools']);
+    await waitFor(() => expect(folds.filter((d) => d.open).map((d) => d.id)).toEqual(['visit']));
+    // Each fold says how many are inside, even when closed.
+    expect(document.getElementById('unconfirmed')!.querySelector('summary')).toHaveTextContent('Use not confirmed1');
+  });
+
+  it('"Yes" confirms the suggested times and puts the medicine on the grid', async () => {
+    const { services } = renderPassport();
+    await ready();
+    const unset = within(week()).getByRole('list', { name: 'Times not set' });
+    await userEvent.click(within(unset).getByRole('button', { name: /^Dolo 650: yes/ }));
+    expect(await within(week()).findByRole('link', { name: 'Dolo 650, 1 tablet: after lunch, every day' })).toBeInTheDocument();
+    expect((await services.routine.get(M.dolo650)).schedule).toMatchObject({ confirmed: true, slots: ['after_breakfast', 'after_lunch', 'after_dinner'] });
+    await userEvent.click(within(within(week()).getByRole('list', { name: 'Times not set' })).getByRole('button', { name: /^Crocin Advance 500: yes/ }));
+    await waitFor(() => expect(within(week()).queryByRole('list', { name: 'Times not set' })).toBeNull());
+    expect((await services.routine.get(M.crocinAdvance500)).schedule?.confirmed).toBe(true);
+  });
+});
+
 describe('Passport: the reported routine', () => {
   it('adds a medicine typed by hand, without a prescription, as taken', async () => {
     const { services } = renderPassport();
     await ready();
-    await userEvent.click(screen.getByRole('button', { name: 'Add a medicine he takes' }));
+    await userEvent.click(within(week()).getByRole('button', { name: 'Add a medicine' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add a medicine he takes' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add the medicine' }));
     expect(within(dialog).getByLabelText('Medicine name')).toHaveFocus();
@@ -87,14 +119,17 @@ describe('Passport: the reported routine', () => {
     await userEvent.type(within(dialog).getByLabelText('Strength'), '40');
     await userEvent.type(within(dialog).getByLabelText('Doses a day (optional)'), '1');
     await userEvent.type(within(dialog).getByLabelText('How it is taken (optional)'), '1 tablet, before breakfast');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'At set times' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Before breakfast' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add the medicine' }));
 
-    expect(await screen.findByText('Pantocid 40 added to the current medicines')).toBeInTheDocument();
-    await waitFor(() => expect(currentNames()).toContain('Pantocid 40'));
+    expect(await screen.findByText('Pantocid 40 added')).toBeInTheDocument();
+    expect(await within(week()).findByRole('link', { name: 'Pantocid 40, 1 tablet: before breakfast, every day' })).toBeInTheDocument();
     const added = (await services.routine.list(IDS.ramesh)).find((m) => m.productName === 'Pantocid 40')!;
     expect(added).toMatchObject({
       status: 'taking', source: 'caregiver_reported', sourceDocumentId: null, prescriberId: null, dosesPerDay: 1,
       ingredients: [{ name: 'pantoprazole', strength: 40, unit: 'mg' }],
+      schedule: { slots: ['before_breakfast'], asNeeded: false, confirmed: true },
     });
   });
 
@@ -159,7 +194,7 @@ describe('Passport: allergies and history', () => {
     expect((await services.passport.live(IDS.ramesh)).allergies.state).toBe('not_recorded');
 
     await userEvent.click(within(card()).getByRole('button', { name: 'No known allergies' }));
-    expect(await within(card()).findByText('No known allergies', { selector: 'span' })).toBeInTheDocument();
+    expect(await within(card()).findByText('None known')).toBeInTheDocument();
     expect((await services.passport.live(IDS.ramesh)).allergies.state).toBe('none_known');
 
     await userEvent.click(within(card()).getByRole('button', { name: 'Add an allergy' }));
@@ -173,7 +208,7 @@ describe('Passport: allergies and history', () => {
     renderPassport();
     await ready();
     const procedures = screen.getByRole('region', { name: 'Procedures' });
-    expect(within(procedures).getByText('No procedures recorded.')).toBeInTheDocument();
+    expect(within(procedures).getByText('None recorded.')).toBeInTheDocument();
     await userEvent.click(within(procedures).getByRole('button', { name: 'Add a procedure' }));
     await userEvent.type(within(procedures).getByLabelText('New procedure'), 'Cataract surgery, 2021');
     await userEvent.click(within(procedures).getByRole('button', { name: 'Add' }));
@@ -226,8 +261,7 @@ describe('Passport: visit, questions and reports', () => {
     localStorage.setItem('cv.profileId', IDS.lakshmi);
     const { services } = renderPassport();
     await ready();
-    expect(screen.getByRole('heading', { name: 'No visit planned yet' })).toBeInTheDocument();
-    expect(screen.getByText('Add the next visit to keep questions for it.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'No visit planned' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Add the next visit' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add the next visit' });
     await userEvent.type(within(dialog).getByLabelText('Date'), '2026-11-25');

@@ -30,7 +30,7 @@ export function TrendChart({ series }: { series: Series }) {
   const summary = `${series.analyte} in ${series.unit}: ${pts.map((p) => `${formatValue(p.value)} on ${formatShortDate(p.date)}`).join(', ')}.`;
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary} className="h-auto w-full max-w-[520px] text-teal">
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary} className="h-auto w-full max-w-[520px] text-ink-2">
       {[low, high].map((v, i) => (v === null ? null : (
         <g key={i}>
           <line x1={PAD.left} x2={W - PAD.right} y1={y(v)} y2={y(v)} className="stroke-ink-3" strokeDasharray="4 4" strokeWidth={1} />

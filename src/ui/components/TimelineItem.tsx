@@ -33,7 +33,7 @@ export function TimelineItem({ date, title, detail, type, icon, to, last = false
   return (
     <li className="relative flex gap-4 pb-6">
       {!last && <span aria-hidden className="absolute left-[21px] top-11 bottom-0 w-px bg-line" />}
-      <span className="relative flex size-11 shrink-0 items-center justify-center rounded-full bg-teal-tint text-teal-ink">
+      <span className="relative flex size-11 shrink-0 items-center justify-center rounded-full bg-grey-tint text-ink-2">
         {icon ?? (type ? TYPE_ICON[type] : TYPE_ICON.other)}
       </span>
       <div className="min-w-0 flex-1 pt-1">

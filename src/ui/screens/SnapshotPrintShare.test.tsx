@@ -215,7 +215,7 @@ describe('a prescription line that is not settled', () => {
 
   it('shows on the live passport, with its prescription', async () => {
     renderAt('/passport', withLine());
-    const section = await screen.findByRole('region', { name: 'On a prescription, not settled' });
+    const section = await screen.findByRole('list', { name: 'On a prescription, not settled' });
     expect(section).toHaveTextContent('Aspirin · strength unclear');
     expect(within(section).getByRole('link', { name: /^Open the prescription/ })).toHaveAttribute('href', `/records/${line.documentId}`);
   });
@@ -359,3 +359,45 @@ describe('the public share page', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Health passport' })).toBeInTheDocument();
   });
 });
+
+describe('the week on paper and on the shared page', () => {
+  const amlodipine = 'Amlodipine 10 mg, 1 tablet: after breakfast, every day';
+
+  it('prints the week grid first, with the medicines whose times are not confirmed listed under it', async () => {
+    const s = make();
+    const { id } = await s.passport.snapshot(IDS.ramesh, 'print');
+    renderAt(`/passport/print/${id}`, s);
+    const page = await screen.findByRole('article', { name: 'Health passport' });
+    const week = within(page).getByRole('region', { name: 'Medicines this week' });
+    expect(within(week).getByRole('img', { name: amlodipine })).toBeInTheDocument();
+    // Nothing on paper is a link.
+    expect(within(week).queryAllByRole('link')).toHaveLength(0);
+    expect(week).toHaveTextContent(/Times not confirmed.*Dolo 650/);
+    expect(week).toHaveTextContent(/Times not confirmed.*Crocin Advance 500/);
+  });
+
+  it('the snapshot a QR link opens keeps the times', async () => {
+    const s = make();
+    const snap = await s.passport.snapshot(IDS.ramesh, 'share');
+    expect(snap.passport.currentMedicines.find((m) => m.productName === 'Amlodipine 10 mg')?.schedule).toMatchObject({ slots: ['after_breakfast'], confirmed: true });
+    s.sharing.open = async () => snap;
+    renderAt('/share/00000000-0000-4000-8000-000000000001#key', s);
+    const week = await screen.findByRole('region', { name: 'Medicines this week' });
+    expect(within(week).getByRole('img', { name: amlodipine })).toBeInTheDocument();
+  });
+
+  it('a passport saved before times were recorded still lists every medicine', async () => {
+    const s = make();
+    const snap = await s.passport.snapshot(IDS.ramesh, 'share');
+    const old = { ...snap, passport: { ...snap.passport, currentMedicines: snap.passport.currentMedicines.map((m) => omit(m, ['schedule', 'medicineId', 'reason'])) } };
+    s.sharing.open = async () => old;
+    renderAt('/share/00000000-0000-4000-8000-000000000001#key', s);
+    const week = await screen.findByRole('region', { name: 'Medicines this week' });
+    expect(within(week).queryAllByRole('img')).toHaveLength(0);
+    for (const m of snap.passport.currentMedicines) expect(week).toHaveTextContent(m.productName);
+  });
+});
+
+function omit<T extends object, K extends keyof T>(x: T, keys: K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(x).filter(([k]) => !keys.includes(k as K))) as Omit<T, K>;
+}
