@@ -87,7 +87,7 @@ export function WelcomeScreen() {
         </ol>
         <p className="mt-6 flex items-start gap-3 text-ink-2">
           <Smartphone aria-hidden className="mt-0.5 size-5 shrink-0 text-ink-3" />
-          <span>Kept on this device. Records are sent only if you allow cloud reading or the Ask assistant.</span>
+          <span>Kept on this device. Records leave it only when you use cloud reading, the Ask assistant or a share link.</span>
         </p>
 
         <div className="mt-8 flex flex-col gap-3 sm:flex-row">

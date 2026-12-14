@@ -4,8 +4,8 @@
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { asNeededOnly, describeSchedule, onGrid, proposeSchedule, weekdayOf } from '../../../contract/schedule';
-import type { ISODate, Passport, Profile, RoutineMedicine } from '../../../contract/types';
+import { asNeededOnly, describeSchedule, onGrid, proposeSchedule } from '../../../contract/schedule';
+import type { Passport, Profile, RoutineMedicine } from '../../../contract/types';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -24,7 +24,6 @@ export interface WeekSectionProps {
   profile: Profile;
   /** Taken now, in passport order. */
   current: RoutineMedicine[];
-  today: ISODate;
 }
 
 /** Where each medicine taken now goes: the grid, "only when needed", or "times not set". */
@@ -36,7 +35,7 @@ function placeMedicines(current: readonly RoutineMedicine[]) {
   };
 }
 
-export function WeekSection({ profile, current, today }: WeekSectionProps) {
+export function WeekSection({ profile, current }: WeekSectionProps) {
   const [adding, setAdding] = useState(false);
   const { grid, asNeeded, unset } = placeMedicines(current);
   const add = useServiceAction(
@@ -64,7 +63,6 @@ export function WeekSection({ profile, current, today }: WeekSectionProps) {
       ) : (
         <div className="mt-5 grid gap-8 wide:grid-cols-[minmax(0,1fr)_17rem]">
           <WeekGrid
-            today={weekdayOf(today)}
             medicines={grid.map((m) => ({ key: m.id, name: m.productName, amount: amountOf(m.instruction), schedule: m.schedule!, href: `/passport/medicines/${m.id}` }))}
           />
           <div className="flex flex-col gap-6">

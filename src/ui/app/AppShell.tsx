@@ -82,7 +82,7 @@ export function AppShell() {
         <CloudNotice message={cloud.message} />
         {profile && isSampleProfile(profile.id) && (
           <p className="border-b border-line bg-blue-tint px-5 py-1.5 text-center text-secondary text-blue-ink">
-            {profile.name} is an invented example. Their calendar stays on {formatLongDate(SAMPLE_TODAY)}.
+            {profile.name} is an invented example. Their records are dated as of a demo date, {formatLongDate(SAMPLE_TODAY)}; the week grid shows the real date.
           </p>
         )}
       </header>

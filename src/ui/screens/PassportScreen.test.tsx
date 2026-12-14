@@ -23,7 +23,7 @@ const ready = () => screen.findByRole('region', { name: 'Medicines this week' })
 /** Every medicine in the week section (grid, "only when needed" and "times not set"), by name. */
 const currentNames = () => [...new Set(within(week()).getAllByRole('link')
   .filter((a) => a.getAttribute('href')?.startsWith('/passport/medicines/'))
-  .map((a) => (a.getAttribute('aria-label') ?? a.textContent ?? '').split(/[,:]/)[0].trim()))].sort();
+  .map((a) => (a.getAttribute('aria-label') ?? a.textContent ?? '').split(/[,:·]/)[0].trim()))].sort();
 
 afterEach(() => {
   localStorage.removeItem('cv.profileId');

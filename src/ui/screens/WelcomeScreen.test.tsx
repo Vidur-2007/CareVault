@@ -75,7 +75,7 @@ describe('Welcome screen', () => {
     renderWelcome();
     expect(await screen.findByRole('heading', { level: 1, name: 'Welcome to CareVault' })).toBeInTheDocument();
     expect(document.title).toBe('Welcome · CareVault');
-    expect(screen.getByText(/Kept on this device. Records are sent only if you allow cloud reading or the Ask assistant/)).toBeInTheDocument();
+    expect(screen.getByText(/Kept on this device. Records leave it only when you use cloud reading, the Ask assistant or a share link/)).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'How it works' })).getAllByRole('listitem')).toHaveLength(3);
     expect(screen.getByRole('button', { name: 'Try the sample profiles' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create a profile' })).toBeInTheDocument();

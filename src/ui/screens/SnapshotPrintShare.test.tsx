@@ -139,7 +139,7 @@ describe('the printed QR', () => {
     const router = renderAt('/passport', s);
     await userEvent.click(await screen.findByRole('button', { name: 'Share with QR' }));
     const dialog = await screen.findByRole('dialog', { name: 'Share with a QR code' });
-    expect(dialog).toHaveAccessibleDescription('The passport is encrypted on this device. Anyone who has the link can read it until it expires, including anyone it is forwarded to.');
+    expect(dialog).toHaveAccessibleDescription('The passport is encrypted on this device and only that encrypted copy is kept on the CareVault server, until the link expires. Anyone who has the link can read it, including anyone it is forwarded to.');
     expect(await within(dialog).findByText('Passport 1 · prepared 14 Nov 2026')).toBeInTheDocument();
     const [snap] = await s.passport.snapshots(IDS.ramesh);
     expect(snap.reason).toBe('share');
@@ -244,6 +244,8 @@ describe('a prescription line that is not settled', () => {
     expect(contents['Medicines reported as taken']).toContain('Amlodipine 10 mg');
     expect(contents.Allergies).toContain('Sulfa drugs');
     expect(contents['Original files']).toMatch(/^Not included/);
+    // The week schedule is part of what the link shows.
+    expect(contents['Week schedule']).toMatch(/^\d+ medicines? on the week; only when needed: /);
   });
 });
 
@@ -374,6 +376,9 @@ describe('the week on paper and on the shared page', () => {
     expect(within(week).queryAllByRole('link')).toHaveLength(0);
     expect(week).toHaveTextContent(/Times not confirmed.*Dolo 650/);
     expect(week).toHaveTextContent(/Times not confirmed.*Crocin Advance 500/);
+    // Paper shows the whole week: no week navigation, no day list. Empty lists say "None".
+    expect(within(week).queryByRole('button')).not.toBeInTheDocument();
+    expect(week).toHaveTextContent(/Only when needed\s*None/);
   });
 
   it('the snapshot a QR link opens keeps the times', async () => {

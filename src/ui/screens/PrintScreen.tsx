@@ -115,6 +115,7 @@ function PrintPage({ snapshot, snapshotTitleText, qrLink, linksLoading }: {
       <PassportView
         passport={snapshot.passport}
         revision={snapshot.revision}
+        paper
         qr={qrLink ? (
           <div data-link-id={qrLink.id} className="flex w-28 flex-col items-center gap-1 text-center print:w-[30mm]">
             <QrCode value={qrLink.url} label={`QR code for the link to ${snapshotTitleText}`} className="size-28 print:size-[30mm]" />

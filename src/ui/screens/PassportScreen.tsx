@@ -117,7 +117,7 @@ export function PassportScreen() {
       {header}
 
       <div className="mt-10">
-        <WeekSection profile={p} current={currentOrder(meds, v, prescribers)} today={today} />
+        <WeekSection profile={p} current={currentOrder(meds, v, prescribers)} />
       </div>
 
       <div className="mt-12 border-t border-line">

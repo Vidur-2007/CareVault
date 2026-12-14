@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import type { Passport as PassportV1 } from '../../../contract/v1Data';
 import type { PassportSnapshot, ServiceError } from '../../../contract/types';
 import { encryptJson } from '../../share/crypto';
+import { failedOnServer, tooMany, unreachable } from '../http';
 import { downloadSnapshot, MESSAGES, revokeLink, uploadSnapshot, wrapV1Passport } from './client';
 
-const reply = (status: number, body: unknown = {}) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+// The API server always answers with JSON.
+const reply = (status: number, body: unknown = {}) => (async () => Response.json(body, { status })) as unknown as typeof fetch;
 const fail = (promise: Promise<unknown>) => promise.then(() => null, (e: ServiceError) => [e.code, e.message]);
 const snapshot = { id: 's', profileId: 'p', createdAt: '2026-11-14T10:00:00Z', reason: 'share', revision: 1, passport: {} } as unknown as PassportSnapshot;
 
@@ -13,7 +15,7 @@ describe('upload', () => {
   it('maps each failure to a caregiver message', async () => {
     expect(await fail(uploadSnapshot(snapshot, 'x', reply(503)))).toEqual(['not_configured', MESSAGES.notConfigured]);
     expect(await fail(uploadSnapshot(snapshot, 'x', reply(413)))).toEqual(['unknown', MESSAGES.tooLarge]);
-    expect(await fail(uploadSnapshot(snapshot, 'x', reply(500)))).toEqual(['network', MESSAGES.createFailed]);
+    expect(await fail(uploadSnapshot(snapshot, 'x', reply(500)))).toEqual(['network', failedOnServer('sharing').message]);
     expect(await fail(uploadSnapshot(snapshot, 'x', reply(201, { id: '' })))).toEqual(['unknown', MESSAGES.unreadable]);
   });
 
@@ -27,7 +29,7 @@ describe('download', () => {
     expect(await fail(downloadSnapshot('i', 'k', reply(410, {})))).toEqual(['expired', MESSAGES.expired]);
     expect(await fail(downloadSnapshot('i', 'k', async () => new Response('not json', { status: 410 })))).toEqual(['expired', MESSAGES.expired]);
     expect(await fail(downloadSnapshot('i', 'k', reply(503)))).toEqual(['not_configured', MESSAGES.notConfigured]);
-    expect(await fail(downloadSnapshot('i', 'k', reply(500)))).toEqual(['network', MESSAGES.loadFailed]);
+    expect(await fail(downloadSnapshot('i', 'k', reply(500)))).toEqual(['network', failedOnServer('sharing').message]);
     expect(await fail(downloadSnapshot('i', 'k', reply(200, { ciphertext: '' })))).toEqual(['unknown', MESSAGES.unreadable]);
   });
 
@@ -46,7 +48,30 @@ describe('revoke', () => {
     await expect(revokeLink('i', 't', reply(404))).resolves.toBeUndefined();
     await expect(revokeLink('i', 't', reply(200))).resolves.toBeUndefined();
     expect(await fail(revokeLink('i', 't', reply(503)))).toEqual(['not_configured', MESSAGES.notConfigured]);
-    expect(await fail(revokeLink('i', 't', reply(403)))).toEqual(['network', MESSAGES.revokeFailed]);
+    expect(await fail(revokeLink('i', 't', reply(403)))).toEqual(['network', failedOnServer('sharing').message]);
+  });
+});
+
+describe('what went wrong', () => {
+  const down = (async () => { throw new TypeError('Failed to fetch'); }) as unknown as typeof fetch;
+  const proxy502 = (async () => new Response('', { status: 502 })) as unknown as typeof fetch;
+
+  it('the API server not running: the request fails, or the proxy answers without JSON', async () => {
+    expect(await fail(uploadSnapshot(snapshot, 'x', down))).toEqual(['network', unreachable().message]);
+    expect(await fail(downloadSnapshot('i', 'k', proxy502))).toEqual(['network', unreachable().message]);
+    expect(await fail(revokeLink('i', 't', proxy502))).toEqual(['network', unreachable().message]);
+  });
+
+  it('in development the message says how to start it; otherwise it asks to check the connection', () => {
+    expect(unreachable(true).message).toMatch(/API server is not running.*npm run dev:server/);
+    expect(unreachable(false).message).toMatch(/could not reach its server/);
+    expect(unreachable(false).message).not.toMatch(/npm/);
+  });
+
+  it('too many requests, and a failure on the server, each say so', async () => {
+    expect(await fail(uploadSnapshot(snapshot, 'x', reply(429)))).toEqual(['network', tooMany('sharing').message]);
+    expect(await fail(downloadSnapshot('i', 'k', reply(502)))).toEqual(['network', failedOnServer('sharing').message]);
+    expect(tooMany('sharing').message).not.toEqual(failedOnServer('sharing').message);
   });
 });
 

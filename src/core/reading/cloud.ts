@@ -2,6 +2,7 @@
 // one image. The answer is checked field by field before any of it is used.
 import { z } from 'zod';
 import { ServiceError, type ExtractedLine, type Ingredient, type ISODate, type MedicineForm } from '../../contract/types';
+import { errorFor, fromServer, unreachable } from '../v2/http';
 import { cleanSchedule, MEAL_SLOTS, WEEKDAYS } from '../../contract/schedule';
 import type { MealSlot, MedicineSchedule, Weekday } from '../../contract/types';
 import { normalizeIngredientName } from '../rules/normalize';
@@ -152,8 +153,10 @@ export async function extractInCloud(image: Blob, fetcher: typeof fetch = fetch,
       body: JSON.stringify({ imageBase64: await toBase64(image), mimeType: image.type || 'image/jpeg', ...(page === undefined ? {} : { page }) }),
     });
   } catch {
-    throw new ServiceError('network', 'The cloud reader could not be reached. Check the connection and try again.');
+    throw unreachable();
   }
+  // The proxy or a gateway answered instead of the server: it is not running or not reachable.
+  if (response.status >= 500 && !fromServer(response)) throw unreachable();
   // Messages are for the caregiver: no status codes in the text.
   if (response.status === 503) throw new ServiceError('not_configured', 'Cloud reading is not set up on this server yet.');
   if (response.status === 401) {
@@ -161,8 +164,8 @@ export async function extractInCloud(image: Blob, fetcher: typeof fetch = fetch,
       ? 'The cloud reading access code is not right. Check it in Settings, under Cloud reading.'
       : 'Cloud reading needs an access code from the person who runs this copy of CareVault. Enter it in Settings, under Cloud reading.');
   }
-  if (response.status === 429) throw new ServiceError('network', 'The cloud reader has been used a lot just now. Please try again later, or enter the values yourself.');
-  if (!response.ok) throw new ServiceError('network', 'The cloud reader did not answer. Please try again.');
+  if (response.status === 429) throw new ServiceError('network', 'The cloud reader has had too many requests just now. Wait a minute and try again, or enter the values yourself.');
+  if (!response.ok) throw errorFor(response, 'reader');
   let body: unknown;
   try {
     body = await response.json();
