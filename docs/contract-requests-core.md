@@ -106,3 +106,22 @@ Each change is additive. Core, the mock and the UI follow it in the same branch.
 **Storage:** Dexie schema 6. Stored medicines get an unconfirmed suggestion and an empty reason, and backups do the same on restore.
 
 **Server:** `POST /api/ask` uses the same Gemini key, model, access code and limits as `/api/extract`. It takes at most 80 records of this profile's own data, stores nothing, and returns only record ids that were sent. The cloud reader's schema gains an optional `timing`.
+
+## 6. Sharing for a visit: reports frozen into the link (applied 2026-12-14, both sides together)
+
+**Types:** `SharedReport` (title, kind, date, the doctor or the lab, checked lab values as `SharedResult`, the number of unchecked values, prescription lines), `SharedPassport` (a `PassportSnapshot` with `reports: SharedReport[] | null`), `ShareSize` (`chars`, `limit`, `reports`).
+
+**Services:**
+- `sharing.create(snapshotId, hours, documentIds?)` freezes the chosen reports with the snapshot. Without `documentIds` the link holds the passport alone, as before. It rejects with `unknown` when the encrypted share would exceed the server's limit, before anything is sent.
+- `sharing.measure(snapshotId, documentIds)` returns the exact encrypted size.
+- `sharing.open` returns a `SharedPassport`. Links made earlier open with `reports: null`.
+
+**Rules (src/contract/visitShare.ts, shared by core and the mock):**
+- A report can be shared when its owner is settled, it is filed, and it is not a pack photo. Reports are listed newest first, with undated ones last. The default choice is the reports dated in the last 365 days.
+- Only checked or corrected lab values go in. Unchecked ones are counted. Original files never go in.
+- `MAX_SHARE_CHARS` equals the server's `MAX_CIPHERTEXT_CHARS` (200 KB), and a test keeps them equal. Links last 1, 3 or 7 days.
+
+**Payload:** version 3 is `{ v: 3, snapshot, reports }`. Versions 2 and 1 still open.
+
+**Server:** unchanged. The 200 KB limit and the seven-day maximum stay.
+

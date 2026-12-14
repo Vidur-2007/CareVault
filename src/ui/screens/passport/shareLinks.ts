@@ -5,12 +5,12 @@ import { asNeededOnly, onGrid } from '../../../contract/schedule';
 import type { PassportSnapshot, ShareLink } from '../../../contract/types';
 import { formatDate } from '../../lib/format';
 
-export const SHARE_EXPLANATION = 'The passport is encrypted on this device and only that encrypted copy is kept on the CareVault server, until the link expires. Anyone who has the link can read it, including anyone it is forwarded to.';
+export const SHARE_EXPLANATION = 'The passport and the reports you choose are encrypted on this device, and only that encrypted copy is kept on the CareVault server until the link expires. Original photos and PDFs stay on this phone. Anyone who has the link can read it, including anyone it is forwarded to.';
 /** What turning a link off can and cannot do. */
 export const REVOKE_LIMIT = 'Turning a link off cannot take back what someone already saw or saved.';
 
 /** What the link shows, item by item, in the order of the page: read before the link is made. */
-export function sharedContents(p: PassportSnapshot['passport']): { label: string; value: string }[] {
+export function sharedContents(p: PassportSnapshot['passport'], reports: number | null = null): { label: string; value: string }[] {
   const out: { label: string; value: string }[] = [
     { label: 'Patient', value: `${p.patientName}${p.patientAge !== null ? `, ${p.patientAge}` : ''}` },
     { label: 'Emergency contact', value: p.emergencyContact ?? 'Not added' },
@@ -42,14 +42,23 @@ export function sharedContents(p: PassportSnapshot['passport']): { label: string
   add('Flags', p.flags.length ? [`${p.flags.length} possible duplicate ${p.flags.length === 1 ? 'ingredient' : 'ingredients'}`] : []);
   add('Recent changes', p.recentChanges.length ? [`${p.recentChanges.length} in the last 90 days`] : []);
   add('Questions for the doctor', p.questions);
-  add('Report names', p.documents.map((d) => d.title));
-  out.push({ label: 'Original files', value: 'Not included. Only the names of the reports are listed.' });
+  if (reports === null) {
+    add('Report names', p.documents.map((d) => d.title));
+    out.push({ label: 'Original files', value: 'Not included. Only the names of the reports are listed.' });
+    return out;
+  }
+  out.push({ label: 'Visit brief', value: 'Questions, changes in the last 90 days and the latest test results' });
+  out.push({
+    label: 'Reports',
+    value: reports === 0 ? 'None chosen' : `${reports === 1 ? '1 report' : `${reports} reports`}, with the values read from them and checked, and test results over time`,
+  });
+  out.push({ label: 'Original files', value: 'Not included. Photos and PDFs stay on this phone.' });
   return out;
 }
 export const SHARE_UPLOAD_MESSAGE = 'Uploading the encrypted passport';
 
-export const EXPIRY_HOURS = ['2', '8', '24'] as const;
-export type ExpiryHours = (typeof EXPIRY_HOURS)[number];
+/** '1 day', '3 days', '7 days'. */
+export const daysLabel = (days: number) => (days === 1 ? '1 day' : `${days} days`);
 
 export const isActive = (link: ShareLink, now: number = Date.now()) => !link.revoked && Date.parse(link.expiresAt) > now;
 
