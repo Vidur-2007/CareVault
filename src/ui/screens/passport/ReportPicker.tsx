@@ -1,6 +1,7 @@
-// Which reports go into a visit share: a checklist of this profile's reports, newest first, the
-// last twelve months chosen to start with. Under it, how many are chosen and how large the
-// encrypted link will be against the server's limit; over the limit, the link cannot be made.
+// Which reports go into a visit share: a checklist of this profile's reports, newest first, with
+// the reports chosen for the planned visit ticked to start with (no visit: the last twelve
+// months). Under it, how many are chosen and how large the encrypted link will be against the
+// server's limit; over the limit, the link cannot be made.
 import type { DocumentRecord, ID, ShareSize } from '../../../contract/types';
 import { sizeText } from '../../../contract/visitShare';
 import { Checkbox } from '../../components/Checkbox';
@@ -14,9 +15,11 @@ export interface ReportPickerProps {
   onChange: (ids: ID[]) => void;
   /** The measured size of the link with these reports; null while it is measured. */
   size: ShareSize | null;
+  /** The planned visit, whose chosen reports are ticked to start with; null: the last 12 months are. */
+  visitAt: string | null;
 }
 
-export function ReportPicker({ reports, chosen, onChange, size }: ReportPickerProps) {
+export function ReportPicker({ reports, chosen, onChange, size, visitAt }: ReportPickerProps) {
   const set = new Set(chosen);
   const toggle = (id: ID, on: boolean) => onChange(reports.map((r) => r.id).filter((x) => (x === id ? on : set.has(x))));
   const over = size !== null && size.chars > size.limit;
@@ -31,7 +34,9 @@ export function ReportPicker({ reports, chosen, onChange, size }: ReportPickerPr
           </span>
         )}
       </div>
-      <p className="text-secondary text-ink-3">The last 12 months are chosen. Only the values read from them go in, not the photos or PDFs.</p>
+      <p className="text-secondary text-ink-3">
+        {visitAt ? `The reports chosen for the visit on ${formatDate(visitAt)} are ticked.` : 'The last 12 months are ticked.'} Only the values read from them go in, not the photos or PDFs.
+      </p>
       {reports.length === 0 ? (
         <p className="mt-2 text-ink-3">No reports yet. The link shows the passport and the visit brief.</p>
       ) : (

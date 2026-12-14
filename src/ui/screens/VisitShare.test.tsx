@@ -2,11 +2,11 @@ import '../test/configureTesting';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IDS } from '../../contract/fixtures/sampleCase';
 import type { CareVaultServices } from '../../contract/services';
 import type { DocumentRecord, LabResult, Prescriber, PrescriptionLine, ShareLink } from '../../contract/types';
-import { buildSharedReports, defaultReportIds, sealedChars, shareableReports, sizeText } from '../../contract/visitShare';
+import { buildSharedReports, defaultReportIds, initialReportIds, sealedChars, shareableReports, sizeText } from '../../contract/visitShare';
 import { App } from '../app/App';
 import { routes } from '../app/routes';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
@@ -22,6 +22,10 @@ function renderAt(path: string, services: CareVaultServices) {
 const sharePath = (link: ShareLink) => { const u = new URL(link.url); return `${u.pathname}${u.hash}`; };
 const TODAY = '2026-11-14';
 
+afterEach(() => {
+  localStorage.removeItem('cv.profileId');
+});
+
 async function openDialog(s: CareVaultServices) {
   renderAt('/passport', s);
   await userEvent.click(await screen.findByRole('button', { name: 'Share with QR' }));
@@ -31,13 +35,18 @@ async function openDialog(s: CareVaultServices) {
 }
 
 describe('choosing the reports', () => {
-  it('starts with the last 12 months, newest first, and the link takes exactly the ones left ticked', async () => {
+  it('starts with the reports chosen for the planned visit, newest first, and the link takes exactly the ones left ticked', async () => {
     const s = make();
     const create = vi.spyOn(s.sharing, 'create');
     const dialog = await openDialog(s);
     const documents = await s.documents.list(IDS.ramesh);
     const all = shareableReports(documents);
-    const defaults = defaultReportIds(documents, TODAY);
+    const visit = (await s.visits.next(IDS.ramesh))!;
+    const defaults = initialReportIds(documents, TODAY, visit);
+    // The sample visit has the lipid profile and the ECG chosen, newest first.
+    expect(defaults).toEqual(all.filter((d) => visit.sharedDocumentIds.includes(d.id)).map((d) => d.id));
+    expect(defaults.map((id) => all.find((d) => d.id === id)!.title)).toEqual(['Lipid profile', 'ECG report']);
+    expect(within(dialog).getByText(/^The reports chosen for the visit on 18 Nov 2026 are ticked\./)).toBeInTheDocument();
 
     const group = within(dialog).getByRole('group', { name: 'Reports to include' });
     const boxes = within(group).getAllByRole('checkbox');
@@ -59,6 +68,22 @@ describe('choosing the reports', () => {
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create link' }));
     await waitFor(() => expect(create).toHaveBeenCalledWith(expect.any(String), 24, defaults.slice(1)));
+  });
+
+  it('with no visit planned, the last 12 months are ticked', async () => {
+    localStorage.setItem('cv.profileId', IDS.lakshmi);
+    const s = make();
+    expect(await s.visits.next(IDS.lakshmi)).toBeNull();
+    const dialog = await openDialog(s);
+    const documents = await s.documents.list(IDS.lakshmi);
+    const defaults = defaultReportIds(documents, TODAY);
+    expect(initialReportIds(documents, TODAY, null)).toEqual(defaults);
+    expect(within(dialog).getByText(/^The last 12 months are ticked\./)).toBeInTheDocument();
+    const group = within(dialog).getByRole('group', { name: 'Reports to include' });
+    const ticked = within(group).getAllByRole('checkbox').filter((b) => (b as HTMLInputElement).checked);
+    expect(ticked.map((b) => b.getAttribute('aria-label') ?? b.closest('div')!.textContent)).toEqual(
+      defaults.map((id) => expect.stringContaining(documents.find((d) => d.id === id)!.title)),
+    );
   });
 
   it('None leaves the passport and the visit brief only; All takes every report', async () => {
@@ -184,6 +209,9 @@ describe('what goes into a report', () => {
     const lines = [{ id: 'l', documentId: 'rx', lineIndex: 0, productName: 'Amlodipine 5 mg', ingredients: [], form: 'tablet', dosesPerDay: 1, instruction: '1 tablet morning', verified: false }] as unknown as PrescriptionLine[];
     expect(shareableReports(documents).map((d) => d.id)).toEqual(['rx', 'lab', 'old', 'undated']);
     expect(defaultReportIds(documents, TODAY)).toEqual(['rx', 'lab']);
+    // A planned visit decides instead: its reports, in list order, only those that can be shared.
+    expect(initialReportIds(documents, TODAY, { sharedDocumentIds: ['old', 'pending', 'lab'] })).toEqual(['lab', 'old']);
+    expect(initialReportIds(documents, TODAY, { sharedDocumentIds: [] })).toEqual([]);
 
     const out = buildSharedReports({ documents, labs: [lab('lab', 'checked', 6.1), lab('lab', 'read', 6.4), lab('lab', 'corrected', 5.9)], lines, prescribers }, ['lab', 'rx', 'pending']);
     expect(out.map((r) => r.documentId)).toEqual(['rx', 'lab']);

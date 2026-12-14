@@ -6,7 +6,7 @@
 import { Copy, Link2, Printer, QrCode as QrIcon, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 import type { ID, PassportSnapshot } from '../../../contract/types';
-import { defaultReportIds, SHARE_DAYS, shareableReports, type ShareDays } from '../../../contract/visitShare';
+import { initialReportIds, SHARE_DAYS, shareableReports, type ShareDays } from '../../../contract/visitShare';
 import { Button } from '../../components/Button';
 import { CloudNotice } from '../../components/CloudNotice';
 import { Dialog } from '../../components/Dialog';
@@ -46,9 +46,12 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
   const profileId = snapshot?.profileId ?? '';
   const links = useServiceQuery((s) => s.sharing.list(profileId), [profileId], { enabled: open && snapshot !== null });
   const documents = useServiceQuery((s) => s.documents.list(profileId), [profileId], { enabled: open && snapshot !== null });
+  const visit = useServiceQuery((s) => s.visits.next(profileId), [profileId], { enabled: open && snapshot !== null });
   const reports = shareableReports(documents.data ?? []);
-  // Until the patient changes it, the choice is the last twelve months.
-  const picked = chosen ?? (documents.data ? defaultReportIds(documents.data, today) : null);
+  // Until the patient changes it: the reports chosen for the planned visit, or the last twelve months.
+  // A visit that cannot be loaded counts as none planned, so the choice never waits forever.
+  const loaded = documents.data !== undefined && (visit.data !== undefined || visit.error !== null);
+  const picked = chosen ?? (loaded ? initialReportIds(documents.data!, today, visit.data ?? null) : null);
   const ids = picked ?? [];
   const size = useServiceQuery((s) => s.sharing.measure(snapshot!.id, ids), [snapshot?.id, ids.join(',')], { enabled: open && snapshot !== null && picked !== null });
   const tooLarge = !!size.data && size.data.chars > size.data.limit;
@@ -111,7 +114,7 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
               </section>
             )}
             {snapshot && picked !== null && (
-              <ReportPicker reports={reports} chosen={picked} onChange={setChosen} size={size.loading ? null : size.data ?? null} />
+              <ReportPicker reports={reports} chosen={picked} onChange={setChosen} visitAt={visit.data?.at ?? null} size={size.loading ? null : size.data ?? null} />
             )}
             <div>
               <p className="mb-2 font-semibold text-ink">The link expires after</p>

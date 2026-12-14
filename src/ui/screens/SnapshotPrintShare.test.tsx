@@ -12,7 +12,7 @@ import { changeText } from '../lib/changes';
 import { formatDate } from '../lib/format';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
 import { linksOfSnapshot, qrLinkFor, sharedContents, SHARE_EXPLANATION } from './passport/shareLinks';
-import { defaultReportIds } from '../../contract/visitShare';
+import { initialReportIds } from '../../contract/visitShare';
 
 const M = IDS.medicines;
 const make = (opts: { delayMs?: number; seeded?: boolean } = {}) => createMockServicesV2({ delayMs: opts.delayMs ?? 0, seeded: opts.seeded, fail: () => null });
@@ -151,8 +151,8 @@ describe('the printed QR', () => {
     await within(dialog).findByText(/KB of 200 KB/);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create link' }));
 
-    // Three days, with the reports of the last twelve months chosen to start with.
-    const defaults = defaultReportIds(await s.documents.list(IDS.ramesh), '2026-11-14');
+    // Three days, with the reports chosen for the planned visit ticked to start with.
+    const defaults = initialReportIds(await s.documents.list(IDS.ramesh), '2026-11-14', await s.visits.next(IDS.ramesh));
     expect(defaults.length).toBeGreaterThan(0);
     await waitFor(() => expect(create).toHaveBeenCalledWith(snap.id, 72, defaults));
     const link = await create.mock.results[0].value;

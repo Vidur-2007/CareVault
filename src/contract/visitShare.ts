@@ -3,7 +3,7 @@
 //
 // Only what was read from each report goes in (checked lab values and prescription lines), never
 // the original photo or PDF: the server keeps at most MAX_SHARE_CHARS of ciphertext per link.
-import type { DocumentRecord, ID, ISODate, LabResult, PassportSnapshot, Prescriber, PrescriptionLine, SharedReport } from './types';
+import type { DocumentRecord, ID, ISODate, LabResult, PassportSnapshot, Prescriber, PrescriptionLine, SharedReport, Visit } from './types';
 
 /** The server's limit on one encrypted share (server/share.ts MAX_CIPHERTEXT_CHARS). */
 export const MAX_SHARE_CHARS = 200 * 1024;
@@ -38,6 +38,16 @@ export function defaultReportIds(documents: readonly DocumentRecord[], today: IS
   return shareableReports(documents)
     .filter((d) => d.clinicalDate !== null && d.clinicalDate >= from && d.clinicalDate <= today)
     .map((d) => d.id);
+}
+
+/**
+ * What the share dialog ticks to start with: the reports chosen for the planned visit, in list
+ * order (only those that can be shared); with no visit planned, the last twelve months.
+ */
+export function initialReportIds(documents: readonly DocumentRecord[], today: ISODate, visit: Pick<Visit, 'sharedDocumentIds'> | null): ID[] {
+  if (!visit) return defaultReportIds(documents, today);
+  const forVisit = new Set(visit.sharedDocumentIds);
+  return shareableReports(documents).filter((d) => forVisit.has(d.id)).map((d) => d.id);
 }
 
 export interface ReportSources {
