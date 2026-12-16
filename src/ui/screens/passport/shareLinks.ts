@@ -1,10 +1,11 @@
 // Share links and the QR (UI spec 4.11, overview 9.7). The QR printed or shown for a passport is
 // always the QR of a link to that exact snapshot. A link is never picked from a list by expiry (the
 // v1 privacy bug): it is chosen by id, or among the links of that snapshot by when it was made.
+import { asNeededOnly, onGrid } from '../../../contract/schedule';
 import type { PassportSnapshot, ShareLink } from '../../../contract/types';
 import { formatDate } from '../../lib/format';
 
-export const SHARE_EXPLANATION = 'The passport is encrypted on this device. Anyone who has the link can read it until it expires, including anyone it is forwarded to.';
+export const SHARE_EXPLANATION = 'The passport is encrypted on this device and only that encrypted copy is kept on the CareVault server, until the link expires. Anyone who has the link can read it, including anyone it is forwarded to.';
 /** What turning a link off can and cannot do. */
 export const REVOKE_LIMIT = 'Turning a link off cannot take back what someone already saw or saved.';
 
@@ -21,6 +22,19 @@ export function sharedContents(p: PassportSnapshot['passport']): { label: string
   if (p.visit) add('Next visit', [`${p.visit.prescriberName}, ${formatDate(p.visit.at)}`]);
   out.push({ label: 'Allergies', value: p.allergies.state === 'listed' ? p.allergies.items.join(', ') : p.allergies.state === 'none_known' ? 'No known allergies' : 'Not recorded' });
   out.push({ label: 'Medicines reported as taken', value: p.currentMedicines.map((m) => m.productName).join(', ') || 'None' });
+  if (p.currentMedicines.length > 0) {
+    const onWeek = p.currentMedicines.filter((m) => onGrid(m.schedule)).length;
+    const whenNeeded = p.currentMedicines.filter((m) => asNeededOnly(m.schedule)).map((m) => m.productName);
+    const notConfirmed = p.currentMedicines.filter((m) => !onGrid(m.schedule) && !asNeededOnly(m.schedule)).map((m) => m.productName);
+    out.push({
+      label: 'Week schedule',
+      value: [
+        `${onWeek} ${onWeek === 1 ? 'medicine' : 'medicines'} on the week`,
+        `only when needed: ${whenNeeded.join(', ') || 'none'}`,
+        ...(notConfirmed.length ? [`times not confirmed: ${notConfirmed.join(', ')}`] : []),
+      ].join('; '),
+    });
+  }
   add('On a prescription, not settled', (p.unresolved ?? []).map((u) => `${u.label} (${u.reason})`));
   add('Current use not confirmed', p.unconfirmed.map((u) => u.productName));
   add('Conditions', p.conditions);

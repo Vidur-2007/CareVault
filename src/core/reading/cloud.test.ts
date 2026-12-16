@@ -73,14 +73,17 @@ describe('cloud client', () => {
       return 'resolved';
     };
     expect(await code(async () => { throw new TypeError('offline'); })).toBe('network');
-    expect(await code(async () => new Response('busy', { status: 429 }))).toBe('network');
-    // A server without cloud reading set up, and no status code in any message.
-    expect(await code(async () => new Response('', { status: 503 }))).toBe('not_configured');
-    const message = async (status: number) => extractInCloud(image, (async () => new Response('', { status })) as unknown as typeof fetch).catch((e: ServiceError) => e.message);
+    expect(await code(async () => Response.json({ error: 'busy' }, { status: 429 }))).toBe('network');
+    // A server without cloud reading set up, and no status code in any message. The server always answers with JSON.
+    expect(await code(async () => Response.json({ error: 'x' }, { status: 503 }))).toBe('not_configured');
+    const message = async (status: number) => extractInCloud(image, (async () => Response.json({ error: 'x' }, { status })) as unknown as typeof fetch).catch((e: ServiceError) => e.message);
     expect(await message(503)).toBe('Cloud reading is not set up on this server yet.');
     expect(await message(401)).toContain('needs an access code');
-    expect(await message(429)).toContain('try again later');
-    expect(await message(500)).toBe('The cloud reader did not answer. Please try again.');
+    expect(await message(429)).toContain('too many requests just now');
+    expect(await message(500)).toBe('The cloud reader ran into a problem on the server. Please try again in a minute.');
+    // The dev proxy's own 502 (no JSON): the API server is not running.
+    const proxied = await extractInCloud(image, (async () => new Response('', { status: 502 })) as unknown as typeof fetch).catch((e: ServiceError) => e.message);
+    expect(proxied).toMatch(/API server is not running.*npm run dev:server/);
     expect(await code(async () => new Response('<html>', { status: 200 }))).toBe('unknown');
     const fetcher = vi.fn();
     expect(await code(fetcher, new Blob([new Uint8Array(MAX_IMAGE_BYTES + 1)]))).toBe('unsupported_file');

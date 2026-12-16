@@ -13,13 +13,13 @@ import { ErrorPanel } from '../components/ErrorPanel';
 import { Pill } from '../components/Pill';
 import { SkeletonList } from '../components/Skeleton';
 import { toServiceError } from '../hooks/toServiceError';
-import { useProfile, useServices } from '../hooks/useContexts';
+import { useCloudNotice, useProfile, useServices } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceAction } from '../hooks/useServiceAction';
 import { useServiceQuery } from '../hooks/useServiceQuery';
 import { formatDate } from '../lib/format';
 import { howTaken } from './passport/passportText';
-import { ASK_FOOTER, examples, kindLabel, lookingFor, NOT_UNDERSTOOD, resultMeta } from './ask/askText';
+import { ASK_FOOTER, ASSISTANT_SENDING, examples, kindLabel, lookingFor, NOT_UNDERSTOOD, resultMeta } from './ask/askText';
 
 export function AskScreen() {
   useDocumentTitle('Ask');
@@ -75,6 +75,8 @@ type AssistantState = { status: 'loading' } | { status: 'done'; answer: Assistan
 /** One call per question: the answer is not refreshed when other data changes, so nothing is sent twice. */
 function AssistantPart({ profileId, question, allowed }: { profileId: string; question: string; allowed: boolean }) {
   const services = useServices();
+  // The records leave the device while the assistant answers: the banner says so (stable callback).
+  const { run: whileSending } = useCloudNotice();
   const [state, setState] = useState<AssistantState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const allow = useServiceAction((s) => s.settings.setAssistantAllowed(true));
@@ -82,14 +84,14 @@ function AssistantPart({ profileId, question, allowed }: { profileId: string; qu
   useEffect(() => {
     if (!allowed) return;
     let live = true;
-    services.records.askAssistant(profileId, question).then(
+    whileSending(ASSISTANT_SENDING, () => services.records.askAssistant(profileId, question)).then(
       (answer) => live && setState({ status: 'done', answer }),
       (err: unknown) => live && setState({ status: 'error', error: toServiceError(err) }),
     );
     return () => {
       live = false;
     };
-  }, [services, profileId, question, allowed, attempt]);
+  }, [services, whileSending, profileId, question, allowed, attempt]);
 
   if (!allowed) {
     return (

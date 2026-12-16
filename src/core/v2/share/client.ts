@@ -7,33 +7,24 @@ import type * as L from '../../../contract/v1Data';
 import { ServiceError, type ISODateTime, type MealSlot, type Passport, type PassportSnapshot, type Weekday } from '../../../contract/types';
 import { MEAL_SLOTS, WEEKDAYS } from '../../../contract/schedule';
 import { decryptJson, encryptJson, type Sealed } from '../../share/crypto';
+import { callApi, errorFor } from '../http';
 
 type Fetcher = typeof fetch;
 
 export const PAYLOAD_VERSION = 2;
 
 export const MESSAGES = {
-  offline: 'The server could not be reached. Check the connection and try again.',
   notConfigured: 'Sharing is not set up on this server yet.',
   tooLarge: 'This passport is too large to share.',
-  createFailed: 'The link could not be created. Please try again.',
   unreadable: 'The server returned something unreadable. Please try again.',
   notFound: 'This link does not exist.',
   revoked: 'This link was revoked.',
   expired: 'This link has expired.',
-  loadFailed: 'The passport could not be loaded. Please try again.',
   wrongKey: 'This link could not be opened. The key in the link is missing or wrong.',
   notPassport: 'This link does not hold a readable passport.',
-  revokeFailed: 'The link could not be revoked. Please try again.',
 } as const;
 
-async function call(fetcher: Fetcher, path: string, init?: RequestInit): Promise<Response> {
-  try {
-    return await fetcher(path, init);
-  } catch {
-    throw new ServiceError('network', MESSAGES.offline);
-  }
-}
+const call = (fetcher: Fetcher, path: string, init?: RequestInit) => callApi(fetcher, path, init);
 
 const created = z.object({ id: z.string().min(1), revokeToken: z.string().min(1), expiresAt: z.string().optional() });
 const fetched = z.object({ ciphertext: z.string().min(1), iv: z.string().min(1) });
@@ -141,7 +132,7 @@ export async function uploadSnapshot(snapshot: PassportSnapshot, expiresAt: ISOD
   });
   if (response.status === 503) throw new ServiceError('not_configured', MESSAGES.notConfigured);
   if (response.status === 413) throw new ServiceError('unknown', MESSAGES.tooLarge);
-  if (!response.ok) throw new ServiceError('network', MESSAGES.createFailed);
+  if (!response.ok) throw errorFor(response, 'sharing');
   const body = created.safeParse(await response.json().catch(() => null));
   if (!body.success) throw new ServiceError('unknown', MESSAGES.unreadable);
   return { id: body.data.id, key, revokeToken: body.data.revokeToken, expiresAt: body.data.expiresAt ?? expiresAt };
@@ -156,7 +147,7 @@ export async function downloadSnapshot(id: string, key: string, fetcher: Fetcher
     throw new ServiceError('expired', MESSAGES.expired);
   }
   if (response.status === 503) throw new ServiceError('not_configured', MESSAGES.notConfigured);
-  if (!response.ok) throw new ServiceError('network', MESSAGES.loadFailed);
+  if (!response.ok) throw errorFor(response, 'sharing');
   const sealed = fetched.safeParse(await response.json().catch(() => null));
   if (!sealed.success) throw new ServiceError('unknown', MESSAGES.unreadable);
 
@@ -181,5 +172,5 @@ export async function revokeLink(id: string, revokeToken: string, fetcher: Fetch
   // 404: the server no longer has it, so there is nothing left to revoke.
   if (response.ok || response.status === 404) return;
   if (response.status === 503) throw new ServiceError('not_configured', MESSAGES.notConfigured);
-  throw new ServiceError('network', MESSAGES.revokeFailed);
+  throw errorFor(response, 'sharing');
 }

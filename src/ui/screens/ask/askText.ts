@@ -39,3 +39,6 @@ export function resultMeta(doc: DocumentRecord, prescribers: Pick<Prescriber, 'i
 }
 
 export const kindLabel = (doc: Pick<DocumentRecord, 'kind'>) => KIND_LABEL[doc.kind];
+
+/** The banner while the matching records are with the assistant's AI model. */
+export const ASSISTANT_SENDING = 'Sending the matching records to the AI model';

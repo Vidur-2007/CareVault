@@ -2,6 +2,7 @@
 // with the records the device chose (contract/assistant.ts pickChunks).
 import type { AskChunk } from '../../../contract/assistant';
 import { ServiceError } from '../../../contract/types';
+import { callApi, errorFor } from '../http';
 
 export interface AssistantReply {
   answer: string;
@@ -9,24 +10,18 @@ export interface AssistantReply {
 }
 
 export async function askInServer(question: string, records: readonly AskChunk[], fetcher: typeof fetch, accessCode: string | null): Promise<AssistantReply> {
-  let response: Response;
-  try {
-    response = await fetcher('/api/ask', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...(accessCode ? { 'x-access-code': accessCode } : {}) },
-      body: JSON.stringify({ question, records: records.map((r) => ({ id: r.id, text: r.text })) }),
-    });
-  } catch {
-    throw new ServiceError('network', 'The assistant could not be reached. Check the connection and try again.');
-  }
+  const response = await callApi(fetcher, '/api/ask', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(accessCode ? { 'x-access-code': accessCode } : {}) },
+    body: JSON.stringify({ question, records: records.map((r) => ({ id: r.id, text: r.text })) }),
+  });
   if (response.status === 503) throw new ServiceError('not_configured', 'The assistant is not set up on this server yet.');
   if (response.status === 401) {
     throw new ServiceError('not_configured', accessCode
       ? 'The access code is not right. Check it in Settings.'
       : 'The assistant needs the access code from the person who runs this copy of CareVault. Enter it in Settings.');
   }
-  if (response.status === 429) throw new ServiceError('network', 'The assistant has been used a lot just now. Please try again later.');
-  if (!response.ok) throw new ServiceError('network', 'The assistant did not answer. Please try again.');
+  if (!response.ok) throw errorFor(response, 'assistant');
   let body: unknown;
   try {
     body = await response.json();

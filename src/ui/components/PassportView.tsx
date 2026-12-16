@@ -71,10 +71,12 @@ export interface PassportViewProps {
   qr?: ReactNode;
   /** The page's h1 is outside (in the app), or this is the page heading (print and public page). */
   headingLevel?: 1 | 2;
+  /** The print view: the whole week as plain day names, no week navigation. */
+  paper?: boolean;
   className?: string;
 }
 
-export function PassportView({ passport: p, revision, qr, headingLevel = 1, className }: PassportViewProps) {
+export function PassportView({ passport: p, revision, qr, headingLevel = 1, paper = false, className }: PassportViewProps) {
   const Title = headingLevel === 1 ? 'h1' : 'h2';
   const meta = [revision ? `Passport ${revision}` : 'Passport', `prepared ${formatDate(p.preparedOn)}`].join(' · ');
   return (
@@ -134,7 +136,7 @@ export function PassportView({ passport: p, revision, qr, headingLevel = 1, clas
         </Section>
       )}
 
-      <WeekSchedule medicines={p.currentMedicines} />
+      <WeekSchedule medicines={p.currentMedicines} paper={paper} />
 
       <Section id="pp-current" title="Medicines reported as taken">
         {p.currentMedicines.length === 0 ? (
@@ -261,7 +263,7 @@ export function PassportView({ passport: p, revision, qr, headingLevel = 1, clas
  * The week of the medicines reported as taken. Medicines without confirmed times (and every
  * medicine on a passport frozen before times were recorded) are listed under it, never dropped.
  */
-function WeekSchedule({ medicines }: { medicines: Passport['currentMedicines'] }) {
+function WeekSchedule({ medicines, paper }: { medicines: Passport['currentMedicines']; paper: boolean }) {
   if (medicines.length === 0) return null;
   const grid = medicines.filter((m) => onGrid(m.schedule));
   const asNeeded = medicines.filter((m) => asNeededOnly(m.schedule));
@@ -269,28 +271,31 @@ function WeekSchedule({ medicines }: { medicines: Passport['currentMedicines'] }
   return (
     <Section id="pp-week" title="Medicines this week">
       {grid.length > 0 && (
-        <WeekGrid medicines={grid.map((m, i) => ({ key: `${i}-${m.productName}`, name: m.productName, amount: amountOf(m.instruction), schedule: m.schedule! }))} />
+        <WeekGrid medicines={grid.map((m, i) => ({ key: `${i}-${m.productName}`, name: m.productName, amount: amountOf(m.instruction), schedule: m.schedule! }))} print={paper} />
       )}
-      {(asNeeded.length > 0 || unset.length > 0) && (
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 print:mt-2 print:grid-cols-2 print:gap-2">
-          {asNeeded.length > 0 && (
-            <div className="break-inside-avoid">
-              <h3 className="text-secondary font-semibold text-ink-3 print:text-[8.5pt]">Only when needed</h3>
-              <ul className="mt-1">{asNeeded.map((m, i) => <li key={i}><span className="font-semibold text-ink">{m.productName}</span>{m.instruction && <span>: {m.instruction}</span>}</li>)}</ul>
-            </div>
-          )}
-          {unset.length > 0 && (
-            <div className="break-inside-avoid">
-              <h3 className="text-secondary font-semibold text-ink-3 print:text-[8.5pt]">Times not confirmed</h3>
-              <ul className="mt-1">
-                {unset.map((m, i) => (
-                  <li key={i}><span className="font-semibold text-ink">{m.productName}</span>: {m.instruction || (m.schedule ? describeSchedule(m.schedule) : 'not entered')}</li>
-                ))}
-              </ul>
-            </div>
+      {/* Always both lists: "None" says it was looked at, not left out. */}
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 print:mt-2 print:grid-cols-2 print:gap-2">
+        <div className="break-inside-avoid">
+          <h3 className="text-secondary font-semibold text-ink-3 print:text-[8.5pt]">Only when needed</h3>
+          {asNeeded.length === 0 ? (
+            <p className="mt-1 text-ink-3">None</p>
+          ) : (
+            <ul className="mt-1">{asNeeded.map((m, i) => <li key={i}><span className="font-semibold text-ink">{m.productName}</span>{m.instruction && <span>: {m.instruction}</span>}</li>)}</ul>
           )}
         </div>
-      )}
+        <div className="break-inside-avoid">
+          <h3 className="text-secondary font-semibold text-ink-3 print:text-[8.5pt]">Times not confirmed</h3>
+          {unset.length === 0 ? (
+            <p className="mt-1 text-ink-3">None</p>
+          ) : (
+            <ul className="mt-1">
+              {unset.map((m, i) => (
+                <li key={i}><span className="font-semibold text-ink">{m.productName}</span>: {m.instruction || (m.schedule ? describeSchedule(m.schedule) : 'not entered')}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
     </Section>
   );
 }

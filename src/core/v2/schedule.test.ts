@@ -35,7 +35,7 @@ beforeEach(async () => {
   fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (String(url) !== '/api/ask') return new Response('', { status: 404 });
     const body = typeof reply.body === 'function' ? (reply.body as (r: Sent) => unknown)(JSON.parse(String(init!.body)).records) : reply.body;
-    return new Response(JSON.stringify(body), { status: reply.status });
+    return Response.json(body, { status: reply.status });
   });
   let n = 0;
   services = createRealServicesV2({ db, now: () => new Date('2026-11-14T09:00:00+05:30'), newId: () => `id-${(n += 1)}`, fetch: fetcher as unknown as typeof fetch });
@@ -177,6 +177,15 @@ describe('the assistant', () => {
     expect(await codeOf(services.records.askAssistant(IDS.ramesh, 'What is Dolo for?'))).toBe('network');
     reply = { status: 200, body: { nope: true } };
     expect(await codeOf(services.records.askAssistant(IDS.ramesh, 'What is Dolo for?'))).toBe('unknown');
+  });
+
+  it('tells the server not running apart from a failure on it and from too many requests', async () => {
+    await services.settings.setAssistantAllowed(true);
+    const ask = () => services.records.askAssistant(IDS.ramesh, 'What is Dolo for?').then(() => '', (e: Error) => e.message);
+    reply = { status: 429, body: { error: 'x' } };
+    expect(await ask()).toBe('The Ask assistant has had too many requests just now. Wait a minute and try again.');
+    reply = { status: 502, body: { error: 'The assistant could not answer.' } };
+    expect(await ask()).toBe('The Ask assistant ran into a problem on the server. Please try again in a minute.');
   });
 });
 
