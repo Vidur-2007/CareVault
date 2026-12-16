@@ -20,6 +20,8 @@ export interface StoredShare {
   key: string;
   /** v1 links only: the bare v1 passport, wrapped (overview 9.7). */
   legacyPassport?: T.Passport;
+  /** The reports frozen into the link; absent for a passport alone. */
+  reports?: T.SharedReport[];
 }
 
 export interface MockState {

@@ -1,6 +1,7 @@
 // @vitest-environment node
 // End to end, v2: the real v2 services on one "phone", the real server routes, and a second
 // "browser" that only has the link. The share store is in memory, as in e2e.test.ts.
+import { shareableReports } from '../src/contract/visitShare';
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { IDS } from '../src/contract/fixtures/sampleCase.ts';
@@ -89,11 +90,24 @@ describe('sharing a snapshot, end to end', () => {
     expect(link).not.toHaveProperty('revokeToken');
 
     const { id, key } = linkParts(link.url);
-    expect(await doctor.sharing.open(id, key)).toEqual(snapshot);
+    expect(await doctor.sharing.open(id, key)).toEqual({ ...snapshot, reports: null });
     // What the server stores is the versioned payload, encrypted.
     const row = store.rows[0];
     expect(row.ciphertext).not.toContain('Ramesh');
     expect(await decryptJson({ ciphertext: row.ciphertext, iv: row.iv }, key)).toEqual({ v: 2, snapshot });
+  });
+
+  it('a visit share carries the chosen reports, frozen and encrypted; the doctor opens them', async () => {
+    const snapshot = await phone.passport.snapshot(IDS.ramesh, 'share');
+    const reports = shareableReports(await phone.documents.list(IDS.ramesh)).map((d) => d.id);
+    const link = await phone.sharing.create(snapshot.id, 72, reports);
+    const { id, key } = linkParts(link.url);
+    const opened = await doctor.sharing.open(id, key);
+    expect(opened.passport).toEqual(snapshot.passport);
+    expect(opened.reports!.map((r) => r.documentId)).toEqual(reports);
+    const row = store.rows.at(-1)!;
+    expect(row.ciphertext).not.toMatch(/Ramesh|Lipid/);
+    expect(await decryptJson({ ciphertext: row.ciphertext, iv: row.iv }, key)).toMatchObject({ v: 3, snapshot, reports: opened.reports });
   });
 
   it('the doctor sees the lines of a prescription that nobody has checked yet', async () => {

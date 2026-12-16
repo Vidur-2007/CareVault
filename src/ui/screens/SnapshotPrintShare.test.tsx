@@ -11,7 +11,8 @@ import { routes } from '../app/routes';
 import { changeText } from '../lib/changes';
 import { formatDate } from '../lib/format';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
-import { linksOfSnapshot, qrLinkFor, sharedContents } from './passport/shareLinks';
+import { linksOfSnapshot, qrLinkFor, sharedContents, SHARE_EXPLANATION } from './passport/shareLinks';
+import { initialReportIds } from '../../contract/visitShare';
 
 const M = IDS.medicines;
 const make = (opts: { delayMs?: number; seeded?: boolean } = {}) => createMockServicesV2({ delayMs: opts.delayMs ?? 0, seeded: opts.seeded, fail: () => null });
@@ -139,15 +140,21 @@ describe('the printed QR', () => {
     const router = renderAt('/passport', s);
     await userEvent.click(await screen.findByRole('button', { name: 'Share with QR' }));
     const dialog = await screen.findByRole('dialog', { name: 'Share with a QR code' });
-    expect(dialog).toHaveAccessibleDescription('The passport is encrypted on this device and only that encrypted copy is kept on the CareVault server, until the link expires. Anyone who has the link can read it, including anyone it is forwarded to.');
+    expect(dialog).toHaveAccessibleDescription(SHARE_EXPLANATION);
+    expect(SHARE_EXPLANATION).toMatch(/Original photos and PDFs stay on this phone/);
     expect(await within(dialog).findByText('Passport 1 · prepared 14 Nov 2026')).toBeInTheDocument();
     const [snap] = await s.passport.snapshots(IDS.ramesh);
     expect(snap.reason).toBe('share');
-    expect(within(dialog).getAllByRole('radio').map((r) => r.textContent)).toEqual(['2 hours', '8 hours', '24 hours']);
-    await userEvent.click(within(dialog).getByRole('radio', { name: '2 hours' }));
+    expect(within(dialog).getAllByRole('radio').map((r) => r.textContent)).toEqual(['1 day', '3 days', '7 days']);
+    expect(within(dialog).getByRole('radio', { name: '1 day' })).toBeChecked();
+    await userEvent.click(within(dialog).getByRole('radio', { name: '3 days' }));
+    await within(dialog).findByText(/KB of 200 KB/);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create link' }));
 
-    await waitFor(() => expect(create).toHaveBeenCalledWith(snap.id, 2));
+    // Three days, with the reports chosen for the planned visit ticked to start with.
+    const defaults = initialReportIds(await s.documents.list(IDS.ramesh), '2026-11-14', await s.visits.next(IDS.ramesh));
+    expect(defaults.length).toBeGreaterThan(0);
+    await waitFor(() => expect(create).toHaveBeenCalledWith(snap.id, 72, defaults));
     const link = await create.mock.results[0].value;
     await waitFor(() => expect(qrLinkId()).toBe(link.id));
     expect(within(dialog).getByLabelText('Link')).toHaveValue(link.url);
@@ -232,7 +239,7 @@ describe('a prescription line that is not settled', () => {
   it('shows on the page a doctor opens from the link', async () => {
     const s = withLine();
     const snap = await s.passport.snapshot(IDS.ramesh, 'share');
-    s.sharing.open = async () => snap;
+    s.sharing.open = async () => ({ ...snap, reports: null });
     renderAt('/share/00000000-0000-4000-8000-000000000001#key', s);
     expect(await screen.findByRole('region', { name: 'On a prescription, not settled' })).toHaveTextContent('Aspirin · strength unclear');
   });
@@ -327,7 +334,7 @@ describe('the public share page', () => {
 
     // The doctor's device has no profiles: the page is not sent to Welcome.
     const empty = make({ seeded: false });
-    vi.spyOn(empty.sharing, 'open').mockResolvedValue(snap);
+    vi.spyOn(empty.sharing, 'open').mockResolvedValue({ ...snap, reports: null });
     document.body.innerHTML = '';
     const other = renderAt(sharePath(link), empty);
     expect(await screen.findByRole('heading', { level: 1, name: 'Health passport' })).toBeInTheDocument();
@@ -354,7 +361,7 @@ describe('the public share page', () => {
     await router.navigate(`/share/${id}#other`);
     expect(await screen.findByRole('heading', { level: 1, name: 'This passport link has expired' })).toBeInTheDocument();
 
-    open.mockRejectedValueOnce(new ServiceError('network', 'offline')).mockResolvedValueOnce(snap);
+    open.mockRejectedValueOnce(new ServiceError('network', 'offline')).mockResolvedValueOnce({ ...snap, reports: null });
     await router.navigate(`/share/${id}#again`);
     expect(await screen.findByRole('heading', { level: 1, name: 'The passport could not be opened' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -385,7 +392,7 @@ describe('the week on paper and on the shared page', () => {
     const s = make();
     const snap = await s.passport.snapshot(IDS.ramesh, 'share');
     expect(snap.passport.currentMedicines.find((m) => m.productName === 'Amlodipine 10 mg')?.schedule).toMatchObject({ slots: ['after_breakfast'], confirmed: true });
-    s.sharing.open = async () => snap;
+    s.sharing.open = async () => ({ ...snap, reports: null });
     renderAt('/share/00000000-0000-4000-8000-000000000001#key', s);
     const week = await screen.findByRole('region', { name: 'Medicines this week' });
     expect(within(week).getByRole('img', { name: amlodipine })).toBeInTheDocument();
@@ -395,7 +402,7 @@ describe('the week on paper and on the shared page', () => {
     const s = make();
     const snap = await s.passport.snapshot(IDS.ramesh, 'share');
     const old = { ...snap, passport: { ...snap.passport, currentMedicines: snap.passport.currentMedicines.map((m) => omit(m, ['schedule', 'medicineId', 'reason'])) } };
-    s.sharing.open = async () => old;
+    s.sharing.open = async () => ({ ...old, reports: null });
     renderAt('/share/00000000-0000-4000-8000-000000000001#key', s);
     const week = await screen.findByRole('region', { name: 'Medicines this week' });
     expect(within(week).queryAllByRole('img')).toHaveLength(0);

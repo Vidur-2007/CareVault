@@ -1,22 +1,26 @@
-// Share with a QR code (UI spec 4.11), bound to one snapshot: expiry 2, 8 or 24 hours, then the QR of
-// the link just made, its expiry, Copy link, Revoke, and printing with that QR. The QR shown is the
-// link chosen by id; the other links listed are those of the same snapshot only.
+// Share with a QR code (UI spec 4.11), bound to one snapshot: a visit share for a doctor. The patient
+// chooses the reports (the last 12 months to start with) and sees the encrypted size against the
+// server's limit, then the expiry (1, 3 or 7 days); then the QR of the link just made, its expiry,
+// Copy link, Turn off, and printing with that QR. The QR shown is the link chosen by id; the other
+// links listed are those of the same snapshot only.
 import { Copy, Link2, Printer, QrCode as QrIcon, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
-import type { PassportSnapshot } from '../../../contract/types';
+import type { ID, PassportSnapshot } from '../../../contract/types';
+import { initialReportIds, reportsForVisit, SHARE_DAYS, shareableReports, type ShareDays } from '../../../contract/visitShare';
 import { Button } from '../../components/Button';
 import { CloudNotice } from '../../components/CloudNotice';
 import { Dialog } from '../../components/Dialog';
 import { QrCode } from '../../components/QrCode';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { toServiceError } from '../../hooks/toServiceError';
-import { useCloudNotice, useServices, useToast } from '../../hooks/useContexts';
+import { useCloudNotice, useProfile, useServices, useToast } from '../../hooks/useContexts';
 import { useServiceAction } from '../../hooks/useServiceAction';
 import { useServiceQuery } from '../../hooks/useServiceQuery';
 import { formatLocalDateTime } from '../../lib/format';
 import {
-  copyText, EXPIRY_HOURS, linksOfSnapshot, REVOKE_LIMIT, sharedContents, SHARE_EXPLANATION, SHARE_UPLOAD_MESSAGE, snapshotTitle, type ExpiryHours,
+  copyText, daysLabel, linksOfSnapshot, REVOKE_LIMIT, sharedContents, SHARE_EXPLANATION, SHARE_UPLOAD_MESSAGE, snapshotTitle,
 } from './shareLinks';
+import { ReportPicker } from './ReportPicker';
 
 export interface ShareDialogProps {
   open: boolean;
@@ -31,13 +35,26 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
   const services = useServices();
   const cloud = useCloudNotice();
   const toast = useToast();
-  const [hours, setHours] = useState<ExpiryHours>('8');
+  const { today } = useProfile();
+  const [days, setDays] = useState<`${ShareDays}`>('1');
+  /** The reports chosen by the patient; null until they change the default choice. */
+  const [chosen, setChosen] = useState<ID[] | null>(null);
   const [shownId, setShownId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const linkInputId = useId();
   const profileId = snapshot?.profileId ?? '';
   const links = useServiceQuery((s) => s.sharing.list(profileId), [profileId], { enabled: open && snapshot !== null });
+  const documents = useServiceQuery((s) => s.documents.list(profileId), [profileId], { enabled: open && snapshot !== null });
+  const visit = useServiceQuery((s) => s.visits.next(profileId), [profileId], { enabled: open && snapshot !== null });
+  const reports = shareableReports(documents.data ?? []);
+  // Until the patient changes it: the reports chosen for the planned visit, or else the last twelve months.
+  // A visit that cannot be loaded counts as none planned, so the choice never waits forever.
+  const loaded = documents.data !== undefined && (visit.data !== undefined || visit.error !== null);
+  const picked = chosen ?? (loaded ? initialReportIds(documents.data!, today, visit.data ?? null) : null);
+  const ids = picked ?? [];
+  const size = useServiceQuery((s) => s.sharing.measure(snapshot!.id, ids), [snapshot?.id, ids.join(',')], { enabled: open && snapshot !== null && picked !== null });
+  const tooLarge = !!size.data && size.data.chars > size.data.limit;
   const revoke = useServiceAction((s, id: string) => s.sharing.revoke(id), { success: 'The link is turned off' });
 
   const all = links.data ?? [];
@@ -49,7 +66,7 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
     setUploading(true);
     setError(null);
     try {
-      const link = await cloud.run(SHARE_UPLOAD_MESSAGE, () => services.sharing.create(snapshot.id, Number(hours)));
+      const link = await cloud.run(SHARE_UPLOAD_MESSAGE, () => services.sharing.create(snapshot.id, Number(days) * 24, ids));
       setShownId(link.id);
       links.reload();
     } catch (err) {
@@ -71,6 +88,7 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
   const close = () => {
     setShownId(null);
     setError(null);
+    setChosen(null);
     onClose();
   };
 
@@ -85,7 +103,7 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
               <section aria-labelledby="share-contents-title">
                 <h3 id="share-contents-title" className="text-[17px]">What the link shows</h3>
                 <dl className="mt-2 max-h-72 overflow-y-auto rounded-panel border border-line px-4 py-2" tabIndex={0} aria-labelledby="share-contents-title">
-                  {sharedContents(snapshot.passport).map((c) => (
+                  {sharedContents(snapshot.passport, ids.length).map((c) => (
                     <div key={c.label} className="border-b border-line py-2 last:border-0 sm:grid sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-3">
                       <dt className="text-secondary font-semibold text-ink-3">{c.label}</dt>
                       <dd className="text-ink [overflow-wrap:anywhere]">{c.value}</dd>
@@ -95,13 +113,16 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
                 <p className="mt-2 text-secondary text-ink-3">Something should not be there? Change it on the passport first, then share again.</p>
               </section>
             )}
+            {snapshot && picked !== null && (
+              <ReportPicker reports={reports} chosen={picked} onChange={setChosen} visitAt={visit.data && reportsForVisit(documents.data ?? [], visit.data).length > 0 ? visit.data.at : null} size={size.loading ? null : size.data ?? null} />
+            )}
             <div>
               <p className="mb-2 font-semibold text-ink">The link expires after</p>
               <SegmentedControl
                 label="The link expires after"
-                value={hours}
-                onChange={setHours}
-                options={EXPIRY_HOURS.map((h) => ({ value: h, label: `${h} hours` }))}
+                value={days}
+                onChange={setDays}
+                options={SHARE_DAYS.map((d) => ({ value: `${d}` as const, label: daysLabel(d) }))}
               />
             </div>
             {uploading && <CloudNotice message={SHARE_UPLOAD_MESSAGE} className="rounded-panel" />}
@@ -110,7 +131,7 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
                 The link could not be created. {error}
               </p>
             )}
-            <Button icon={<Link2 aria-hidden className="size-5" />} onClick={() => void create()} loading={uploading} disabled={!snapshot} className="self-start">
+            <Button icon={<Link2 aria-hidden className="size-5" />} onClick={() => void create()} loading={uploading} disabled={!snapshot || picked === null || tooLarge} className="self-start">
               Create link
             </Button>
           </>

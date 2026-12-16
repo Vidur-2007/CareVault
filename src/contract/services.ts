@@ -128,11 +128,15 @@ export interface CareVaultServices {
   };
 
   sharing: {
-    create(snapshotId: T.ID, hours: number): Promise<T.ShareLink>;
+    // documentIds: the reports to freeze into the link with the passport (their checked values,
+    // never the original files). Absent: the passport only. Rejects with 'unknown' when the
+    // encrypted share would be larger than the server accepts (measure says so beforehand).
+    create(snapshotId: T.ID, hours: number, documentIds?: T.ID[]): Promise<T.ShareLink>;
+    measure(snapshotId: T.ID, documentIds: T.ID[]): Promise<T.ShareSize>;
     list(profileId: T.ID): Promise<T.ShareLink[]>;     // never returns another profile's links
     listUnowned(): Promise<T.ShareLink[]>;            // v1 links whose owner cannot be proven; Settings only
     revoke(id: T.ID): Promise<void>;
-    open(id: T.ID, key: string): Promise<T.PassportSnapshot>;   // public /share/:id page
+    open(id: T.ID, key: string): Promise<T.SharedPassport>;   // public /share/:id page
   };
 
   gmail: {
