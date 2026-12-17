@@ -2,8 +2,7 @@
 // kinds come from the attention list, each with one action; the medicines whose use is not
 // confirmed and the prescription lines not settled join them from the passport. Pure, unit-tested.
 import { asNeededOnly, MEAL_SLOTS, onGrid, weekdayOf } from '../../../contract/schedule';
-import type { AttentionItem, AttentionKind, DocumentRecord, ISODate, MealSlot, Passport, Profile, RoutineMedicine } from '../../../contract/types';
-import type { PillSpec } from '../../components/pills';
+import type { AttentionItem, AttentionKind, DocumentRecord, ISODate, MealSlot, Profile, RoutineMedicine } from '../../../contract/types';
 import { stillTakes } from '../passport/passportText';
 
 export const HOME_KINDS: readonly AttentionKind[] = ['unverified_fields', 'unassigned_import', 'possible_duplicate_ingredient', 'legacy_routine_review'];
@@ -27,37 +26,11 @@ export function attentionAction(item: AttentionItem, profile: Pick<Profile, 'rel
   }
 }
 
-export const ATTENTION_PILL: Record<AttentionKind, PillSpec> = {
-  unverified_fields: { tone: 'check', label: 'Check this value' },
-  unassigned_import: { tone: 'amber', label: 'Whose record?' },
-  possible_duplicate_ingredient: { tone: 'red', label: 'Possible duplicate ingredient' },
-  legacy_routine_review: { tone: 'amber', label: 'Previously listed' },
-};
-
-/** "6 medicines reported as taken": what the family said, not what was seen. */
-export const takenLine = (n: number) => (n === 0 ? 'No medicines reported as taken' : n === 1 ? '1 medicine reported as taken' : `${n} medicines reported as taken`);
-
-/** "1 more not confirmed": listed, but nobody has said whether it is taken. */
-export const waitingLine = (n: number) => `${n} more not confirmed`;
-
 /** How many records were added since the last backup, once there are three or more; otherwise 0. */
 export function backupDue(docs: Pick<DocumentRecord, 'addedAt'>[], lastBackupAt: string | null): number {
   const since = lastBackupAt ? Date.parse(lastBackupAt) : 0;
   const n = docs.filter((d) => Date.parse(d.addedAt) > since).length;
   return n >= 3 ? n : 0;
-}
-
-/** The allergy line of the passport card, in its three states. */
-export function allergyLine(a: Passport['allergies']): string {
-  if (a.state === 'listed') return `Allergies: ${a.items.join(', ')}`;
-  if (a.state === 'none_known') return 'No known allergies';
-  return 'Allergies not recorded';
-}
-
-/** "Father · 71 years · cared for by Anjali Iyer", or "Your own records". */
-export function profileLine(p: Pick<Profile, 'relation' | 'caregiverName'>, age: number | null): string {
-  if (p.relation === 'Myself') return ['Your own records', age !== null ? `${age} years` : null].filter(Boolean).join(' · ');
-  return [p.relation, age !== null ? `${age} years` : null, p.caregiverName ? `cared for by ${p.caregiverName}` : null].filter(Boolean).join(' · ');
 }
 
 export interface TodaySlot { slot: MealSlot; medicines: RoutineMedicine[] }

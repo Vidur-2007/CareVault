@@ -17,7 +17,6 @@ import { useServiceQuery } from '../hooks/useServiceQuery';
 import { cx } from '../lib/cx';
 import { CHANGE_LABEL, changeDates, changeText } from '../lib/changes';
 import { ageFrom, formatShortDate } from '../lib/format';
-import { allergyLine } from './home/homeText';
 import { ActiveLinks } from './passport/ActiveLinks';
 import { completenessChecks, completenessSummary } from './passport/completeness';
 import { CompletenessCard } from './passport/CompletenessCard';
@@ -72,10 +71,23 @@ export function PassportScreen() {
           {age !== null && <span className="text-ink-2"> · {age} years</span>}
           <span className="text-ink-2"> · {p.relation}</span>
         </p>
-        <p className="mt-1 text-ink-2">
-          Emergency contact: {p.emergencyContact ?? 'not added'}
-          {live.data && <span className={live.data.allergies.state === 'listed' ? 'font-semibold text-red-ink' : undefined}> · {allergyLine(live.data.allergies)}</span>}
-        </p>
+        <dl aria-label="Blood group and allergies" className="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-ink">
+          <div className="flex flex-wrap items-baseline gap-x-1.5">
+            <dt className="text-ink-3">Blood group</dt>
+            <dd>{p.bloodGroup ? <span className="font-semibold">{p.bloodGroup}</span> : <NotRecorded to="/settings#profiles-title" label="Add the blood group" />}</dd>
+          </div>
+          {live.data && (
+            <div className="flex flex-wrap items-baseline gap-x-1.5">
+              <dt className="text-ink-3">Allergies</dt>
+              <dd>
+                {live.data.allergies.state === 'listed' ? <span className="font-semibold text-red-ink">{live.data.allergies.items.join(', ')}</span>
+                  : live.data.allergies.state === 'none_known' ? <span className="font-semibold">None known</span>
+                    : <NotRecorded to="/passport#allergies-title" label="Add allergies" />}
+              </dd>
+            </div>
+          )}
+        </dl>
+        <p className="mt-1 text-ink-2">Emergency contact: {p.emergencyContact ?? 'not added'}</p>
       </div>
       <div className="flex flex-wrap gap-2">
         <Button icon={<Printer aria-hidden className="size-5" />} onClick={() => void outputs.print()} loading={outputs.pending}>Print</Button>
@@ -214,5 +226,15 @@ export function PassportScreen() {
       </div>
       {outputs.dialog}
     </div>
+  );
+}
+
+/** "Not recorded" in the header, with a link to where it is added. */
+function NotRecorded({ to, label }: { to: string; label: string }) {
+  return (
+    <span className="text-ink-2">
+      Not recorded ·{' '}
+      <Link to={to} aria-label={label} className="font-semibold text-teal underline-offset-4 hover:underline">Add</Link>
+    </span>
   );
 }

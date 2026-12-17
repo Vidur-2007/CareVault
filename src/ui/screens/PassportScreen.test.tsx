@@ -57,7 +57,7 @@ describe('Passport: the live passport', () => {
     expect(screen.queryByRole('list', { name: 'Current use not confirmed' })).toBeNull();
     expect(screen.queryByTestId('duplicate-total')).toBeNull();
     // Allergies, conditions, questions, reports.
-    expect(screen.getByText('Sulfa drugs: rash')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Allergies' })).getByText('Sulfa drugs: rash')).toBeInTheDocument();
     expect(screen.getByText('High blood pressure')).toBeInTheDocument();
     expect(screen.getByText('Type 2 diabetes')).toBeInTheDocument();
     for (const q of expected.ramesh.passport.questions) expect(screen.getByText(q)).toBeInTheDocument();
@@ -190,6 +190,39 @@ describe('Passport: allergies and history', () => {
     await userEvent.click(within(card()).getByRole('button', { name: 'Add' }));
     expect(await within(card()).findByText('Penicillin: rash')).toBeInTheDocument();
     expect(await services.passport.live(IDS.ramesh)).toMatchObject({ allergies: { state: 'listed', items: ['Penicillin: rash'] } });
+  });
+
+  it('the header shows the blood group and allergies without opening anything', async () => {
+    renderPassport();
+    await ready();
+    const strip = within(screen.getByLabelText('Blood group and allergies'));
+    expect(strip.getByText('Blood group').nextElementSibling).toHaveTextContent('B+');
+    const allergies = strip.getByText('Allergies').nextElementSibling!;
+    expect(allergies).toHaveTextContent('Sulfa drugs: rash');
+    expect(allergies.firstElementChild).toHaveClass('text-red-ink');
+    expect(strip.queryByText(/Not recorded/)).toBeNull();
+    // Before any section is opened.
+    expect([...document.querySelectorAll('details')].some((d) => d.open)).toBe(false);
+  });
+
+  it('the header says "Not recorded" with a link to add each one that is missing, and "None known" when said so', async () => {
+    const services = createMockServicesV2({ delayMs: 0, fail: () => null });
+    const p = await services.profiles.create({ name: 'Meera Nair', relation: 'Myself', birthYear: null, caregiverName: '', caregiverRelation: '', emergencyContact: null });
+    localStorage.setItem('cv.profileId', p.id);
+    renderPassport(services);
+    await ready();
+    const strip = within(screen.getByLabelText('Blood group and allergies'));
+    await waitFor(() => expect(strip.getAllByText(/Not recorded/)).toHaveLength(2));
+    expect(strip.getByRole('link', { name: 'Add the blood group' })).toHaveAttribute('href', '/settings#profiles-title');
+    const addAllergies = strip.getByRole('link', { name: 'Add allergies' });
+    expect(addAllergies).toHaveAttribute('href', '/passport#allergies-title');
+    // The link opens the section where allergies are added.
+    await userEvent.click(addAllergies);
+    await waitFor(() => expect((document.getElementById('health') as HTMLDetailsElement).open).toBe(true));
+
+    await userEvent.click(within(screen.getByRole('region', { name: 'Allergies' })).getByRole('button', { name: 'No known allergies' }));
+    await waitFor(() => expect(strip.getByText('Allergies').nextElementSibling).toHaveTextContent('None known'));
+    expect(strip.getAllByText(/Not recorded/)).toHaveLength(1);
   });
 
   it('adds and removes conditions and procedures', async () => {
