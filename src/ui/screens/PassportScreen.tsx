@@ -1,5 +1,6 @@
-// Passport: the week's medicines first; everything else folded below it, each fold showing a count
-// so nothing that needs an answer is hidden. Print and Share with QR always go through a snapshot.
+// Passport: the week's medicines first; below it, folded: allergies and history, the next visit,
+// recent changes, and "More" (how complete it is, links and saved copies, other pages). What needs
+// an answer is on Home's "Needs attention", with a link from here. Print and Share go through a snapshot.
 import { Printer, QrCode as QrIcon, Save } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, useLocation } from 'react-router';
@@ -13,15 +14,14 @@ import { useProfile, useToast } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceAction } from '../hooks/useServiceAction';
 import { useServiceQuery } from '../hooks/useServiceQuery';
+import { cx } from '../lib/cx';
 import { CHANGE_LABEL, changeDates, changeText } from '../lib/changes';
 import { ageFrom, formatShortDate } from '../lib/format';
-import { allergyLine } from './home/homeText';
 import { ActiveLinks } from './passport/ActiveLinks';
 import { completenessChecks, completenessSummary } from './passport/completeness';
 import { CompletenessCard } from './passport/CompletenessCard';
-import { DuplicateCard } from './passport/DuplicateCard';
 import { HealthSection } from './passport/HealthSection';
-import { UnconfirmedList, UnresolvedList, WeekSection } from './passport/MedicinesSection';
+import { WeekSection } from './passport/MedicinesSection';
 import { PassportTools } from './passport/PassportTools';
 import { currentOrder, snapshotLine, unconfirmedOf } from './passport/passportText';
 import { isActive } from './passport/shareLinks';
@@ -71,10 +71,23 @@ export function PassportScreen() {
           {age !== null && <span className="text-ink-2"> · {age} years</span>}
           <span className="text-ink-2"> · {p.relation}</span>
         </p>
-        <p className="mt-1 text-ink-2">
-          Emergency contact: {p.emergencyContact ?? 'not added'}
-          {live.data && <span className={live.data.allergies.state === 'listed' ? 'font-semibold text-red-ink' : undefined}> · {allergyLine(live.data.allergies)}</span>}
-        </p>
+        <dl aria-label="Blood group and allergies" className="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-ink">
+          <div className="flex flex-wrap items-baseline gap-x-1.5">
+            <dt className="text-ink-3">Blood group</dt>
+            <dd>{p.bloodGroup ? <span className="font-semibold">{p.bloodGroup}</span> : <NotRecorded to="/settings#profiles-title" label="Add the blood group" />}</dd>
+          </div>
+          {live.data && (
+            <div className="flex flex-wrap items-baseline gap-x-1.5">
+              <dt className="text-ink-3">Allergies</dt>
+              <dd>
+                {live.data.allergies.state === 'listed' ? <span className="font-semibold text-red-ink">{live.data.allergies.items.join(', ')}</span>
+                  : live.data.allergies.state === 'none_known' ? <span className="font-semibold">None known</span>
+                    : <NotRecorded to="/passport#allergies-title" label="Add allergies" />}
+              </dd>
+            </div>
+          )}
+        </dl>
+        <p className="mt-1 text-ink-2">Emergency contact: {p.emergencyContact ?? 'not added'}</p>
       </div>
       <div className="flex flex-wrap gap-2">
         <Button icon={<Printer aria-hidden className="size-5" />} onClick={() => void outputs.print()} loading={outputs.pending}>Print</Button>
@@ -106,6 +119,8 @@ export function PassportScreen() {
   const unconfirmed = unconfirmedOf(meds);
   const unresolved = live.data?.unresolved ?? [];
   const duplicates = totals.data ?? [];
+  // What moved to Home's "Needs attention": counted here, answered there.
+  const needs = unconfirmed.length + unresolved.length + duplicates.length;
   const checks = live.data
     ? completenessChecks({ profile: p, passport: live.data, routine: meds, documents: documents.data ?? [], attention: attention.data ?? [], labs: labs.data ?? [], visit: visit.data ?? null, today })
     : null;
@@ -120,18 +135,14 @@ export function PassportScreen() {
         <WeekSection profile={p} current={currentOrder(meds, v, prescribers)} />
       </div>
 
-      <div className="mt-12 border-t border-line">
-        <Fold id="unconfirmed" title="Use not confirmed" badge={<Count n={unconfirmed.length} tone={unconfirmed.length ? 'alert' : 'plain'} />}>
-          <UnconfirmedList profile={p} routine={meds} />
-        </Fold>
-        <Fold id="unresolved" title="On a prescription, not settled" badge={<Count n={unresolved.length} tone={unresolved.length ? 'alert' : 'plain'} />}>
-          <UnresolvedList passport={live.data ?? null} />
-        </Fold>
-        <Fold id="duplicates" title="Possible duplicate ingredients" badge={<Count n={duplicates.length} tone={duplicates.length ? 'alert' : 'plain'} />}>
-          {duplicates.length === 0 ? <p className="text-ink-3">None found.</p> : (
-            <div className="flex flex-col gap-4">{duplicates.map((t) => <DuplicateCard key={t.ingredient} total={t} medicines={meds} />)}</div>
-          )}
-        </Fold>
+      {needs > 0 && (
+        <p className="mt-10 flex flex-wrap items-center gap-x-2 text-ink">
+          <span>{needs === 1 ? '1 item needs an answer.' : `${needs} items need an answer.`}</span>
+          <Link to="/#attention" className="inline-flex min-h-11 items-center font-semibold text-teal underline-offset-4 hover:underline">See Needs attention on Home</Link>
+        </p>
+      )}
+
+      <div className={cx(needs > 0 ? 'mt-4' : 'mt-12', 'border-t border-line')}>
         <Fold id="health" title="Allergies and history">
           <HealthSection profile={p} health={health.data ?? []} />
         </Fold>
@@ -152,63 +163,78 @@ export function PassportScreen() {
             </ul>
           )}
         </Fold>
-        {checks && (
-          <Fold id="completeness" title="How complete it is" badge={<Pill tone="grey">{completenessSummary(checks).percent}%</Pill>}>
-            <CompletenessCard checks={checks} />
-          </Fold>
-        )}
-        <Fold id="copies" title="Links and saved copies" badge={activeLinks.length ? <Count n={activeLinks.length} /> : undefined}>
-          <div className="flex flex-col gap-6">
-            <ActiveLinks
-              links={activeLinks}
-              labelFor={(id) => {
-                const r = snapshots.data?.find((x) => x.id === id)?.revision;
-                return r ? `Passport ${r}` : 'Passport';
-              }}
-              onChanged={links.reload}
-            />
-            <section aria-labelledby="earlier-title">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 id="earlier-title" className="font-sans font-semibold">Earlier passports</h3>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  icon={<Save aria-hidden className="size-4" />}
-                  loading={save.pending}
-                  onClick={async () => {
-                    const before = snapshots.data?.[0]?.id;
-                    const snapshot = await save.run();
-                    if (!snapshot) return;
-                    toast.show({
-                      message: snapshot.id === before ? `Nothing changed since passport ${snapshot.revision}. It is kept as it is.` : `Saved as passport ${snapshot.revision}`,
-                      tone: 'success',
-                    });
-                  }}
-                >
-                  Save a copy
-                </Button>
-              </div>
-              {snapshots.loading ? <SkeletonList count={1} label="Loading earlier passports" /> : (snapshots.data ?? []).length === 0 ? (
-                <p className="mt-2 text-ink-3">None yet. One is kept each time you print or share.</p>
-              ) : (
-                <ul className="mt-2 flex flex-col">
-                  {snapshots.data!.map((s) => (
-                    <li key={s.id}>
-                      <Link to={`/passport/snapshots/${s.id}`} className="flex min-h-11 items-center rounded-button px-2 text-teal-ink hover:bg-teal-tint">
-                        {snapshotLine(s)}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
+        <Fold id="more" title="More">
+          <div className="flex flex-col gap-8">
+            {checks && (
+              <section id="completeness" aria-labelledby="completeness-title" className="scroll-mt-24">
+                <h3 id="completeness-title" className="font-sans font-semibold">How complete it is · {completenessSummary(checks).percent}%</h3>
+                <div className="mt-3"><CompletenessCard checks={checks} /></div>
+              </section>
+            )}
+            <section id="copies" aria-labelledby="copies-title" className="flex scroll-mt-24 flex-col gap-6">
+              <h3 id="copies-title" className="font-sans font-semibold">Links and saved copies</h3>
+              <ActiveLinks
+                links={activeLinks}
+                labelFor={(id) => {
+                  const r = snapshots.data?.find((x) => x.id === id)?.revision;
+                  return r ? `Passport ${r}` : 'Passport';
+                }}
+                onChanged={links.reload}
+              />
+              <section aria-labelledby="earlier-title">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 id="earlier-title" className="font-sans font-semibold">Earlier passports</h4>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={<Save aria-hidden className="size-4" />}
+                    loading={save.pending}
+                    onClick={async () => {
+                      const before = snapshots.data?.[0]?.id;
+                      const snapshot = await save.run();
+                      if (!snapshot) return;
+                      toast.show({
+                        message: snapshot.id === before ? `Nothing changed since passport ${snapshot.revision}. It is kept as it is.` : `Saved as passport ${snapshot.revision}`,
+                        tone: 'success',
+                      });
+                    }}
+                  >
+                    Save a copy
+                  </Button>
+                </div>
+                {snapshots.loading ? <SkeletonList count={1} label="Loading earlier passports" /> : (snapshots.data ?? []).length === 0 ? (
+                  <p className="mt-2 text-ink-3">None yet. One is kept each time you print or share.</p>
+                ) : (
+                  <ul className="mt-2 flex flex-col">
+                    {snapshots.data!.map((s) => (
+                      <li key={s.id}>
+                        <Link to={`/passport/snapshots/${s.id}`} className="flex min-h-11 items-center rounded-button px-2 text-teal-ink hover:bg-teal-tint">
+                          {snapshotLine(s)}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </section>
+            <section id="tools" aria-labelledby="tools-title" className="scroll-mt-24">
+              <h3 id="tools-title" className="font-sans font-semibold">More pages from these records</h3>
+              <div className="mt-3"><PassportTools /></div>
             </section>
           </div>
-        </Fold>
-        <Fold id="tools" title="More pages from these records">
-          <PassportTools />
         </Fold>
       </div>
       {outputs.dialog}
     </div>
+  );
+}
+
+/** "Not recorded" in the header, with a link to where it is added. */
+function NotRecorded({ to, label }: { to: string; label: string }) {
+  return (
+    <span className="text-ink-2">
+      Not recorded ·{' '}
+      <Link to={to} aria-label={label} className="font-semibold text-teal underline-offset-4 hover:underline">Add</Link>
+    </span>
   );
 }

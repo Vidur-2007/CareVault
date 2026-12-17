@@ -51,10 +51,13 @@ describe('Passport: the live passport', () => {
     const first = screen.getAllByRole('heading', { level: 2 })[0];
     expect(first).toHaveTextContent('Medicines this week');
 
-    // Not confirmed, allergies, conditions, questions, reports.
-    const unconfirmed = screen.getByRole('list', { name: 'Current use not confirmed' });
-    expect(within(unconfirmed).getByText('Atorvastatin 10 mg')).toBeInTheDocument();
-    expect(screen.getByText('Sulfa drugs: rash')).toBeInTheDocument();
+    // What needs an answer is on Home: one line here links to it (Atorvastatin, and the paracetamol duplicate).
+    await waitFor(() => expect(screen.getByText('2 items need an answer.')).toBeInTheDocument());
+    expect(screen.getByRole('link', { name: 'See Needs attention on Home' })).toHaveAttribute('href', '/#attention');
+    expect(screen.queryByRole('list', { name: 'Current use not confirmed' })).toBeNull();
+    expect(screen.queryByTestId('duplicate-total')).toBeNull();
+    // Allergies, conditions, questions, reports.
+    expect(within(screen.getByRole('region', { name: 'Allergies' })).getByText('Sulfa drugs: rash')).toBeInTheDocument();
     expect(screen.getByText('High blood pressure')).toBeInTheDocument();
     expect(screen.getByText('Type 2 diabetes')).toBeInTheDocument();
     for (const q of expected.ramesh.passport.questions) expect(screen.getByText(q)).toBeInTheDocument();
@@ -85,10 +88,28 @@ describe('Passport: the week first, the rest folded', () => {
     renderPassport(undefined, '/passport#questions');
     await ready();
     const folds = [...document.querySelectorAll('details')];
-    expect(folds.map((d) => d.id)).toEqual(['unconfirmed', 'unresolved', 'duplicates', 'health', 'visit', 'recent', 'completeness', 'copies', 'tools']);
+    expect(folds.map((d) => d.id)).toEqual(['health', 'visit', 'recent', 'more']);
+    expect(folds.map((d) => d.querySelector('summary h2')!.firstChild!.textContent)).toEqual(['Allergies and history', 'Next visit and questions', 'Recent changes', 'More']);
     await waitFor(() => expect(folds.filter((d) => d.open).map((d) => d.id)).toEqual(['visit']));
-    // Each fold says how many are inside, even when closed.
-    expect(document.getElementById('unconfirmed')!.querySelector('summary')).toHaveTextContent('Use not confirmed1');
+  });
+
+  it('"More" holds how complete it is, links and saved copies, and the other pages, and opens for a link into it', async () => {
+    renderPassport(undefined, '/passport#copies');
+    await ready();
+    const more = document.getElementById('more') as HTMLDetailsElement;
+    await waitFor(() => expect(more.open).toBe(true));
+    expect(within(more).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+      expect.stringMatching(/^How complete it is · \d+%$/), 'Links and saved copies', 'More pages from these records',
+    ]);
+    expect(within(more).getByRole('button', { name: 'Save a copy' })).toBeInTheDocument();
+    expect(within(more).getByRole('navigation', { name: 'Passport tools' })).toBeInTheDocument();
+  });
+
+  it('no line about Home when nothing needs an answer', async () => {
+    localStorage.setItem('cv.profileId', IDS.lakshmi);
+    renderPassport();
+    await ready();
+    expect(screen.queryByRole('link', { name: 'See Needs attention on Home' })).toBeNull();
   });
 
   it('"Yes" confirms the suggested times and puts the medicine on the grid', async () => {
@@ -133,52 +154,19 @@ describe('Passport: the reported routine', () => {
     });
   });
 
-  it('asks before marking an unconfirmed medicine as stopped', async () => {
-    const { services } = renderPassport();
-    await ready();
-    await userEvent.click(screen.getByRole('button', { name: 'Atorvastatin 10 mg: stopped' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Mark Atorvastatin 10 mg as stopped?' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect((await services.routine.get(M.atorvastatin10)).status).toBe('uncertain');
-
-    await userEvent.click(screen.getByRole('button', { name: 'Atorvastatin 10 mg: stopped' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Mark as stopped' }));
-    await waitFor(() => expect(screen.queryByRole('list', { name: 'Current use not confirmed' })).toBeNull());
-    expect((await services.routine.get(M.atorvastatin10)).status).toBe('stopped');
-  });
-
-  it('"Still taking" moves an unconfirmed medicine to the current ones', async () => {
-    renderPassport();
-    await ready();
-    await userEvent.click(screen.getByRole('button', { name: 'Atorvastatin 10 mg: still taking' }));
-    await waitFor(() => expect(currentNames()).toContain('Atorvastatin 10 mg'));
-  });
-
-  it('settles earlier (v1) medicines in one batch, and never blocks a snapshot', async () => {
-
+  it('earlier (v1) medicines never block a snapshot', async () => {
     const services = createMockServicesV2({ delayMs: 0, seeded: false, fail: () => null });
     await services.backup.import(new Blob([JSON.stringify(v1MockBackup)], { type: 'application/json' }), 'correct horse');
     const [profile] = await services.profiles.list();
     const pending = (await services.routine.list(profile.id)).filter((m) => m.legacyReviewPending);
     expect(pending.length).toBeGreaterThan(1);
     renderPassport(services);
-
-    const batch = (await screen.findByRole('heading', { name: 'Choose the medicines he still takes' })).closest('section')!;
-    // Printing and sharing use snapshots: one can be saved while the review is pending.
+    await ready();
+    // Printing and sharing use snapshots: one can be saved while the review (on Home) is pending.
     await userEvent.click(screen.getByRole('button', { name: 'Save a copy' }));
     expect(await screen.findByText('Saved as passport 1')).toBeInTheDocument();
     const snapshot = (await services.passport.snapshots(profile.id))[0];
     expect(snapshot.passport.unconfirmed.map((u) => u.productName).sort()).toEqual(pending.map((m) => m.productName).sort());
-
-    const keep = pending[0];
-    await userEvent.click(within(batch).getByRole('checkbox', { name: new RegExp(`^${keep.productName}`) }));
-    await userEvent.click(within(batch).getByRole('button', { name: `Save: 1 still taken, ${pending.length - 1} stopped` }));
-    expect(await screen.findByText('The earlier medicines are settled')).toBeInTheDocument();
-    const after = await services.routine.list(profile.id);
-    expect(after.filter((m) => m.legacyReviewPending)).toEqual([]);
-    expect(after.find((m) => m.id === keep.id)?.status).toBe('taking');
-    expect(after.filter((m) => pending.slice(1).some((p) => p.id === m.id)).every((m) => m.status === 'stopped')).toBe(true);
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Choose the medicines he still takes' })).toBeNull());
   });
 });
 
@@ -204,6 +192,39 @@ describe('Passport: allergies and history', () => {
     expect(await services.passport.live(IDS.ramesh)).toMatchObject({ allergies: { state: 'listed', items: ['Penicillin: rash'] } });
   });
 
+  it('the header shows the blood group and allergies without opening anything', async () => {
+    renderPassport();
+    await ready();
+    const strip = within(screen.getByLabelText('Blood group and allergies'));
+    expect(strip.getByText('Blood group').nextElementSibling).toHaveTextContent('B+');
+    const allergies = strip.getByText('Allergies').nextElementSibling!;
+    expect(allergies).toHaveTextContent('Sulfa drugs: rash');
+    expect(allergies.firstElementChild).toHaveClass('text-red-ink');
+    expect(strip.queryByText(/Not recorded/)).toBeNull();
+    // Before any section is opened.
+    expect([...document.querySelectorAll('details')].some((d) => d.open)).toBe(false);
+  });
+
+  it('the header says "Not recorded" with a link to add each one that is missing, and "None known" when said so', async () => {
+    const services = createMockServicesV2({ delayMs: 0, fail: () => null });
+    const p = await services.profiles.create({ name: 'Meera Nair', relation: 'Myself', birthYear: null, caregiverName: '', caregiverRelation: '', emergencyContact: null });
+    localStorage.setItem('cv.profileId', p.id);
+    renderPassport(services);
+    await ready();
+    const strip = within(screen.getByLabelText('Blood group and allergies'));
+    await waitFor(() => expect(strip.getAllByText(/Not recorded/)).toHaveLength(2));
+    expect(strip.getByRole('link', { name: 'Add the blood group' })).toHaveAttribute('href', '/settings#profiles-title');
+    const addAllergies = strip.getByRole('link', { name: 'Add allergies' });
+    expect(addAllergies).toHaveAttribute('href', '/passport#allergies-title');
+    // The link opens the section where allergies are added.
+    await userEvent.click(addAllergies);
+    await waitFor(() => expect((document.getElementById('health') as HTMLDetailsElement).open).toBe(true));
+
+    await userEvent.click(within(screen.getByRole('region', { name: 'Allergies' })).getByRole('button', { name: 'No known allergies' }));
+    await waitFor(() => expect(strip.getByText('Allergies').nextElementSibling).toHaveTextContent('None known'));
+    expect(strip.getAllByText(/Not recorded/)).toHaveLength(1);
+  });
+
   it('adds and removes conditions and procedures', async () => {
     renderPassport();
     await ready();
@@ -215,30 +236,6 @@ describe('Passport: allergies and history', () => {
     expect(await within(procedures).findByText('Cataract surgery, 2021')).toBeInTheDocument();
     await userEvent.click(within(screen.getByRole('region', { name: 'Conditions' })).getByRole('button', { name: 'Remove Type 2 diabetes' }));
     await waitFor(() => expect(screen.queryByText('Type 2 diabetes')).toBeNull());
-  });
-});
-
-describe('Passport: possible duplicate ingredients', () => {
-  it('shows the products side by side and the complete daily total', async () => {
-    renderPassport();
-    await ready();
-    const card = screen.getByRole('article', { name: 'Paracetamol in two medicines' });
-    expect(within(card).getByText('Possible duplicate ingredient')).toBeInTheDocument();
-    expect(within(card).getByTestId('duplicate-total')).toHaveTextContent('3,450 mg a day');
-    expect(within(card).getByText('1,950 mg + 1,500 mg of paracetamol')).toBeInTheDocument();
-    expect(within(card).getByText('These medicines may contain the same active ingredient. Please verify them with a pharmacist or prescriber.')).toBeInTheDocument();
-  });
-
-  it('gives no total when how often one is taken is not known', async () => {
-    const services = createMockServicesV2({ delayMs: 0, fail: () => null });
-    await services.routine.update(M.dolo650, { dosesPerDay: null, instruction: '' });
-    renderPassport(services);
-    await ready();
-    const card = screen.getByRole('article', { name: 'Paracetamol in two medicines' });
-    expect(within(card).queryByTestId('duplicate-total')).toBeNull();
-    expect(within(card).getByText(/No total/)).toBeInTheDocument();
-    expect(within(card).getByText('Dolo 650: how often not entered')).toBeInTheDocument();
-    expect(within(card).getByText('Crocin Advance 500: 1,500 mg a day as entered')).toBeInTheDocument();
   });
 });
 

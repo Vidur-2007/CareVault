@@ -5,13 +5,16 @@ import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IDS } from '../../contract/fixtures/sampleCase';
 import type { CareVaultServices } from '../../contract/services';
-import type { AttentionItem } from '../../contract/types';
+import type { AttentionItem, RoutineMedicine } from '../../contract/types';
 import { App } from '../app/App';
 import { routes } from '../app/routes';
 import { isIosTab } from '../lib/device';
+import { formatDate, formatWeekdayDate } from '../lib/format';
+import { deviceToday } from '../lib/today';
 import { markGmailConnected } from '../lib/gmailSession';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
-import { attentionAction, backupDue, HOME_KINDS, homeItems } from './home/homeText';
+import v1MockBackup from '../mock/v2/fixtures/v1-mock-backup.json';
+import { attentionAction, backupDue, historyDate, HOME_KINDS, homeItems, medicinesOn } from './home/homeText';
 
 const make = () => createMockServicesV2({ delayMs: 0, fail: () => null });
 
@@ -83,50 +86,66 @@ const fake = (kind: string, title: string, documentId: string | null = null): At
   ({ id: `${kind}:${title}`, kind, title, body: `${title} body`, documentId, medicineIds: [] }) as AttentionItem;
 
 describe('Home', () => {
-  it('shows blood group and allergies by the name, the passport, the next visit, Add a record, Find a record and the three newest records', async () => {
+  const card = () => screen.findByRole('region', { name: "Today's medicines" });
+
+  it("shows, in order: today's medicines, Add a record and From Gmail, Needs attention, and the history folded", async () => {
     const s = make();
-    const router = renderAt('/', s);
+    renderAt('/', s);
     expect(await screen.findByRole('heading', { level: 1, name: 'Ramesh Iyer' })).toBeInTheDocument();
     expect(document.title).toBe('Home · CareVault');
-    expect(screen.getByText('Father · 71 years · cared for by Anjali Iyer')).toBeInTheDocument();
-    expect(await screen.findByText('Allergies: Sulfa drugs: rash')).toHaveClass('text-red-ink');
-    expect(screen.getByText('B+')).toBeInTheDocument();
 
-    const passport = screen.getByRole('region', { name: 'Passport' });
-    expect(await within(passport).findByText('6 medicines reported as taken')).toBeInTheDocument();
-    expect(passport).toHaveTextContent('1 more not confirmed: Atorvastatin 10 mg');
-    expect(within(passport).getByRole('link', { name: 'Open the passport' })).toHaveAttribute('href', '/passport');
+    // The passport card: the name and today's medicines only, by time, on the device's date.
+    const today = await card();
+    expect(today).toHaveAccessibleDescription(formatWeekdayDate(deviceToday()));
+    const byTime = await within(today).findByLabelText('Today, by time');
+    const afterBreakfast = within(byTime).getByText('After breakfast').closest('div')!;
+    expect(afterBreakfast).toHaveTextContent('Amlodipine 10 mg');
+    expect(within(afterBreakfast).getByRole('link', { name: /Amlodipine 10 mg/ })).toHaveAttribute('href', `/passport/medicines/${IDS.medicines.amlodipine10}`);
+    // The two packs have no confirmed times: a small "Time not set" group.
+    const unset = within(today).getByRole('group', { name: 'Time not set' });
+    expect(within(unset).getByRole('link', { name: /Dolo 650/ })).toHaveAttribute('href', `/passport/medicines/${IDS.medicines.dolo650}#when`);
+    expect(within(unset).getByRole('link', { name: /Crocin Advance 500/ })).toBeInTheDocument();
+    // Not confirmed, so not given today.
+    expect(today).not.toHaveTextContent('Atorvastatin');
+    expect(today).not.toHaveTextContent(/Blood group|Allergies/);
+    expect(within(today).getByRole('link', { name: 'Open full passport' })).toHaveAttribute('href', '/passport');
 
-    const visit = screen.getByRole('region', { name: 'Wednesday, 18 November' });
-    expect(visit).toHaveTextContent('Dr. Kavita Rao · 10:30 am');
-    expect(within(visit).getByRole('link', { name: 'Prepare for the visit' })).toHaveAttribute('href', '/passport/visit-brief');
-
+    // One row of two buttons, and no search box.
     expect(screen.getByRole('link', { name: 'Add a record' })).toHaveAttribute('href', '/records/add');
-    const newest = [...(await s.documents.list(IDS.ramesh))].sort((a, b) => b.addedAt.localeCompare(a.addedAt)).slice(0, 3);
-    const recent = await screen.findByRole('list', { name: 'Recently added records' });
-    expect(within(recent).getAllByRole('heading').map((h) => h.textContent)).toEqual(newest.map((d) => d.title));
-
-    // The sample profiles never ask for a backup, and one with records has no first steps.
-    expect(screen.queryByRole('region', { name: 'Save a backup' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Nothing here yet' })).toBeNull();
-    // No numbered "how it works" steps on Home.
+    expect(screen.getByRole('link', { name: 'From Gmail' })).toHaveAttribute('href', '/records/add?from=gmail');
+    expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.queryByRole('list', { name: 'How it works' })).toBeNull();
 
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Find a record' }), 'lipid');
-    await userEvent.click(screen.getByRole('button', { name: 'Find' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/records'));
-    expect(new URLSearchParams(router.state.location.search).get('q')).toBe('lipid');
+    // The order down the page.
+    const attention = await screen.findByRole('region', { name: 'Needs attention' });
+    const history = document.getElementById('history') as HTMLDetailsElement;
+    const order = [today, screen.getByRole('link', { name: 'Add a record' }), attention, history];
+    for (let i = 1; i < order.length; i++) expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // History: folded, the newest records, one badge each and the date as text.
+    expect(history.open).toBe(false);
+    const newest = [...(await s.documents.list(IDS.ramesh))].sort((a, b) => b.addedAt.localeCompare(a.addedAt)).slice(0, 5);
+    const list = await within(history).findByRole('list', { name: 'Recent records' });
+    const cards = within(list).getAllByRole('article');
+    expect(cards.map((c) => within(c).getByRole('heading').textContent)).toEqual(newest.map((d) => d.title));
+    cards.forEach((c, i) => {
+      expect(c).toHaveTextContent(newest[i].clinicalDate ? formatDate(newest[i].clinicalDate!) : 'Date not known');
+      expect(c).not.toHaveTextContent('Not added yet');
+    });
+    expect(within(history).getByRole('link', { name: 'All records' })).toHaveAttribute('href', '/records');
+
+    // The sample profiles never ask for a backup.
+    expect(screen.queryByText(/only on this device/)).toBeNull();
   });
 
-  it('a new profile is told what to do first, and three records later to save a backup', async () => {
+  it('a new profile: no medicines yet, the two buttons, and three records later a backup line', async () => {
     const s = make();
     const p = await s.profiles.create({ name: 'Meera Nair', relation: 'Myself', birthYear: null, caregiverName: '', caregiverRelation: '', emergencyContact: null });
     localStorage.setItem('cv.profileId', p.id);
     renderAt('/', s);
-    const start = await screen.findByRole('region', { name: 'Nothing here yet' });
-    expect(within(start).queryAllByRole('listitem')).toHaveLength(0);
-    expect(within(start).getByRole('link', { name: 'Add the first record' })).toHaveAttribute('href', '/records/add');
-    expect(within(start).getByRole('link', { name: 'Type the medicines in' })).toHaveAttribute('href', '/passport');
+    expect(await within(await card()).findByText('No medicines listed yet.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Add a record' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Needs attention' })).toBeNull();
 
     const doc = { addedAt: '2026-11-20T10:00:00Z' };
     expect(backupDue([doc, doc], null)).toBe(0);
@@ -134,7 +153,7 @@ describe('Home', () => {
     expect(backupDue([doc, doc, doc], '2026-11-21T10:00:00Z')).toBe(0);
   });
 
-  it('"Needs attention" shows only the four kinds, each with its one action, and never a medicine-status question', async () => {
+  it('"Needs attention": one line and one action each, for the four kinds, use not confirmed and prescriptions not settled', async () => {
     const s = make();
     const real = await s.attention.list(IDS.ramesh);
     expect(real.map((a) => a.kind)).toEqual(['possible_duplicate_ingredient']);
@@ -144,35 +163,98 @@ describe('Home', () => {
       fake('unassigned_import', 'Chest X-ray may be for someone else', 'doc-2'),
       ...real,
       fake('new_document', 'New report from email'),
-      fake('legacy_routine_review', '2 medicines from the earlier version need a look'),
     ]);
+    const line = { label: 'Aspirin', reason: 'strength unclear', documentId: IDS.documents.raoLatest, documentTitle: 'Cardiology prescription', documentDate: '2026-11-13' };
+    const live = s.passport.live.bind(s.passport);
+    s.passport.live = async (id) => ({ ...(await live(id)), unresolved: [line] });
     renderAt('/', s);
-    const section = await screen.findByRole('region', { name: 'Needs attention' });
-    const cards = within(section).getAllByRole('article');
-    expect(cards.map((c) => within(c).getByRole('heading').textContent)).toEqual([
-      'Check one value in Cardiology prescription', 'Chest X-ray may be for someone else', real[0].title, '2 medicines from the earlier version need a look',
+    const list = await screen.findByRole('list', { name: 'Needs attention' });
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(5));
+    const lines = within(list).getAllByRole('listitem');
+    expect(lines.map((l) => l.firstElementChild!.textContent)).toEqual([
+      'Check one value in Cardiology prescription', 'Chest X-ray may be for someone else', real[0].title,
+      'Atorvastatin 10 mg: use not confirmed', 'On a prescription, not settled: Aspirin · strength unclear',
     ]);
-    expect(within(cards[0]).getByRole('link', { name: 'Check the values' })).toHaveAttribute('href', '/records/doc-1/verify');
-    expect(within(cards[1]).getByRole('button', { name: 'Choose whose record this is' })).toBeInTheDocument();
-    expect(within(cards[2]).getByRole('link', { name: 'Review the products' })).toHaveAttribute('href', '/passport#duplicates');
-    expect(within(cards[3]).getByRole('link', { name: 'Choose the medicines he still takes' })).toHaveAttribute('href', '/passport#legacy-review');
-    for (const c of cards) expect(within(c).queryAllByRole('link').length + within(c).queryAllByRole('button').length).toBe(1);
-
-    // Nothing asks about a medicine's status or a prescription review.
-    expect(screen.queryByText(/still taking|New report from email/i)).toBeNull();
-    expect(screen.queryByRole('button', { name: /still taking|stopped|not sure|review changes/i })).toBeNull();
-    expect(screen.queryByRole('link', { name: /review changes/i })).toBeNull();
+    for (const l of lines) expect(within(l).queryAllByRole('link').length + within(l).queryAllByRole('button').length).toBe(1);
+    expect(within(lines[0]).getByRole('link', { name: 'Check the values' })).toHaveAttribute('href', '/records/doc-1/verify');
+    expect(within(lines[1]).getByRole('button', { name: 'Choose whose record this is' })).toBeInTheDocument();
+    expect(within(lines[4]).getByRole('link', { name: /^Open the prescription/ })).toHaveAttribute('href', `/records/${line.documentId}`);
+    // The long duplicate banner is now one line; its details open from it.
+    expect(screen.queryByTestId('duplicate-total')).toBeNull();
+    await userEvent.click(within(lines[2]).getByRole('button', { name: 'Review the products' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Possible duplicate ingredients' });
+    const dup = within(dialog).getByRole('article', { name: 'Paracetamol in two medicines' });
+    expect(within(dup).getByTestId('duplicate-total')).toHaveTextContent('3,450 mg a day');
+    expect(within(dup).getByText('1,950 mg + 1,500 mg of paracetamol')).toBeInTheDocument();
+    expect(screen.queryByText(/New report from email/)).toBeNull();
   });
 
-  it('shows nothing at all when no attention is needed (no "everything is done" banner)', async () => {
+  it('answers a medicine whose use is not confirmed: Stopped, or Still taking', async () => {
+    const s = make();
+    renderAt('/', s);
+    const list = await screen.findByRole('list', { name: 'Needs attention' });
+    await userEvent.click(await within(list).findByRole('button', { name: 'Answer for Atorvastatin 10 mg' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Is Atorvastatin 10 mg still taken?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Stopped' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((await s.routine.get(IDS.medicines.atorvastatin10)).status).toBe('stopped');
+    await waitFor(() => expect(screen.queryByText('Atorvastatin 10 mg: use not confirmed')).toBeNull());
+  });
+
+  it('"Still taking" puts it on today\'s medicines', async () => {
+    const s = make();
+    renderAt('/', s);
+    await userEvent.click(await screen.findByRole('button', { name: 'Answer for Atorvastatin 10 mg' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Still taking' }));
+    await waitFor(async () => expect((await s.routine.get(IDS.medicines.atorvastatin10)).status).toBe('taking'));
+    await waitFor(async () => expect(await card()).toHaveTextContent('Atorvastatin 10 mg'));
+  });
+
+  it('settles earlier (v1) medicines in one batch from Needs attention', async () => {
+    const services = createMockServicesV2({ delayMs: 0, seeded: false, fail: () => null });
+    await services.backup.import(new Blob([JSON.stringify(v1MockBackup)], { type: 'application/json' }), 'correct horse');
+    const [profile] = await services.profiles.list();
+    const pending = (await services.routine.list(profile.id)).filter((m) => m.legacyReviewPending);
+    expect(pending.length).toBeGreaterThan(1);
+    expect((await services.attention.list(profile.id)).map((a) => a.kind)).toContain('legacy_routine_review');
+    localStorage.setItem('cv.profileId', profile.id);
+    renderAt('/', services);
+
+    const list = await screen.findByRole('list', { name: 'Needs attention' });
+    // Earlier medicines are one line, not one line each.
+    for (const m of pending) expect(within(list).queryByText(`${m.productName}: use not confirmed`)).toBeNull();
+    await userEvent.click(within(list).getByRole('button', { name: /^Choose the medicines/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Medicines from the earlier version' });
+    const keep = pending[0];
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: new RegExp(`^${keep.productName}`) }));
+    await userEvent.click(within(dialog).getByRole('button', { name: `Save: 1 still taken, ${pending.length - 1} stopped` }));
+    expect(await screen.findByText('The earlier medicines are settled')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const after = await services.routine.list(profile.id);
+    expect(after.filter((m) => m.legacyReviewPending)).toEqual([]);
+    expect(after.find((m) => m.id === keep.id)?.status).toBe('taking');
+  });
+
+  it('the duplicate details give no total when how often one is taken is not known', async () => {
+    const s = make();
+    await s.routine.update(IDS.medicines.dolo650, { dosesPerDay: null, instruction: '' });
+    renderAt('/', s);
+    await userEvent.click(await screen.findByRole('button', { name: 'Review the products' }));
+    const dup = within(await screen.findByRole('dialog')).getByRole('article', { name: 'Paracetamol in two medicines' });
+    expect(within(dup).getByText('Possible duplicate ingredient')).toBeInTheDocument();
+    expect(within(dup).queryByTestId('duplicate-total')).toBeNull();
+    expect(within(dup).getByText('Dolo 650: how often not entered')).toBeInTheDocument();
+    expect(within(dup).getByText('Crocin Advance 500: 1,500 mg a day as entered')).toBeInTheDocument();
+    expect(within(dup).getByText('These medicines may contain the same active ingredient. Please verify them with a pharmacist or prescriber.')).toBeInTheDocument();
+  });
+
+  it('no "Needs attention" when nothing needs an answer (no "everything is done" banner)', async () => {
     localStorage.setItem('cv.profileId', IDS.lakshmi);
     renderAt('/', make());
     expect(await screen.findByRole('heading', { level: 1, name: 'Lakshmi Iyer' })).toBeInTheDocument();
-    await screen.findByRole('list', { name: 'Recently added records' });
+    await screen.findByRole('list', { name: 'Recent records' });
     expect(screen.queryByRole('region', { name: 'Needs attention' })).toBeNull();
     expect(screen.queryByText(/all done|nothing needs|up to date/i)).toBeNull();
-    expect(screen.getByText('No known allergies')).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: /November/ })).toBeNull(); // no visit
   });
 
   it('an email import for someone else: Choose whose record this is', async () => {
@@ -193,21 +275,26 @@ describe('Home', () => {
     await waitFor(() => expect(screen.queryByText(/may be for someone else/)).toBeNull());
   });
 
-  it('shows the Gmail status when connected this session', async () => {
-    const s = make();
-    renderAt('/', s);
-    await screen.findByRole('heading', { level: 1, name: 'Ramesh Iyer' });
-    expect(screen.queryByText(/Gmail connected for this session/)).toBeNull();
-    markGmailConnected();
-    expect(await screen.findByText(/Gmail connected for this session/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Check for new reports' })).toHaveAttribute('href', '/records/add?from=gmail');
-  });
-
-  it('helpers: the four kinds and their actions', () => {
+  it('helpers: the four kinds and their actions, and a day of medicines', () => {
     expect(HOME_KINDS).toEqual(['unverified_fields', 'unassigned_import', 'possible_duplicate_ingredient', 'legacy_routine_review']);
     expect(homeItems([fake('confirm_medicine', 'x'), fake('legacy_routine_review', 'y')]).map((i) => i.kind)).toEqual(['legacy_routine_review']);
-    expect(attentionAction(fake('legacy_routine_review', 'y'), { relation: 'Mother' }).label).toBe('Choose the medicines she still takes');
+    expect(attentionAction(fake('legacy_routine_review', 'y'), { relation: 'Mother' })).toEqual({ label: 'Choose the medicines she still takes', dialog: 'legacy' });
     expect(attentionAction(fake('legacy_routine_review', 'y'), { relation: 'Myself' }).label).toBe('Choose the medicines I still take');
+    expect(attentionAction(fake('possible_duplicate_ingredient', 'z'), { relation: 'Myself' })).toEqual({ label: 'Review the products', dialog: 'duplicates' });
+
+    const med = (id: string, schedule: RoutineMedicine['schedule']) => ({ id, productName: id, schedule }) as RoutineMedicine;
+    const daily = med('daily', { slots: ['after_breakfast', 'bedtime'], days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], asNeeded: false, confirmed: true });
+    const mondays = med('mondays', { slots: ['after_breakfast'], days: ['mon'], asNeeded: false, confirmed: true });
+    const sos = med('sos', { slots: [], days: [], asNeeded: true, confirmed: true });
+    const guess = med('guess', { slots: ['bedtime'], days: ['mon'], asNeeded: false, confirmed: false });
+    const none = med('none', null);
+    const monday = medicinesOn([daily, mondays, sos, guess, none], '2026-12-14');
+    expect(monday.slots.map((x) => [x.slot, x.medicines.map((m) => m.id)])).toEqual([['after_breakfast', ['daily', 'mondays']], ['bedtime', ['daily']]]);
+    expect(monday.asNeeded.map((m) => m.id)).toEqual(['sos']);
+    expect(monday.unset.map((m) => m.id)).toEqual(['guess', 'none']);
+    expect(medicinesOn([daily, mondays], '2026-12-15').slots.map((x) => x.medicines.map((m) => m.id))).toEqual([['daily'], ['daily']]);
+    expect(historyDate({ clinicalDate: null }, formatDate)).toBe('Date not known');
+    expect(historyDate({ clinicalDate: '2026-11-13' }, formatDate)).toBe('13 Nov 2026');
   });
 });
 
