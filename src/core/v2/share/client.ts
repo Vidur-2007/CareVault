@@ -4,7 +4,8 @@
 // Error messages are written for the caregiver: no status codes in the text.
 import { z } from 'zod';
 import type * as L from '../../../contract/v1Data';
-import { ServiceError, type ISODateTime, type MealSlot, type Passport, type PassportSnapshot, type Weekday } from '../../../contract/types';
+import { ServiceError, type ISODateTime, type MealSlot, type Passport, type PassportSnapshot, type SharedPassport, type SharedReport, type Weekday } from '../../../contract/types';
+import { VISIT_SHARE_VERSION } from '../../../contract/visitShare';
 import { MEAL_SLOTS, WEEKDAYS } from '../../../contract/schedule';
 import { decryptJson, encryptJson, type Sealed } from '../../share/crypto';
 import { callApi, errorFor } from '../http';
@@ -69,6 +70,24 @@ const snapshotSchema = z.object({
 });
 const payloadV2 = z.object({ v: z.literal(PAYLOAD_VERSION), snapshot: snapshotSchema });
 
+const DOCUMENT_KINDS = ['prescription', 'lab_report', 'imaging', 'test', 'discharge_summary', 'consultation', 'certificate', 'medicine_pack', 'other'] as const;
+const reportSchema = z.object({
+  documentId: z.string(),
+  title: z.string(),
+  kind: z.enum(DOCUMENT_KINDS),
+  clinicalDate: isoDate.nullable(),
+  by: z.string().nullable(),
+  results: z.array(z.object({
+    analyte: z.string(), analyteKey: z.string(), value: z.number(), unit: z.string(),
+    referenceText: z.string().nullable(), referenceLow: z.number().nullable(), referenceHigh: z.number().nullable(),
+    takenOn: isoDate.nullable(), corrected: z.boolean(),
+  })),
+  uncheckedResults: z.number(),
+  medicines: z.array(z.object({ productName: z.string(), instruction: z.string(), checked: z.boolean() })),
+});
+/** A visit share: the passport and the reports chosen, frozen together. */
+const payloadV3 = z.object({ v: z.literal(VISIT_SHARE_VERSION), snapshot: snapshotSchema, reports: z.array(reportSchema) });
+
 /** What a v1 link holds. */
 const passportV1: z.ZodType<L.Passport> = z.object({
   patientName: z.string(),
@@ -123,8 +142,9 @@ export interface CreatedShare {
   expiresAt: ISODateTime;
 }
 
-export async function uploadSnapshot(snapshot: PassportSnapshot, expiresAt: ISODateTime, fetcher: Fetcher): Promise<CreatedShare> {
-  const { key, ...sealed } = await encryptJson({ v: PAYLOAD_VERSION, snapshot });
+/** Encrypts a payload (contract/visitShare.ts sharePayload) and stores the ciphertext on the server. */
+export async function uploadShare(payload: unknown, expiresAt: ISODateTime, fetcher: Fetcher): Promise<CreatedShare> {
+  const { key, ...sealed } = await encryptJson(payload);
   const response = await call(fetcher, '/api/share', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -138,7 +158,11 @@ export async function uploadSnapshot(snapshot: PassportSnapshot, expiresAt: ISOD
   return { id: body.data.id, key, revokeToken: body.data.revokeToken, expiresAt: body.data.expiresAt ?? expiresAt };
 }
 
-export async function downloadSnapshot(id: string, key: string, fetcher: Fetcher): Promise<PassportSnapshot> {
+/** A passport alone, as links made before reports could be shared. */
+export const uploadSnapshot = (snapshot: PassportSnapshot, expiresAt: ISODateTime, fetcher: Fetcher) =>
+  uploadShare({ v: PAYLOAD_VERSION, snapshot }, expiresAt, fetcher);
+
+export async function downloadSnapshot(id: string, key: string, fetcher: Fetcher): Promise<SharedPassport> {
   const response = await call(fetcher, `/api/share/${encodeURIComponent(id)}`);
   if (response.status === 404) throw new ServiceError('not_found', MESSAGES.notFound);
   if (response.status === 410) {
@@ -157,10 +181,12 @@ export async function downloadSnapshot(id: string, key: string, fetcher: Fetcher
   } catch {
     throw new ServiceError('unknown', MESSAGES.wrongKey);
   }
+  const v3 = payloadV3.safeParse(data);
+  if (v3.success) return { ...(v3.data.snapshot as PassportSnapshot), reports: v3.data.reports as SharedReport[] };
   const v2 = payloadV2.safeParse(data);
-  if (v2.success) return v2.data.snapshot as PassportSnapshot;
+  if (v2.success) return { ...(v2.data.snapshot as PassportSnapshot), reports: null };
   const v1 = passportV1.safeParse(data);
-  if (v1.success) return wrapV1Passport(v1.data, id);
+  if (v1.success) return { ...wrapV1Passport(v1.data, id), reports: null };
   throw new ServiceError('unknown', MESSAGES.notPassport);
 }
 

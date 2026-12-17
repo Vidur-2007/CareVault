@@ -10,6 +10,7 @@ import { PassportView } from '../components/PassportView';
 import { SkeletonList } from '../components/Skeleton';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceQuery } from '../hooks/useServiceQuery';
+import { SharedReports, SharedTrends, SharedVisitBrief } from './share/VisitShareSections';
 
 function Frame({ children }: { children: ReactNode }) {
   return (
@@ -101,12 +102,20 @@ export function ShareScreen() {
       <header className="mb-5 flex flex-wrap items-center justify-between gap-3 print:hidden">
         <p className="flex items-center gap-2 text-secondary text-ink-3">
           <Lock aria-hidden className="size-4" />
-          Shared passport · read-only{s.revision ? ` · passport ${s.revision}` : ''}
+          {s.reports !== null ? 'Shared for a visit' : 'Shared passport'} · read-only{s.revision ? ` · passport ${s.revision}` : ''}
         </p>
         <Button variant="secondary" size="sm" icon={<Printer aria-hidden className="size-4" />} onClick={() => window.print()}>Print</Button>
       </header>
       <main>
-        <PassportView passport={s.passport} revision={s.revision} />
+        {/* A visit share: the passport, then the visit brief, the reports and the trends, in that order. */}
+        <PassportView passport={s.passport} revision={s.revision} briefFollows={s.reports !== null} />
+        {s.reports !== null && (
+          <>
+            <SharedVisitBrief passport={s.passport} reports={s.reports} />
+            <SharedReports reports={s.reports} />
+            <SharedTrends reports={s.reports} />
+          </>
+        )}
       </main>
     </Frame>
   );

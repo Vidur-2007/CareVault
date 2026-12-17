@@ -472,6 +472,51 @@ export interface ShareLink {
   revoked: boolean;
 }
 
+/**
+ * A report in a visit share, frozen when the link is made. Only what was read from it and
+ * checked: lab values the user checked or corrected, and the medicine lines of a prescription.
+ * The original photo or PDF is never in the link; it stays on the patient's phone.
+ */
+export interface SharedReport {
+  documentId: ID;
+  title: string;
+  kind: DocumentKind;
+  clinicalDate: ISODate | null;
+  /** 'Dr. Kavita Rao, Cardiology', or the lab or hospital as printed; null when not known. */
+  by: string | null;
+  results: SharedResult[];
+  /** Values read automatically and not checked yet: counted, never sent. */
+  uncheckedResults: number;
+  medicines: { productName: string; instruction: string; checked: boolean }[];
+}
+
+export interface SharedResult {
+  analyte: string;
+  analyteKey: string;
+  value: number;
+  unit: string;
+  referenceText: string | null;
+  referenceLow: number | null;
+  referenceHigh: number | null;
+  takenOn: ISODate | null;
+  corrected: boolean;
+}
+
+/**
+ * What a share link opens: the frozen passport and, for links made with reports, those reports
+ * (frozen at the same moment). reports is null for links made before reports could be shared.
+ */
+export interface SharedPassport extends PassportSnapshot {
+  reports: SharedReport[] | null;
+}
+
+/** The encrypted size of a share before it is made, against the server's limit. */
+export interface ShareSize {
+  chars: number;
+  limit: number;
+  reports: number;
+}
+
 // ---------- search and ask ----------
 
 export interface RecordQuery {

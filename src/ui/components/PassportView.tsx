@@ -73,10 +73,12 @@ export interface PassportViewProps {
   headingLevel?: 1 | 2;
   /** The print view: the whole week as plain day names, no week navigation. */
   paper?: boolean;
+  /** A visit share: the visit brief and the reports follow, so their parts are not repeated here. */
+  briefFollows?: boolean;
   className?: string;
 }
 
-export function PassportView({ passport: p, revision, qr, headingLevel = 1, paper = false, className }: PassportViewProps) {
+export function PassportView({ passport: p, revision, qr, headingLevel = 1, paper = false, briefFollows = false, className }: PassportViewProps) {
   const Title = headingLevel === 1 ? 'h1' : 'h2';
   const meta = [revision ? `Passport ${revision}` : 'Passport', `prepared ${formatDate(p.preparedOn)}`].join(' · ');
   return (
@@ -213,7 +215,7 @@ export function PassportView({ passport: p, revision, qr, headingLevel = 1, pape
         </div>
       )}
 
-      {p.recentChanges.length > 0 && (
+      {!briefFollows && p.recentChanges.length > 0 && (
         <Section id="pp-changes" title="Recent changes">
           <ul className="flex flex-col gap-2 print:gap-1">
             {p.recentChanges.map((c, i) => (
@@ -229,7 +231,7 @@ export function PassportView({ passport: p, revision, qr, headingLevel = 1, pape
         </Section>
       )}
 
-      {p.questions.length > 0 && (
+      {!briefFollows && p.questions.length > 0 && (
         <Section id="pp-questions" title="Questions for the doctor" tone="muted">
           <ol className="list-decimal pl-6">
             {p.questions.map((q) => <li key={q} className="py-0.5">{q}</li>)}
@@ -237,22 +239,24 @@ export function PassportView({ passport: p, revision, qr, headingLevel = 1, pape
         </Section>
       )}
 
-      <Section id="pp-docs" title="Reports included">
-        {p.documents.length === 0 ? (
-          <p className="text-ink-3">No reports were selected.</p>
-        ) : (
-          <ul className="flex flex-col gap-1">
-            {p.documents.map((d) => (
-              <li key={d.documentId}>
-                <span className="font-semibold text-ink">{d.title}</span>
-                <span>, {KIND_LABEL[d.kind]}, {d.clinicalDate ? formatDate(d.clinicalDate) : 'date not known'}</span>
-                {d.removedAt && <span className="text-ink-3"> · Original removed on {formatDate(d.removedAt)}</span>}
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="mt-2 text-secondary text-ink-3 print:mt-1 print:text-[8.5pt]">{LINK_FILES_NOTE}</p>
-      </Section>
+      {!briefFollows && (
+        <Section id="pp-docs" title="Reports included">
+          {p.documents.length === 0 ? (
+            <p className="text-ink-3">No reports were selected.</p>
+          ) : (
+            <ul className="flex flex-col gap-1">
+              {p.documents.map((d) => (
+                <li key={d.documentId}>
+                  <span className="font-semibold text-ink">{d.title}</span>
+                  <span>, {KIND_LABEL[d.kind]}, {d.clinicalDate ? formatDate(d.clinicalDate) : 'date not known'}</span>
+                  {d.removedAt && <span className="text-ink-3"> · Original removed on {formatDate(d.removedAt)}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-secondary text-ink-3 print:mt-1 print:text-[8.5pt]">{LINK_FILES_NOTE}</p>
+        </Section>
+      )}
 
       <footer className="mt-10 border-t border-line pt-4 text-secondary text-ink-3 print:mt-5 print:pt-2 print:text-[8pt]">{PASSPORT_DISCLAIMER}</footer>
     </article>

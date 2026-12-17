@@ -1,0 +1,128 @@
+// @vitest-environment node
+// A visit share through the real services: the chosen reports are frozen with the passport,
+// encrypted on the device, measured exactly against the server's limit, and opened again.
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { IDS } from '../../contract/fixtures/sampleCase';
+import type { CareVaultServices } from '../../contract/services';
+import type { ServiceError } from '../../contract/types';
+import { defaultReportIds, MAX_SHARE_CHARS, shareableReports } from '../../contract/visitShare';
+import { MAX_CIPHERTEXT_CHARS } from '../../../server/share';
+import { createRealServicesV2 } from './createRealServicesV2';
+import { CareVaultDbV2 } from './db/schema';
+
+let counter = 0;
+let db: CareVaultDbV2;
+let services: CareVaultServices;
+/** What the fake server received, by link id. */
+let stored: Map<string, { ciphertext: string; iv: string; expiresAt: string }>;
+
+const TODAY = '2026-11-14';
+
+beforeEach(async () => {
+  counter += 1;
+  db = new CareVaultDbV2(`visit-share-test-${counter}`);
+  stored = new Map();
+  let ids = 0;
+  // The share server: keeps ciphertext only, with the real size limit and the seven-day cap.
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    const path = String(url);
+    if (path === '/api/share' && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as { ciphertext: string; iv: string; expiresAt: string };
+      if (body.ciphertext.length > MAX_CIPHERTEXT_CHARS) return Response.json({ error: 'too large' }, { status: 413 });
+      const id = `00000000-0000-4000-8000-${String((ids += 1)).padStart(12, '0')}`;
+      stored.set(id, body);
+      return Response.json({ id, revokeToken: 'token', expiresAt: body.expiresAt }, { status: 201 });
+    }
+    const m = path.match(/^\/api\/share\/(.+)$/);
+    if (m && (!init?.method || init.method === 'GET')) {
+      const row = stored.get(decodeURIComponent(m[1]));
+      return row ? Response.json({ ciphertext: row.ciphertext, iv: row.iv }) : Response.json({ error: 'missing' }, { status: 404 });
+    }
+    return Response.json({ error: 'not found' }, { status: 404 });
+  });
+  let n = 0;
+  services = createRealServicesV2({ db, now: () => new Date('2026-11-14T09:00:00+05:30'), newId: () => `id-${(n += 1)}`, fetch: fetcher as unknown as typeof fetch });
+  await services.profiles.loadSampleProfile();
+});
+
+afterEach(async () => {
+  db.close();
+  await db.delete();
+});
+
+const keyOf = (url: string) => url.slice(url.indexOf('#') + 1);
+
+describe('a visit share', () => {
+  it('the server limit and the one checked on the device are the same', () => {
+    expect(MAX_SHARE_CHARS).toBe(MAX_CIPHERTEXT_CHARS);
+  });
+
+  it('freezes the chosen reports with the passport, and opens them again', async () => {
+    const documents = await services.documents.list(IDS.ramesh);
+    const chosen = defaultReportIds(documents, TODAY);
+    expect(chosen.length).toBeGreaterThan(0);
+    const snap = await services.passport.snapshot(IDS.ramesh, 'share');
+    const link = await services.sharing.create(snap.id, 72, chosen);
+
+    const opened = await services.sharing.open(link.id, keyOf(link.url));
+    expect(opened.passport.patientName).toBe('Ramesh Iyer');
+    expect(opened.reports!.map((r) => r.documentId)).toEqual(shareableReports(documents).filter((d) => chosen.includes(d.id)).map((d) => d.id));
+    // Each report as read: lab values that were checked, prescription lines; never the file.
+    const lab = opened.reports!.find((r) => r.kind === 'lab_report' && r.results.length > 0);
+    expect(lab).toBeDefined();
+    expect(lab!.results[0]).toEqual(expect.objectContaining({ analyte: expect.any(String), value: expect.any(Number), unit: expect.any(String) }));
+    const rx = opened.reports!.find((r) => r.kind === 'prescription');
+    expect(rx?.medicines.length).toBeGreaterThan(0);
+    expect(rx?.by).toMatch(/^Dr\./);
+    expect(JSON.stringify(opened.reports)).not.toMatch(/sha256|mimeType|blob/);
+
+    // Frozen: a result added afterwards is not in the link.
+    await services.labs.add(IDS.ramesh, lab!.documentId, { analyte: 'Added later', value: 1, unit: 'mg/dL' });
+    const again = await services.sharing.open(link.id, keyOf(link.url));
+    expect(again.reports!.flatMap((r) => r.results.map((v) => v.analyte))).not.toContain('Added later');
+  });
+
+  it('measures exactly the ciphertext the server receives', async () => {
+    const documents = await services.documents.list(IDS.ramesh);
+    const ids = shareableReports(documents).map((d) => d.id);
+    const snap = await services.passport.snapshot(IDS.ramesh, 'share');
+    const size = await services.sharing.measure(snap.id, ids);
+    expect(size).toEqual({ chars: expect.any(Number), limit: MAX_SHARE_CHARS, reports: ids.length });
+    const link = await services.sharing.create(snap.id, 24, ids);
+    expect(stored.get(link.id)!.ciphertext.length).toBe(size.chars);
+    // Fewer reports, a smaller link.
+    expect((await services.sharing.measure(snap.id, ids.slice(1))).chars).toBeLessThan(size.chars);
+  });
+
+  it('a link too large for the server is refused on the device, before anything is sent', async () => {
+    const documents = await services.documents.list(IDS.ramesh);
+    const lab = shareableReports(documents).find((d) => d.kind === 'lab_report')!;
+    const long = 'x'.repeat(400);
+    for (let i = 0; i < 450; i += 1) await services.labs.add(IDS.ramesh, lab.id, { analyte: `Test ${i} ${long}`, value: i, unit: 'mg/dL' });
+    const snap = await services.passport.snapshot(IDS.ramesh, 'share');
+    const size = await services.sharing.measure(snap.id, [lab.id]);
+    expect(size.chars).toBeGreaterThan(size.limit);
+    const sent = stored.size;
+    const error = await services.sharing.create(snap.id, 24, [lab.id]).catch((e: ServiceError) => e);
+    expect((error as ServiceError).message).toMatch(/too large for one link.*Remove some reports/);
+    expect(stored.size).toBe(sent);
+    // Without that report it fits.
+    await expect(services.sharing.create(snap.id, 24, [])).resolves.toMatchObject({ snapshotId: snap.id });
+  }, 30_000);
+
+  it('lasts 1, 3 or 7 days; never longer than seven', async () => {
+    const snap = await services.passport.snapshot(IDS.ramesh, 'share');
+    for (const days of [1, 3, 7]) {
+      const link = await services.sharing.create(snap.id, days * 24, []);
+      expect(Date.parse(link.expiresAt) - Date.parse('2026-11-14T09:00:00+05:30')).toBe(days * 86_400_000);
+    }
+    await expect(services.sharing.create(snap.id, 8 * 24, [])).rejects.toMatchObject({ code: 'unknown' });
+  });
+
+  it('a link made without reports opens as the passport alone', async () => {
+    const snap = await services.passport.snapshot(IDS.ramesh, 'share');
+    const link = await services.sharing.create(snap.id, 24);
+    expect((await services.sharing.open(link.id, keyOf(link.url))).reports).toBeNull();
+  });
+});

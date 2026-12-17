@@ -13,6 +13,7 @@
 //     'assistant'      records.askAssistant rejects with 'network'.
 // - "Today" is todayFor(profileId, device date): the sample profiles stay on 14 Nov 2026.
 // Reading scenarios are chosen by file name: see ./reading.ts.
+import { buildSharedReports, MAX_SHARE_CHARS, sealedChars, sharePayload, tooLargeMessage } from '../../../contract/visitShare';
 import type { CareVaultServices } from '../../../contract/services';
 import { SAMPLE_DOCUMENT_FILES, SAMPLE_TODAY } from '../../../contract/fixtures/sampleCase';
 import { todayFor } from '../../../contract/today';
@@ -230,6 +231,16 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
   }
 
   // ---------- services ----------
+
+  /** The chosen reports of a profile, as they go into a link (contract/visitShare.ts). */
+  const reportsFor = async (profileId: T.ID, ids: readonly T.ID[]) => {
+    const documents = await services.documents.list(profileId);
+    const prescriptions = documents.filter((d) => d.kind === 'prescription' && ids.includes(d.id));
+    const lines = (await Promise.all(prescriptions.map((d) => services.prescriptions.lines(d.id)))).flat();
+    return buildSharedReports({
+      documents, lines, labs: await services.labs.list(profileId), prescribers: await services.profiles.prescribers(profileId),
+    }, ids);
+  };
 
   const services: CareVaultServices = {
     profiles: {
@@ -676,21 +687,30 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
     },
 
     sharing: {
-      create: (snapshotId, hours) => write('sharing', () => {
-        const snapshot = getSnapshot(snapshotId);
-        if (!Number.isFinite(hours) || hours < 1 || hours > 168) {
-          throw new T.ServiceError('unknown', 'A link can last between 1 hour and 7 days.');
-        }
-        const id = ctx.newId();
-        const key = ctx.newId().replace(/-/g, '');
-        const link: T.ShareLink = {
-          id, profileId: snapshot.profileId, snapshotId,
-          url: `${globalThis.location?.origin ?? 'http://localhost'}/share/${id}#${key}`,
-          createdAt: ctx.now(), expiresAt: new Date(Date.now() + hours * 3_600_000).toISOString(), revoked: false,
-        };
-        state.shares.push({ link, key });
-        return link;
-      }),
+      create: async (snapshotId, hours, documentIds) => {
+        const reports = documentIds ? await reportsFor(getSnapshot(snapshotId).profileId, documentIds) : null;
+        return write('sharing', () => {
+          const snapshot = getSnapshot(snapshotId);
+          if (!Number.isFinite(hours) || hours < 1 || hours > 168) {
+            throw new T.ServiceError('unknown', 'A link can last between 1 hour and 7 days.');
+          }
+          const chars = sealedChars(sharePayload(snapshot, reports));
+          if (chars > MAX_SHARE_CHARS) throw new T.ServiceError('unknown', tooLargeMessage(chars));
+          const id = ctx.newId();
+          const key = ctx.newId().replace(/-/g, '');
+          const link: T.ShareLink = {
+            id, profileId: snapshot.profileId, snapshotId,
+            url: `${globalThis.location?.origin ?? 'http://localhost'}/share/${id}#${key}`,
+            createdAt: ctx.now(), expiresAt: new Date(Date.now() + hours * 3_600_000).toISOString(), revoked: false,
+          };
+          state.shares.push({ link, key, ...(reports ? { reports } : {}) });
+          return link;
+        });
+      },
+      measure: async (snapshotId, documentIds) => {
+        const reports = await reportsFor(getSnapshot(snapshotId).profileId, documentIds);
+        return read('sharing', () => ({ chars: sealedChars(sharePayload(getSnapshot(snapshotId), reports)), limit: MAX_SHARE_CHARS, reports: reports.length }));
+      },
       list: (profileId) => read('sharing', () => state.shares.filter((s) => s.link.profileId === profileId).map((s) => s.link)),
       listUnowned: () => read('sharing', () => state.shares.filter((s) => s.link.profileId === null).map((s) => s.link)),
       revoke: (id) => write('sharing', () => {
@@ -706,10 +726,10 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
           if (!share.legacyPassport) throw new T.ServiceError('not_found', 'This link is not valid. Ask for a new one.');
           return {
             id: `v1-${share.link.id}`, profileId: '', createdAt: share.link.createdAt ?? share.legacyPassport.preparedOn,
-            reason: 'share' as const, passport: share.legacyPassport, revision: 0,
+            reason: 'share' as const, passport: share.legacyPassport, revision: 0, reports: null,
           };
         }
-        return getSnapshot(share.link.snapshotId);
+        return { ...getSnapshot(share.link.snapshotId), reports: share.reports ?? null };
       }),
     },
 
