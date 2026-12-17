@@ -133,7 +133,8 @@ describe('Welcome screen', () => {
   it('"Add a profile" opens the form straight away, with a way back', async () => {
     renderWelcome('/welcome?new=profile', true);
     expect(await screen.findByRole('heading', { level: 1, name: 'Add a profile' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Their name')).toHaveFocus();
+    // The heading can show before the form's focus effect has run (the profiles load outside act).
+    await waitFor(() => expect(screen.getByLabelText('Their name')).toHaveFocus());
     // Only the form: not the welcome text, the steps or the sample profiles.
     expect(screen.queryByRole('heading', { name: 'Welcome to CareVault' })).toBeNull();
     expect(screen.queryByRole('list', { name: 'How it works' })).toBeNull();
