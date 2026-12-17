@@ -220,10 +220,10 @@ describe('a prescription line that is not settled', () => {
     return s;
   };
 
-  it('shows on the live passport, with its prescription', async () => {
-    renderAt('/passport', withLine());
-    const section = await screen.findByRole('list', { name: 'On a prescription, not settled' });
-    expect(section).toHaveTextContent('Aspirin · strength unclear');
+  it("shows in Home's Needs attention, with its prescription", async () => {
+    renderAt('/', withLine());
+    const section = await screen.findByRole('list', { name: 'Needs attention' });
+    expect(section).toHaveTextContent('On a prescription, not settled: Aspirin · strength unclear');
     expect(within(section).getByRole('link', { name: /^Open the prescription/ })).toHaveAttribute('href', `/records/${line.documentId}`);
   });
 

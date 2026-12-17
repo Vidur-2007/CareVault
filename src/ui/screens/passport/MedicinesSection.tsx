@@ -1,24 +1,21 @@
 // The reported routine on the Passport: the week grid first, with the medicines taken only when
-// needed and those whose times are not set beside it. Below the grid, collapsed: medicines whose
-// use is not confirmed (with the batch review of earlier ones) and prescription lines not settled.
+// needed and those whose times are not set beside it. The batch review of earlier (v1) medicines
+// is opened from Home's "Needs attention".
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { asNeededOnly, describeSchedule, onGrid, proposeSchedule } from '../../../contract/schedule';
-import type { Passport, Profile, RoutineMedicine } from '../../../contract/types';
+import type { Profile, RoutineMedicine } from '../../../contract/types';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
-import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Dialog } from '../../components/Dialog';
-import { Pill } from '../../components/Pill';
 import { WeekGrid } from '../../components/WeekGrid';
 import { amountOf } from '../../components/weekGridText';
 import { useServiceAction } from '../../hooks/useServiceAction';
 import { cx } from '../../lib/cx';
-import { unresolvedSource, unresolvedText } from '../../lib/changes';
 import { MedicineForm } from './MedicineForm';
 import { EMPTY_MEDICINE } from './medicineValues';
-import { howTaken, ingredientsText, isSelf, statusPill, stillTakes, takes, unconfirmedOf } from './passportText';
+import { howTaken, ingredientsText, isSelf, stillTakes, takes } from './passportText';
 
 export interface WeekSectionProps {
   profile: Profile;
@@ -157,77 +154,8 @@ function UnsetList({ medicines, wide = false }: { medicines: RoutineMedicine[]; 
   );
 }
 
-/** Prescription lines whose use is not settled: never counted as taken, never left out in silence. */
-export function UnresolvedList({ passport }: { passport: Passport | null }) {
-  const unresolved = passport?.unresolved ?? [];
-  if (unresolved.length === 0) return <p className="text-ink-3">None.</p>;
-  return (
-    <ul aria-label="On a prescription, not settled" className="flex flex-col divide-y divide-line">
-      {unresolved.map((u, i) => (
-        <li key={`${u.documentId}-${i}`} className="flex flex-col gap-2 py-3 md:flex-row md:items-center md:justify-between">
-          <span className="min-w-0">
-            <span className="block font-semibold text-ink [overflow-wrap:anywhere]">{unresolvedText(u)}</span>
-            <span className="block text-secondary text-ink-3">{unresolvedSource(u)}</span>
-          </span>
-          <Button size="sm" variant="secondary" className="shrink-0 self-start" to={`/records/${u.documentId}`} aria-label={`Open the prescription: ${unresolvedText(u)}`}>Open</Button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** "Current use not confirmed", answered one by one, or all earlier entries at once. */
-export function UnconfirmedList({ profile, routine }: { profile: Profile; routine: RoutineMedicine[] }) {
-  const [stopping, setStopping] = useState<RoutineMedicine | null>(null);
-  const unconfirmed = unconfirmedOf(routine);
-  const legacy = unconfirmed.filter((m) => m.legacyReviewPending);
-  // Earlier (legacy) entries are settled through resolveLegacy, so they leave the batch review too.
-  const answer = useServiceAction(
-    async (s, m: RoutineMedicine, taking: boolean): Promise<unknown> =>
-      m.legacyReviewPending
-        ? s.routine.resolveLegacy(profile.id, taking ? [m.id] : [], taking ? [] : [m.id])
-        : s.routine.setStatus(m.id, taking ? 'taking' : 'stopped'),
-    { errorPrefix: 'The answer could not be saved' },
-  );
-  if (unconfirmed.length === 0) return <p className="text-ink-3">None.</p>;
-  return (
-    <>
-      <ul aria-label="Current use not confirmed" className="flex flex-col divide-y divide-line">
-        {unconfirmed.map((m) => (
-          <li key={m.id} className="flex flex-col gap-2 py-3 md:flex-row md:items-center md:justify-between">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <Link to={`/passport/medicines/${m.id}`} className="inline-flex min-h-11 items-center font-semibold text-ink hover:underline">{m.productName}</Link>
-                <Pill spec={statusPill(m)} />
-              </div>
-              <p className="text-secondary text-ink-3">{ingredientsText(m)} · {howTaken(m)}</p>
-            </div>
-            <div className="flex shrink-0 gap-2">
-              <Button size="sm" variant="secondary" aria-label={`${m.productName}: still taking`} onClick={() => void answer.run(m, true)} disabled={answer.pending}>Still taking</Button>
-              <Button size="sm" variant="secondary" aria-label={`${m.productName}: stopped`} onClick={() => setStopping(m)} disabled={answer.pending}>Stopped</Button>
-            </div>
-          </li>
-        ))}
-      </ul>
-      {legacy.length > 0 && <LegacyBatch profile={profile} entries={legacy} />}
-      <ConfirmDialog
-        open={stopping !== null}
-        title={stopping ? `Mark ${stopping.productName} as stopped?` : ''}
-        message="It stays in the history."
-        confirmLabel="Mark as stopped"
-        pending={answer.pending}
-        onCancel={() => setStopping(null)}
-        onConfirm={async () => {
-          if (stopping) await answer.run(stopping, false);
-          setStopping(null);
-        }}
-      />
-    </>
-  );
-}
-
 /** "Choose the medicines he still takes": settles all earlier entries at once. Never blocks printing. */
-function LegacyBatch({ profile, entries }: { profile: Profile; entries: RoutineMedicine[] }) {
+export function LegacyBatch({ profile, entries }: { profile: Profile; entries: RoutineMedicine[] }) {
   const [taking, setTaking] = useState<Set<string>>(new Set());
   const resolve = useServiceAction(
     (s) => s.routine.resolveLegacy(profile.id, entries.filter((m) => taking.has(m.id)).map((m) => m.id), entries.filter((m) => !taking.has(m.id)).map((m) => m.id)),
