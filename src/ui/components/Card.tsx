@@ -19,13 +19,13 @@ export interface CardProps extends HTMLAttributes<HTMLElement> {
 
 export function Card({ tone = 'default', as: Tag = 'div', padded = true, className, children, ...rest }: CardProps) {
   return (
-    <Tag className={cx('rounded-card-sm md:rounded-card', TONE[tone], padded && 'p-[18px] md:p-7', className)} {...rest}>
+    <Tag className={cx('rounded-card-sm md:rounded-card', TONE[tone], padded && 'p-[18px] md:p-6', className)} {...rest}>
       {children}
     </Tag>
   );
 }
 
-/** Inner panel inside a card (radius 16, muted surface). */
+/** Inner panel inside a card. */
 export function Panel({ className, children, ...rest }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div className={cx('rounded-panel bg-surface-muted p-4 md:p-5', className)} {...rest}>

@@ -59,13 +59,13 @@ export function ProfilesScreen() {
   };
 
   return (
-    <div className="min-h-dvh bg-ground">
-      <main className="mx-auto flex min-h-dvh w-full max-w-[1040px] flex-col px-5 py-10 md:py-16">
+    <div className="min-h-dvh bg-paper">
+      <main className="mx-auto flex min-h-dvh w-full max-w-[1120px] flex-col px-5 py-5 md:py-10">
         <Logo />
 
-        <p className="mt-10 font-semibold text-teal-ink md:mt-14">Choose a profile</p>
-        <h1 className="mt-2 text-page-sm md:text-page">Who are you looking after today?</h1>
-        <p className="mt-3 max-w-2xl text-[18px] leading-[1.5] text-ink-2">
+        <p className="mt-10 text-secondary font-semibold text-teal md:mt-20">Choose a profile</p>
+        <h1 className="section-title mt-2 text-balance">Who are you looking after today?</h1>
+        <p className="mt-3 text-pretty text-ink-2">
           Each person&rsquo;s medicines and records are kept separately. Choose whose records to open.
         </p>
 
@@ -87,15 +87,15 @@ export function ProfilesScreen() {
                     type="button"
                     aria-label={`Open ${p.name}, ${profileSubtitle(p)}`}
                     onClick={() => open(p)}
-                    className="group flex h-full min-h-56 w-full flex-col gap-4 rounded-card border border-line bg-surface p-6 text-left shadow-card transition-colors hover:border-teal"
+                    className="group flex h-full w-full flex-col gap-3 rounded-card border border-line bg-surface p-5 text-left shadow-card transition-[border-color,box-shadow] hover:border-teal hover:shadow-md sm:gap-4 sm:p-6"
                   >
                     <span className="flex w-full items-start justify-between gap-3">
-                      <span aria-hidden className="flex size-14 shrink-0 items-center justify-center rounded-full bg-blue-tint text-[18px] font-bold text-blue-ink">
+                      <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-full bg-teal-tint text-[18px] font-semibold text-teal-ink sm:size-14">
                         {initials(p.name)}
                       </span>
-                      {badge && <span className="rounded-full bg-grey-tint px-3 py-1 text-secondary font-semibold text-ink">{badge}</span>}
+                      {badge && <span className="rounded-full bg-grey-tint px-3 py-1 text-min font-medium text-ink-2">{badge}</span>}
                     </span>
-                    <span className="flex flex-col gap-1">
+                    <span className="flex flex-col gap-1 [overflow-wrap:anywhere]">
                       <span className="text-[22px] font-semibold leading-tight text-ink">{p.name}</span>
                       <span className="text-ink-2">{profileSubtitle(p)}</span>
                       {caregiver && <span className="text-secondary text-ink-3">{caregiver}</span>}
@@ -104,7 +104,7 @@ export function ProfilesScreen() {
                       {c ? `${plural(c.medicines, 'medicine', 'medicines')} taken · ${plural(c.records, 'record', 'records')}`
                         : counts.loading ? <span aria-hidden className="inline-block h-5 w-40 animate-skeleton rounded-[8px] bg-grey-tint" /> : null}
                     </span>
-                    <span className="mt-auto inline-flex items-center gap-1 font-semibold text-teal group-hover:text-teal-ink">
+                    <span className="mt-auto inline-flex w-full items-center justify-between gap-1 border-t border-line pt-3 text-secondary font-semibold text-teal group-hover:text-teal-ink">
                       Open
                       <ArrowRight aria-hidden className="size-5 transition-transform group-hover:translate-x-0.5" />
                     </span>
@@ -115,7 +115,7 @@ export function ProfilesScreen() {
             <li>
               <Link
                 to="/welcome?new=profile"
-                className="flex h-full min-h-56 w-full flex-col items-center justify-center gap-3 rounded-card border-2 border-dashed border-line-strong p-6 text-center hover:border-teal hover:bg-surface"
+                className="flex h-full min-h-40 w-full flex-col items-center justify-center gap-3 rounded-card border border-dashed border-line-strong p-6 text-center hover:border-teal hover:bg-surface"
               >
                 <span aria-hidden className="flex size-14 items-center justify-center rounded-full bg-teal-tint text-teal-ink">
                   <Plus className="size-7" />
@@ -127,12 +127,12 @@ export function ProfilesScreen() {
           </ul>
         )}
 
-        <p className="mt-8 flex max-w-2xl items-start gap-3 text-ink-2">
+        <p className="mt-7 flex items-start gap-2 text-secondary text-ink-2">
           <Smartphone aria-hidden className="mt-0.5 size-5 shrink-0 text-ink-3" />
           <span>No accounts or passwords: anyone using this device can open these profiles.</span>
         </p>
 
-        <p className="mt-auto pt-12 text-secondary text-ink-3">CareVault lists what you enter and confirm. It does not give medical advice.</p>
+        <p className="mt-auto pt-12 text-center text-min text-ink-3">CareVault lists what you enter and confirm. It does not give medical advice.</p>
       </main>
     </div>
   );

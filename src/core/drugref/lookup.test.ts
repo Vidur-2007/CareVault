@@ -1,6 +1,6 @@
 // The drug reference: lookups, synonyms and the strength cross-check.
 import { describe, expect, it } from 'vitest';
-import { crossCheck, DRUG_TABLE, findProductsInText, isKnownIngredient, lookupProduct, normalizeProductName } from './lookup';
+import { crossCheck, DRUG_TABLE, findProductsInText, isKnownIngredient, lookupProduct, normalizeProductName, searchProducts } from './lookup';
 
 describe('drug reference', () => {
   it('has the sample case, about forty common products and five paracetamol combinations', () => {
@@ -36,6 +36,22 @@ describe('drug reference', () => {
     expect(lookupProduct('Rosuvas')).toBeNull();
     expect(lookupProduct('Aspirin 75')).toBeNull();
     expect(lookupProduct('  ')).toBeNull();
+  });
+
+  it('suggests partial and misspelled pack names without changing the typed strength', () => {
+    const names = (query: string) => searchProducts(query).map((match) => match.productName);
+    expect(names('')).toEqual([]);
+    expect(names('650')).toEqual([]);
+    expect(names('Amlodpine')).toEqual(['Amlodipine 5 mg', 'Amlodipine 10 mg']);
+    expect(names('Amlodpine 10')).toEqual(['Amlodipine 10 mg']);
+    expect(names('Rosuvaz 10')).toContain('Rosuvas 10');
+    expect(names('Rosuvas 40')).toEqual([]);
+    expect(names('Dloo')).toContain('Dolo 650');
+    expect(names('Pan D')).not.toContain('Pan 40');
+    expect(names('Dolo500')).not.toContain('Dolo 650');
+    expect(names('doLo-650')).toEqual(['Dolo 650']);
+    expect(names('crocin')).toEqual(expect.arrayContaining(['Crocin 500', 'Crocin 650']));
+    expect(names('cardivas 6.25')).toEqual(['Cardivas 6.25']);
   });
 
   it('finds product names in text, preferring the longer name', () => {

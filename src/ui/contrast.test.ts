@@ -1,26 +1,36 @@
 // UI spec section 3: text contrast at least 4.5:1. Checks every text/background token pair the UI uses.
 import { describe, expect, it } from 'vitest';
+import theme from './styles/index.css?raw';
+
+function color(token: string) {
+  const value = theme.match(new RegExp(`--color-${token}:\\s*(#[0-9a-f]{6});`, 'i'))?.[1];
+  if (!value) throw new Error(`Missing color token: ${token}`);
+  return value;
+}
 
 const T = {
-  ground: '#F2F6F6',
-  surface: '#FFFFFF',
-  surfaceMuted: '#F7FAFA',
-  ink: '#12302F',
-  ink2: '#33504F',
-  ink3: '#5B7372',
-  teal: '#0B6E6E',
-  tealDark: '#0F3B3A',
-  tealTint: '#DDF1EE',
-  tealInk: '#0B5553',
-  blueTint: '#E4EFFB',
-  blueInk: '#174A7C',
-  amberTint: '#FFF3DC',
-  amberInk: '#7A4A00',
-  redTint: '#FDE8E1',
-  redInk: '#8A2C0D',
-  greyTint: '#EBEFF0',
-  greyInk: '#33504F',
-  white: '#FFFFFF',
+  paper: color('paper'),
+  ground: color('ground'),
+  surface: color('surface'),
+  surfaceMuted: color('surface-muted'),
+  ink: color('ink'),
+  ink2: color('ink-2'),
+  ink3: color('ink-3'),
+  teal: color('teal'),
+  tealDark: color('teal-dark'),
+  tealTint: color('teal-tint'),
+  tealInk: color('teal-ink'),
+  blueTint: color('blue-tint'),
+  blueInk: color('blue-ink'),
+  violetTint: color('violet-tint'),
+  violetInk: color('violet-ink'),
+  amberTint: color('amber-tint'),
+  amberInk: color('amber-ink'),
+  redTint: color('red-tint'),
+  redInk: color('red-ink'),
+  greyTint: color('grey-tint'),
+  greyInk: color('grey-ink'),
+  white: color('white'),
 };
 
 function luminance(hex: string): number {
@@ -34,6 +44,9 @@ export function contrast(a: string, b: string): number {
 }
 
 const PAIRS: [string, keyof typeof T, keyof typeof T][] = [
+  ['welcome page caption', 'ink3', 'paper'],
+  ['welcome page accent', 'teal', 'paper'],
+  ['secondary text on grey', 'ink3', 'greyTint'],
   ['body text on the page', 'ink2', 'ground'],
   ['headings on the page', 'ink', 'ground'],
   ['secondary text on the page', 'ink3', 'ground'],
@@ -45,6 +58,7 @@ const PAIRS: [string, keyof typeof T, keyof typeof T][] = [
   ['dark panel text', 'white', 'tealDark'],
   ['confirmed pill, active nav', 'tealInk', 'tealTint'],
   ['added pill', 'blueInk', 'blueTint'],
+  ['violet calendar event', 'violetInk', 'violetTint'],
   ['changed / needs confirmation pill', 'amberInk', 'amberTint'],
   ['review / duplicate pill', 'redInk', 'redTint'],
   ['stopped / unchanged pill', 'greyInk', 'greyTint'],
@@ -59,8 +73,4 @@ describe('colour contrast (WCAG AA, 4.5:1)', () => {
       expect(contrast(T[fg], T[bg])).toBeGreaterThanOrEqual(4.5);
     });
   }
-
-  it('secondary grey text is never placed on grey tint (it would be 4.4:1)', () => {
-    expect(contrast(T.ink3, T.greyTint)).toBeLessThan(4.5);
-  });
 });

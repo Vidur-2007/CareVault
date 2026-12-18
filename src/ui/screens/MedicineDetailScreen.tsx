@@ -265,7 +265,7 @@ function WhenTaken({ medicine: m }: { medicine: RoutineMedicine }) {
       {!open && (
         m.schedule?.confirmed
           ? <p className="mt-2 text-[18px] text-ink">{describeSchedule(m.schedule)}</p>
-          : <p className="mt-2 text-amber-ink">{suggestion ? `Not set. Suggested: ${describeSchedule(suggestion)}.` : 'Not set.'}</p>
+          : <p className="mt-2 text-amber-ink">{suggestion ? `Suggested time: ${describeSchedule(suggestion)}.` : 'Not set.'}</p>
       )}
       {open && (
         <form

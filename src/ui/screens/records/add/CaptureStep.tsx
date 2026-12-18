@@ -1,5 +1,5 @@
 // Step 1 of "Add a record" (UI spec 4.4): take a photo, choose a photo or PDF, or import from Gmail.
-import { Camera, FileUp, Mail } from 'lucide-react';
+import { Camera, FileUp, Lightbulb, Mail } from 'lucide-react';
 import { useRef } from 'react';
 import type { DocumentRecord } from '../../../../contract/types';
 import { Button } from '../../../components/Button';
@@ -26,15 +26,15 @@ export function CaptureStep({ onFile, onGmail, retakeTitle }: CaptureStepProps) 
           </p>
         </Card>
       )}
-      <div className="grid gap-4 md:grid-cols-3">
-        <Button cta icon={<Camera aria-hidden className="size-5" />} onClick={() => camera.current?.click()}>
+      <div className={`grid gap-3 md:gap-5 ${retakeTitle ? 'md:grid-cols-2' : 'md:grid-cols-3'}`}>
+        <Button className="min-h-16 rounded-cta md:min-h-32 md:flex-col md:gap-4" icon={<Camera aria-hidden className="size-5 md:size-7" strokeWidth={1.8} />} onClick={() => camera.current?.click()}>
           Take a photo
         </Button>
-        <Button variant="secondary" cta className="!shadow-none" icon={<FileUp aria-hidden className="size-5" />} onClick={() => picker.current?.click()}>
+        <Button variant="secondary" className="min-h-16 rounded-cta md:min-h-32 md:flex-col md:gap-4" icon={<FileUp aria-hidden className="size-5 md:size-7" strokeWidth={1.8} />} onClick={() => picker.current?.click()}>
           Choose a photo or PDF
         </Button>
         {!retakeTitle && (
-          <Button variant="secondary" cta className="!shadow-none" icon={<Mail aria-hidden className="size-5" />} onClick={onGmail}>
+          <Button variant="secondary" className="min-h-16 rounded-cta md:min-h-32 md:flex-col md:gap-4" icon={<Mail aria-hidden className="size-5 md:size-7" strokeWidth={1.8} />} onClick={onGmail}>
             Import from Gmail
           </Button>
         )}
@@ -68,13 +68,13 @@ export function CaptureStep({ onFile, onGmail, retakeTitle }: CaptureStepProps) 
         }}
       />
       <Card as="section" aria-labelledby="tips-title">
-        <h2 id="tips-title" className="font-sans text-card-sm font-semibold">For a clear photo</h2>
-        <ul className="mt-3 list-disc pl-5 text-ink-2">
+        <h2 id="tips-title" className="flex items-center gap-2 text-card"><Lightbulb aria-hidden className="size-5 text-amber-ink" />For a clear photo</h2>
+        <ul className="mt-3 list-disc space-y-1.5 pl-5 text-ink-2 marker:text-teal">
           <li>Lay the page or pack on a flat surface.</li>
           <li>Use good light, without shadows or glare.</li>
           <li>Fit the whole page in the frame.</li>
         </ul>
-        <p className="mt-3 text-secondary text-ink-3">The original is saved on this device first. Reading it never changes the medicines list.</p>
+        <p className="mt-5 border-t border-line pt-4 text-secondary text-ink-3">The original is saved on this device first. Reading it never changes the medicines list.</p>
       </Card>
     </div>
   );

@@ -3,7 +3,7 @@
 //  - records.askAssistant, once the family agrees, sends the matching records of this profile to the
 //    server's AI model. It quotes the prescriptions and links them; it never advises.
 // One question at a time, kept in the address (?q=) so Back returns to it; there is no chat history.
-import { AlertTriangle, ArrowRight, ChevronRight, FileText, MessageCircleQuestion, Pill as PillIcon, Search, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ArrowUpRight, ChevronRight, FileText, MessageCircleQuestion, Pill as PillIcon, Search, Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -34,25 +34,26 @@ export function AskScreen() {
   const assistantOn = settings.data?.assistantAllowed ?? false;
 
   return (
-    <div className="page-gutter py-6 md:py-12">
-      <div className="mx-auto flex max-w-3xl flex-col gap-8">
+    <div className="page-gutter py-6 md:py-9">
+      <div className="mx-auto flex max-w-3xl flex-col gap-6">
         <header>
-          <h1 className="text-page-sm md:text-page">Ask</h1>
+          <h1 className="section-title">Ask</h1>
           <p className="mt-2 text-ink-2">About {profile!.name.split(' ')[0]}&rsquo;s records, medicines, doctors and dates.</p>
         </header>
 
-        <QuestionForm key={question} initial={question} onAsk={ask} />
-
-        <section aria-labelledby="examples-title">
-          <h2 id="examples-title" className="text-secondary font-semibold text-ink-3">Examples</h2>
-          <Chips chips={chips} onAsk={ask} className="mt-2" />
-        </section>
+        <div className="rounded-card border border-line bg-surface p-5 shadow-card md:p-7">
+          <QuestionForm key={question} initial={question} onAsk={ask} />
+          <section aria-labelledby="examples-title" className="mt-6">
+            <h2 id="examples-title" className="font-sans text-secondary font-semibold text-ink-3">Examples</h2>
+            <Chips chips={chips} onAsk={ask} className="mt-3" />
+          </section>
+        </div>
 
         {question !== '' && settings.data && (
           <AssistantPart key={`${pid}:${question}:${assistantOn}`} profileId={pid} question={question} allowed={assistantOn} />
         )}
 
-        <section aria-label={assistantOn ? 'Records found' : 'Answer'} aria-live="polite" aria-busy={answer.loading}>
+        <section className="empty:hidden" aria-label={assistantOn ? 'Records found' : 'Answer'} aria-live="polite" aria-busy={answer.loading}>
           {question === '' ? null : answer.loading ? (
             <SkeletonList count={2} label="Looking through the records" />
           ) : answer.error ? (
@@ -62,7 +63,7 @@ export function AskScreen() {
           ) : null}
         </section>
 
-        <footer className="border-t border-line pt-4 text-secondary text-ink-3">{ASK_FOOTER}</footer>
+        <footer className="text-center text-secondary text-ink-3">{ASK_FOOTER}</footer>
       </div>
     </div>
   );
@@ -207,9 +208,9 @@ function QuestionForm({ initial, onAsk }: { initial: string; onAsk: (text: strin
             type="search"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="For example: latest lipid profile"
+            placeholder="Latest lipid profile"
             autoComplete="off"
-            className="min-h-12 w-full rounded-button border border-line-strong bg-surface pl-12 pr-4 text-[17px] text-ink placeholder:text-ink-3 focus:border-teal focus:outline-none focus:ring-2 focus:ring-teal/30"
+            className="min-h-12 w-full rounded-button border border-line-strong bg-surface pl-11 pr-2 text-body-sm sm:pr-4 text-ink placeholder:text-ink-3 focus:border-teal focus:outline-none focus:ring-2 focus:ring-teal/30"
           />
         </span>
       </label>
@@ -220,15 +221,16 @@ function QuestionForm({ initial, onAsk }: { initial: string; onAsk: (text: strin
 
 function Chips({ chips, onAsk, className }: { chips: string[]; onAsk: (text: string) => void; className?: string }) {
   return (
-    <ul className={`flex flex-wrap gap-2 ${className ?? ''}`}>
+    <ul className={`flex flex-col gap-2 sm:flex-row sm:flex-wrap ${className ?? ''}`}>
       {chips.map((c) => (
         <li key={c}>
           <button
             type="button"
             onClick={() => onAsk(c)}
-            className="min-h-11 rounded-full border border-line bg-surface px-4 text-left font-semibold text-teal-ink transition-colors hover:bg-teal-tint focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
+            className="flex min-h-11 w-full items-center justify-between gap-3 rounded-button border border-line bg-surface-muted px-3 py-2 text-left text-secondary font-medium text-teal-ink transition-colors hover:border-teal hover:bg-teal-tint focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
           >
             {c}
+            <ArrowUpRight aria-hidden className="size-4 shrink-0" />
           </button>
         </li>
       ))}

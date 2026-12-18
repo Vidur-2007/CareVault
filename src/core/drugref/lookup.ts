@@ -102,6 +102,36 @@ export function lookupProduct(name: string): DrugMatch | null {
   return best;
 }
 
+/** Interactive search only. Rank pack names and aliases, never substitute a different
+ * number. A spelling error can match several strengths until a number is supplied. */
+export function searchProducts(input: string): DrugEntry[] {
+  const normalizedInput = normalizeProductName(input);
+  const query = normalizedInput.replace(/ /g, '');
+  if (!/^[a-z]/.test(query) || query.length > 80) return [];
+  const digits = (s: string) => (s.match(/\d+(?:\.\d+)?/g) ?? []).join(' ');
+  const strength = digits(normalizedInput);
+  const scores = new Map<DrugEntry, number>();
+  for (const { entry, normalized, compact } of INDEX) {
+    if (strength && digits(normalized) !== strength) continue;
+    let rank = 0;
+    if (compact === query) rank = 3;
+    else if (compact.startsWith(query)) rank = 2;
+    else if (query.length >= 4) {
+      // Compare prefixes either side of the typed length for missing or extra letters.
+      const distance = Math.min(...[-1, 0, 1].map((n) => editDistance(query, compact.slice(0, query.length + n))));
+      const swapped = distance === 2 && [...query].some((_, i) =>
+        i > 0 && compact.startsWith(query.slice(0, i - 1) + query[i] + query[i - 1] + query.slice(i + 1)));
+      if (swapped || distance <= (query.length >= 8 ? 2 : 1)) rank = swapped ? 1 : 1 / distance;
+    }
+    if (rank > (scores.get(entry) ?? 0)) scores.set(entry, rank);
+  }
+  const hasPrefix = [...scores.values()].some((rank) => rank >= 2);
+  return [...scores.entries()]
+    .filter(([, rank]) => !hasPrefix || rank >= 2)
+    .sort(([a, x], [b, y]) => y - x || a.productName.localeCompare(b.productName, 'en', { numeric: true }))
+    .map(([entry]) => entry);
+}
+
 export interface TextMatch extends DrugMatch {
   /** Index of the line of text the product name was found on. */
   lineIndex: number;

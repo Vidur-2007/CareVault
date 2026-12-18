@@ -1,7 +1,7 @@
-// Passport: the week's medicines first; below it, folded: allergies and history, the next visit,
+// Passport: the daily medicine schedule first; below it, folded: allergies and history, the next visit,
 // recent changes, and "More" (how complete it is, links and saved copies, other pages). What needs
 // an answer is on Home's "Needs attention", with a link from here. Print and Share go through a snapshot.
-import { Printer, QrCode as QrIcon, Save } from 'lucide-react';
+import { CalendarDays, HeartPulse, History, LayoutGrid, Printer, QrCode as QrIcon, Save } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, useLocation } from 'react-router';
 import { Button } from '../components/Button';
@@ -21,7 +21,7 @@ import { ActiveLinks } from './passport/ActiveLinks';
 import { completenessChecks, completenessSummary } from './passport/completeness';
 import { CompletenessCard } from './passport/CompletenessCard';
 import { HealthSection } from './passport/HealthSection';
-import { WeekSection } from './passport/MedicinesSection';
+import { MedicinesSection } from './passport/MedicinesSection';
 import { PassportTools } from './passport/PassportTools';
 import { currentOrder, snapshotLine, unconfirmedOf } from './passport/passportText';
 import { isActive } from './passport/shareLinks';
@@ -63,15 +63,15 @@ export function PassportScreen() {
   const error = routine.error ?? health.error ?? visit.error;
 
   const header = (
-    <header className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
-      <div className="min-w-0">
-        <h1 className="text-page-sm md:text-page">Passport</h1>
-        <p className="mt-2 text-[18px] text-ink">
+    <header className="grid items-center gap-x-2 gap-y-3 min-[360px]:grid-cols-[1fr_auto] md:gap-4">
+      <h1 className="section-title max-sm:text-[31px]">Passport</h1>
+      <div className="col-span-full flex flex-col gap-x-8 gap-y-1.5 rounded-card border border-line bg-surface p-4 shadow-card min-[360px]:row-start-2 sm:flex-row sm:flex-wrap sm:items-baseline md:px-6">
+        <p className="text-body-sm text-ink md:text-[17px]">
           <span className="font-semibold">{p.name}</span>
           {age !== null && <span className="text-ink-2"> · {age} years</span>}
           <span className="text-ink-2"> · {p.relation}</span>
         </p>
-        <dl aria-label="Blood group and allergies" className="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-ink">
+        <dl aria-label="Blood group and allergies" className="flex flex-wrap gap-x-5 gap-y-1 text-secondary text-ink md:text-[15px]">
           <div className="flex flex-wrap items-baseline gap-x-1.5">
             <dt className="text-ink-3">Blood group</dt>
             <dd>{p.bloodGroup ? <span className="font-semibold">{p.bloodGroup}</span> : <NotRecorded to="/settings#profiles-title" label="Add the blood group" />}</dd>
@@ -87,9 +87,9 @@ export function PassportScreen() {
             </div>
           )}
         </dl>
-        <p className="mt-1 text-ink-2">Emergency contact: {p.emergencyContact ?? 'not added'}</p>
+        <p className="text-secondary text-ink-2 md:text-[15px]">Emergency contact: {p.emergencyContact ?? 'not added'}</p>
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 min-[360px]:col-start-2 min-[360px]:row-start-1 max-sm:[&>button]:min-h-11 max-sm:[&>button]:px-2.5 max-sm:[&>button]:text-secondary max-sm:[&>button>svg:not(.animate-spin)]:hidden">
         <Button icon={<Printer aria-hidden className="size-5" />} onClick={() => void outputs.print()} loading={outputs.pending}>Print</Button>
         <Button variant="secondary" icon={<QrIcon aria-hidden className="size-5" />} onClick={() => void outputs.share()}>Share with QR</Button>
       </div>
@@ -98,7 +98,7 @@ export function PassportScreen() {
 
   if (loading) {
     return (
-      <div className="page-gutter py-6 md:py-12">
+      <div className="page-gutter py-4 md:py-7">
         {header}
         <Skeleton className="mt-8 h-64 w-full rounded-card" />
         <div className="mt-6"><SkeletonList count={3} label="Loading the passport" /></div>
@@ -107,7 +107,7 @@ export function PassportScreen() {
   }
   if (error) {
     return (
-      <div className="page-gutter py-6 md:py-12">
+      <div className="page-gutter py-4 md:py-7">
         {header}
         <ErrorPanel className="mt-8" title="The passport could not be loaded" message={error.message} onRetry={() => { routine.reload(); health.reload(); visit.reload(); }} />
       </div>
@@ -128,28 +128,28 @@ export function PassportScreen() {
   const v = visit.data ?? null;
 
   return (
-    <div className="page-gutter py-6 md:py-12">
+    <div className="page-gutter py-4 md:py-7">
       {header}
 
-      <div className="mt-10">
-        <WeekSection profile={p} current={currentOrder(meds, v, prescribers)} />
+      <div className="mt-4 md:mt-5">
+        <MedicinesSection profile={p} duplicates={duplicates} current={currentOrder(meds, v, prescribers)} />
       </div>
 
       {needs > 0 && (
-        <p className="mt-10 flex flex-wrap items-center gap-x-2 text-ink">
+        <p className="mt-5 flex flex-wrap items-center gap-x-2 rounded-panel bg-amber-tint px-5 py-1 text-secondary text-ink md:text-[15px]">
           <span>{needs === 1 ? '1 item needs an answer.' : `${needs} items need an answer.`}</span>
           <Link to="/#attention" className="inline-flex min-h-11 items-center font-semibold text-teal underline-offset-4 hover:underline">See Needs attention on Home</Link>
         </p>
       )}
 
-      <div className={cx(needs > 0 ? 'mt-4' : 'mt-12', 'border-t border-line')}>
-        <Fold id="health" title="Allergies and history">
+      <div className={cx(needs > 0 ? 'mt-4' : 'mt-6', 'rounded-card border border-line bg-surface px-5 shadow-card md:px-6')}>
+        <Fold id="health" icon={<HeartPulse aria-hidden className="size-5 text-teal" />} title="Allergies and history">
           <HealthSection profile={p} health={health.data ?? []} />
         </Fold>
-        <Fold id="visit" title="Next visit and questions" badge={v ? <Pill tone="grey">{formatShortDate(v.at)}</Pill> : undefined}>
+        <Fold id="visit" icon={<CalendarDays aria-hidden className="size-5 text-teal" />} title="Next visit and questions" badge={v ? <Pill tone="grey">{formatShortDate(v.at)}</Pill> : undefined}>
           <VisitSection profile={p} visit={v} prescribers={prescribers} documents={documents.data ?? []} />
         </Fold>
-        <Fold id="recent" title="Recent changes" badge={<Count n={recent.length} />}>
+        <Fold id="recent" icon={<History aria-hidden className="size-5 text-teal" />} title="Recent changes" badge={<Count n={recent.length} />}>
           {live.loading ? <SkeletonList count={1} label="Loading recent changes" /> : recent.length === 0 ? (
             <p className="text-ink-3">None in the last 90 days.</p>
           ) : (
@@ -163,7 +163,7 @@ export function PassportScreen() {
             </ul>
           )}
         </Fold>
-        <Fold id="more" title="More">
+        <Fold id="more" icon={<LayoutGrid aria-hidden className="size-5 text-teal" />} title="More">
           <div className="flex flex-col gap-8">
             {checks && (
               <section id="completeness" aria-labelledby="completeness-title" className="scroll-mt-24">

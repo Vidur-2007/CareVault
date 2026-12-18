@@ -3,9 +3,9 @@ import { cx } from '../lib/cx';
 export type ButtonVariant = 'primary' | 'secondary' | 'quiet' | 'danger';
 
 const VARIANT: Record<ButtonVariant, string> = {
-  primary: 'bg-teal text-white hover:bg-teal-ink',
-  secondary: 'border border-teal bg-surface text-teal-ink hover:bg-teal-tint',
-  quiet: 'px-1 text-teal underline decoration-2 underline-offset-4 hover:text-teal-ink',
+  primary: 'bg-teal text-white shadow-cta hover:bg-teal-ink',
+  secondary: 'border border-line-strong/70 bg-surface text-teal-ink shadow-card hover:border-teal hover:bg-surface-muted',
+  quiet: 'px-1 text-teal underline decoration-teal/40 underline-offset-4 hover:text-teal-ink hover:decoration-teal',
   danger: 'bg-red-ink text-white hover:brightness-110',
 };
 
@@ -28,14 +28,14 @@ export function buttonClasses({
   className,
 }: ButtonStyleOptions = {}): string {
   return cx(
-    'inline-flex items-center justify-center gap-2 text-center font-semibold',
-    'transition-[background-color,color,transform,box-shadow] duration-150 motion-safe:active:scale-[0.98]',
+    'inline-flex items-center justify-center gap-2 py-2 text-center tracking-[-0.012em] font-semibold',
+    'transition-[border-color,background-color,color,transform,box-shadow] duration-150 motion-safe:active:scale-[0.98]',
     variant === 'quiet'
-      ? 'min-h-12 text-body-sm md:text-body'
+      ? 'min-h-11 text-secondary'
       : size === 'sm'
         ? 'min-h-11 px-4 text-secondary'
-        : 'min-h-12 px-5 text-body-sm md:text-body',
-    cta ? 'rounded-cta shadow-cta md:min-h-14 md:px-7' : 'rounded-button',
+        : 'min-h-12 px-4 text-[15px] md:px-5',
+    cta ? 'rounded-cta md:min-h-[52px] md:px-6' : 'rounded-button',
     VARIANT[variant],
     fullWidth && 'w-full',
     disabled && 'pointer-events-none opacity-60',

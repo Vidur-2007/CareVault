@@ -48,13 +48,13 @@ export default defineConfig(({ mode }) => {
       ocrAssets(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.svg'],
+        includeAssets: ['favicon.svg', 'lakeside.webp'],
         manifest: {
           name: 'CareVault',
           short_name: 'CareVault',
           description: 'A family health passport for medicines and medical records.',
-          theme_color: '#0B6E6E',
-          background_color: '#F2F6F6',
+          theme_color: '#086C56',
+          background_color: '#F6F8F5',
           display: 'standalone',
           start_url: '/',
           icons: [
@@ -86,6 +86,7 @@ export default defineConfig(({ mode }) => {
     },
     test: {
       environment: 'jsdom',
+      css: { include: [/ui\/styles\/index\.css/] },
       include: ['src/**/*.test.{ts,tsx}', 'server/**/*.test.ts'],
       setupFiles: ['./src/test/setup.ts'],
     },

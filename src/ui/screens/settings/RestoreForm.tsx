@@ -11,7 +11,7 @@ import { toServiceError } from '../../hooks/toServiceError';
 import { useServices, useToast } from '../../hooks/useContexts';
 
 export function RestoreForm({ onRestored, emptyDevice = false }: { onRestored: () => void; emptyDevice?: boolean }) {
-  const Title = emptyDevice ? 'h2' : 'h3';
+  const Title = emptyDevice ? 'h1' : 'h3';
   const services = useServices();
   const toast = useToast();
   const [file, setFile] = useState<File | null>(null);
@@ -61,7 +61,7 @@ export function RestoreForm({ onRestored, emptyDevice = false }: { onRestored: (
   return (
     <>
       <form noValidate onSubmit={askImport} aria-labelledby="import-title" className="flex flex-col gap-4">
-        <Title id="import-title" className="text-[18px]">
+        <Title id="import-title" tabIndex={emptyDevice ? -1 : undefined} className={emptyDevice ? 'text-page-sm md:text-page' : 'text-[18px]'}>
           Restore a backup
         </Title>
         <div>

@@ -27,7 +27,7 @@ export function Pill({ tone, children, spec, icon, className }: PillProps) {
   return (
     <span
       className={cx(
-        'inline-flex max-w-full items-center gap-1 rounded-full px-3 py-1 text-pill font-semibold whitespace-nowrap',
+        'inline-flex max-w-full items-center gap-1 rounded-[7px] px-2.5 py-1 text-pill font-semibold whitespace-nowrap',
         TONE[t],
         className,
       )}

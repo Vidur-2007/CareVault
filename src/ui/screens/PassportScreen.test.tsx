@@ -5,6 +5,10 @@ import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { expected, IDS } from '../../contract/fixtures/sampleCase';
 import type { CareVaultServices } from '../../contract/services';
+import { weekdayOf } from '../../contract/schedule';
+import { addDays } from '../components/weekGridText';
+import { formatWeekdayDate } from '../lib/format';
+import { deviceToday } from '../lib/today';
 import { App } from '../app/App';
 import { routes } from '../app/routes';
 import v1MockBackup from '../mock/v2/fixtures/v1-mock-backup.json';
@@ -18,10 +22,10 @@ function renderPassport(services: CareVaultServices = createMockServicesV2({ del
   return { services, router };
 }
 
-const week = () => screen.getByRole('region', { name: 'Medicines this week' });
-const ready = () => screen.findByRole('region', { name: 'Medicines this week' });
-/** Every medicine in the week section (grid, "only when needed" and "times not set"), by name. */
-const currentNames = () => [...new Set(within(week()).getAllByRole('link')
+const schedule = () => screen.getByRole('region', { name: 'Medicine schedule' });
+const ready = () => screen.findByRole('region', { name: 'Medicine schedule' });
+/** Medicines on the selected day and in the as-needed and pending lists, by name. */
+const currentNames = () => [...new Set(within(schedule()).getAllByRole('link')
   .filter((a) => a.getAttribute('href')?.startsWith('/passport/medicines/'))
   .map((a) => (a.getAttribute('aria-label') ?? a.textContent ?? '').split(/[,:·]/)[0].trim()))].sort();
 
@@ -39,17 +43,16 @@ describe('Passport: the live passport', () => {
     expect(screen.getByText(/Emergency contact: Anjali Iyer, \+91 90000 00000/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Wednesday, 18 November' })).toBeInTheDocument();
 
-    // Every medicine taken is in the week section; the grid comes first, before anything else.
+    // All scheduled medicines in this sample are taken daily.
     expect(currentNames()).toEqual([...expected.ramesh.passport.currentMedicineNames].sort());
-    const amlodipine = within(week()).getByRole('link', { name: 'Amlodipine 10 mg, 1 tablet: after breakfast, every day' });
+    const amlodipine = within(schedule()).getByRole('link', { name: 'Amlodipine 10 mg, 1 tablet: after breakfast, every day' });
     expect(amlodipine).toHaveAttribute('href', `/passport/medicines/${M.amlodipine10}`);
-    expect(within(week()).getByRole('list', { name: 'After breakfast' })).toContainElement(amlodipine);
-    // The two packs have no times yet: a suggestion each, to confirm or change.
-    const unset = within(week()).getByRole('list', { name: 'Times not set' });
-    expect(within(unset).getByRole('button', { name: /^Dolo 650: yes, after breakfast, after lunch and after dinner/i })).toBeInTheDocument();
-    expect(within(unset).getByRole('link', { name: 'Crocin Advance 500: change the times' })).toHaveAttribute('href', `/passport/medicines/${M.crocinAdvance500}#when`);
+    expect(within(schedule()).getByRole('list', { name: 'After breakfast' })).toContainElement(amlodipine);
+    expect(within(schedule()).getByRole('link', { name: /Dolo 650.*after lunch.*suggested time/ })).toHaveAttribute('href', `/passport/medicines/${M.dolo650}`);
+    expect(within(schedule()).queryByText('Times not set')).toBeNull();
+    expect(within(schedule()).queryByText('Yes')).toBeNull();
     const first = screen.getAllByRole('heading', { level: 2 })[0];
-    expect(first).toHaveTextContent('Medicines this week');
+    expect(first).toHaveTextContent('Medicine schedule');
 
     // What needs an answer is on Home: one line here links to it (Atorvastatin, and the paracetamol duplicate).
     await waitFor(() => expect(screen.getByText('2 items need an answer.')).toBeInTheDocument());
@@ -83,8 +86,8 @@ describe('Passport: the live passport', () => {
   });
 });
 
-describe('Passport: the week first, the rest folded', () => {
-  it('folds every other section below the grid, and a link to one opens it', async () => {
+describe('Passport: the daily schedule first, the rest folded', () => {
+  it('folds every other section below the schedule, and a link to one opens it', async () => {
     renderPassport(undefined, '/passport#questions');
     await ready();
     const folds = [...document.querySelectorAll('details')];
@@ -112,30 +115,133 @@ describe('Passport: the week first, the rest folded', () => {
     expect(screen.queryByRole('link', { name: 'See Needs attention on Home' })).toBeNull();
   });
 
-  it('"Yes" confirms the suggested times and puts the medicine on the grid', async () => {
-    const { services } = renderPassport();
-    await ready();
-    const unset = within(week()).getByRole('list', { name: 'Times not set' });
-    await userEvent.click(within(unset).getByRole('button', { name: /^Dolo 650: yes/ }));
-    expect(await within(week()).findByRole('link', { name: 'Dolo 650, 1 tablet: after lunch, every day' })).toBeInTheDocument();
-    expect((await services.routine.get(M.dolo650)).schedule).toMatchObject({ confirmed: true, slots: ['after_breakfast', 'after_lunch', 'after_dinner'] });
-    await userEvent.click(within(within(week()).getByRole('list', { name: 'Times not set' })).getByRole('button', { name: /^Crocin Advance 500: yes/ }));
-    await waitFor(() => expect(within(week()).queryByRole('list', { name: 'Times not set' })).toBeNull());
-    expect((await services.routine.get(M.crocinAdvance500)).schedule?.confirmed).toBe(true);
+  it('shows only the selected weekday’s medicines and returns to today', async () => {
+    const services = createMockServicesV2({ delayMs: 0, fail: () => null });
+    const today = deviceToday();
+    const tomorrow = addDays(today, 1);
+    const current = (await services.routine.list(IDS.ramesh)).filter((m) => m.status === 'taking');
+    for (const m of current) {
+      if (m.schedule) await services.routine.update(m.id, { schedule: { ...m.schedule, days: [weekdayOf(tomorrow)] } });
+    }
+    renderPassport(services);
+    const calendar = within(await ready());
+    const selected = () => calendar.getByRole('button', { pressed: true });
+    const reset = calendar.getByRole('button', { name: 'Today' });
+    expect(reset).toBeDisabled();
+    expect(selected()).toHaveAttribute('aria-current', 'date');
+    expect(calendar.getByText('No medicines at set times on this day.')).toBeInTheDocument();
+    expect(calendar.queryByRole('link', { name: /Amlodipine/ })).toBeNull();
+    expect(calendar.queryByRole('button', { name: 'All suggestions are right' })).toBeNull();
+    await userEvent.click(calendar.getByRole('button', { name: 'Next day' }));
+    expect(selected()).toHaveAccessibleName(`${formatWeekdayDate(tomorrow)} ${tomorrow.slice(0, 4)}`);
+    expect(calendar.getByRole('link', { name: /Amlodipine/ })).toBeInTheDocument();
+    await userEvent.click(calendar.getByRole('button', { name: 'Previous day' }));
+    expect(selected()).toHaveAttribute('aria-current', 'date');
+    await userEvent.click(selected());
+    await userEvent.keyboard('{ArrowRight}{PageDown}');
+    const nextWeek = addDays(today, 8);
+    expect(selected()).toHaveAccessibleName(`${formatWeekdayDate(nextWeek)} ${nextWeek.slice(0, 4)}`);
+    expect(selected()).toHaveFocus();
+    expect(calendar.getByRole('list', { name: 'After breakfast' })).toBeInTheDocument();
+    await userEvent.click(reset);
+    expect(selected()).toHaveAttribute('aria-current', 'date');
+    expect(calendar.queryByRole('list', { name: 'After breakfast' })).toBeNull();
+  });
+
+  it('puts available times directly on the calendar without a confirmation step or a data write', async () => {
+    const services = createMockServicesV2({ delayMs: 0, fail: () => null });
+    const current = (await services.routine.list(IDS.ramesh)).filter((m) => m.status === 'taking');
+    for (const m of current) {
+      if (m.schedule?.confirmed) await services.routine.update(m.id, { schedule: { ...m.schedule, confirmed: false } });
+    }
+    const before = await services.routine.revision(IDS.ramesh);
+    renderPassport(services);
+    const calendar = within(await ready());
+    const days = within(calendar.getByRole('group', { name: 'Choose a date' }));
+    expect(days.getAllByRole('button')).toHaveLength(7);
+    expect(calendar.queryByText('No confirmed times yet')).toBeNull();
+    expect(calendar.queryByText('All suggestions are right')).toBeNull();
+    expect(calendar.queryByText('Yes')).toBeNull();
+    const breakfast = within(calendar.getByRole('list', { name: 'After breakfast' }));
+    expect(breakfast.getByRole('link', { name: /Amlodipine.*suggested time/ })).toBeInTheDocument();
+    expect(breakfast.getAllByRole('link')).toHaveLength(5);
+    const target = days.getAllByRole('button')[4];
+    const chosen = target.getAttribute('aria-label');
+    await userEvent.click(target);
+    expect(days.getByRole('button', { pressed: true })).toHaveAttribute('aria-label', chosen);
+    expect(await services.routine.revision(IDS.ramesh)).toBe(before);
+  });
+
+  it('keeps as-needed medicines separate and leaves missing times editable', async () => {
+    const services = createMockServicesV2({ delayMs: 0, fail: () => null });
+    await services.routine.update(M.crocinAdvance500, { schedule: { asNeeded: true, confirmed: true, slots: [], days: [] } });
+    await services.routine.update(M.telmisartan40, { instruction: '', dosesPerDay: null, schedule: null });
+    renderPassport(services);
+    const calendar = within(await ready());
+    const prn = within(calendar.getByRole('list', { name: 'Only when needed' }));
+    expect(prn.getByRole('link', { name: /Crocin/ })).toBeInTheDocument();
+    expect(within(calendar.getByRole('list', { name: 'After breakfast' })).queryByText(/Crocin/)).toBeNull();
+    expect(calendar.getByRole('link', { name: /Telmisartan.*Set the times/ })).toHaveAttribute('href', `/passport/medicines/${M.telmisartan40}#when`);
   });
 });
 
 describe('Passport: the reported routine', () => {
+  it('fills the chosen pack and leaves the dose and timing to the patient', async () => {
+    const { services } = renderPassport();
+    await userEvent.click(within(await ready()).getByRole('button', { name: 'Add a medicine' }));
+    const form = within(await screen.findByRole('dialog'));
+    const name = form.getByRole('combobox', { name: 'Medicine name' });
+    expect(form.getByLabelText('Ingredient 1')).not.toBeVisible();
+    await userEvent.type(name, 'Rosuvaz 10');
+    expect(form.getByRole('option', { name: /Rosuvas 10/ })).toBeInTheDocument();
+    expect(form.getByLabelText('Ingredient 1')).toHaveValue('');
+    await userEvent.keyboard('{Escape}');
+    expect(form.queryByRole('listbox')).toBeNull();
+    expect(name).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(name).toHaveValue('Rosuvas 10');
+    await userEvent.click(form.getByText('Pack details'));
+    expect(form.getByLabelText('Ingredient 1')).toHaveValue('rosuvastatin');
+    expect(form.getByLabelText('Strength')).toHaveValue('10');
+    expect(form.getByLabelText('Doses a day (optional)')).toHaveValue('');
+    await userEvent.click(form.getByRole('button', { name: 'Add the medicine' }));
+    await screen.findByText('Rosuvas 10 added');
+    expect((await services.routine.list(IDS.ramesh)).find((m) => m.productName === 'Rosuvas 10')).toMatchObject({
+      form: 'tablet', ingredients: [{ name: 'rosuvastatin', strength: 10, unit: 'mg' }], dosesPerDay: null, schedule: null,
+    });
+  });
+
+  it('allows name-only entry without carrying over any ingredients from a previous selection', async () => {
+    const { services } = renderPassport();
+    await userEvent.click(within(await ready()).getByRole('button', { name: 'Add a medicine' }));
+    const form = within(await screen.findByRole('dialog'));
+    const name = form.getByLabelText('Medicine name');
+    await userEvent.type(name, 'Combi');
+    await userEvent.click(form.getByRole('option', { name: /^Combiflam ibuprofen/i }));
+    expect(form.getByLabelText('Ingredient 2')).not.toHaveValue('');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Unknown pack');
+    expect(form.getByRole('link', { name: 'Use a photo' })).toHaveAttribute('href', '/records/add');
+    expect(form.getByText(/No match in the offline list/)).toBeInTheDocument();
+    await userEvent.click(form.getByRole('button', { name: 'Add the medicine' }));
+    await screen.findByText('Unknown pack added');
+    expect((await services.routine.list(IDS.ramesh)).find((m) => m.productName === 'Unknown pack')).toMatchObject({
+      ingredients: [], form: 'other', dosesPerDay: null, schedule: null,
+    });
+  });
+
   it('adds a medicine typed by hand, without a prescription, as taken', async () => {
     const { services } = renderPassport();
     await ready();
-    await userEvent.click(within(week()).getByRole('button', { name: 'Add a medicine' }));
+    await userEvent.click(within(schedule()).getByRole('button', { name: 'Add a medicine' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add a medicine he takes' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add the medicine' }));
     expect(within(dialog).getByLabelText('Medicine name')).toHaveFocus();
     expect(within(dialog).getByLabelText('Medicine name')).toHaveAccessibleDescription(/Please enter the medicine name/);
 
     await userEvent.type(within(dialog).getByLabelText('Medicine name'), 'Pantocid 40');
+    await userEvent.click(within(dialog).getByText('Pack details'));
+    await userEvent.selectOptions(within(dialog).getByLabelText('Form'), 'tablet');
     await userEvent.type(within(dialog).getByLabelText('Ingredient 1'), 'Pantoprazole');
     await userEvent.type(within(dialog).getByLabelText('Strength'), '40');
     await userEvent.type(within(dialog).getByLabelText('Doses a day (optional)'), '1');
@@ -145,7 +251,7 @@ describe('Passport: the reported routine', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add the medicine' }));
 
     expect(await screen.findByText('Pantocid 40 added')).toBeInTheDocument();
-    expect(await within(week()).findByRole('link', { name: 'Pantocid 40, 1 tablet: before breakfast, every day' })).toBeInTheDocument();
+    expect(await within(schedule()).findByRole('link', { name: 'Pantocid 40, 1 tablet: before breakfast, every day' })).toBeInTheDocument();
     const added = (await services.routine.list(IDS.ramesh)).find((m) => m.productName === 'Pantocid 40')!;
     expect(added).toMatchObject({
       status: 'taking', source: 'caregiver_reported', sourceDocumentId: null, prescriberId: null, dosesPerDay: 1,

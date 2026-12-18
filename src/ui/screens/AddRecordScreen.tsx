@@ -21,6 +21,7 @@ import { draftError, draftFrom, EMPTY_DRAFT, scheduleFrom, type ScheduleDraft } 
 import { ReadingProgress } from '../components/ReadingProgress';
 import { toServiceError } from '../hooks/toServiceError';
 import { useCloudNotice, useProfile, useServices, useToast } from '../hooks/useContexts';
+import { useServiceQuery } from '../hooks/useServiceQuery';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { keepRecords } from '../lib/device';
 import { formatDate } from '../lib/format';
@@ -28,6 +29,7 @@ import { pronounsFor, verb } from '../lib/pronouns';
 import { isSampleProfile } from '../lib/today';
 import { lineReviewed } from '../../contract/review';
 import { carryDecisions, isPack, linesWithChecks, needsCheck } from './records/checkText';
+import { prescriptionVisit, savePrescription } from './records/prescriptionCalendar';
 import { CheckValues } from './records/CheckValues';
 import { CaptureStep } from './records/add/CaptureStep';
 import { DetailsStep } from './records/add/DetailsStep';
@@ -68,6 +70,8 @@ export function AddRecordScreen() {
 
   // "Check for new reports" (Home, Settings) arrives with ?from=gmail and opens the Gmail step.
   const [step, setStep] = useState<Step>(() => (params.get('from') === 'gmail' ? { name: 'gmail' } : { name: 'capture' }));
+  const prescriptionId = step.name === 'prescription' ? step.record.id : null;
+  const history = useServiceQuery((s) => s.documents.list(pid), [pid, prescriptionId], { enabled: !!prescriptionId });
   const [candidate, setCandidate] = useState<ExtractionCandidate | null>(null);
   const [retake, setRetake] = useState<DocumentRecord | null>(null);
   const [queue, setQueue] = useState<Added[]>([]);
@@ -207,9 +211,9 @@ export function AddRecordScreen() {
     }
   }
 
-  async function fileAndFinish(record: DocumentRecord, message: string, proposal?: RoutineProposal | null) {
+  async function fileAndFinish(record: DocumentRecord, message: string) {
     const filed = await services.documents.fileRecord(record.id);
-    setStep({ name: 'done', record: filed, message, proposal });
+    setStep({ name: 'done', record: filed, message });
   }
 
   const back = (
@@ -359,24 +363,22 @@ export function AddRecordScreen() {
         </div>
       );
       break;
-    case 'prescription':
+    case 'prescription': {
       title = 'Save the prescription';
-      body = (
+      const visit = prescriptionVisit(step.record, history.data ?? []);
+      body = history.error ? (
+        <ErrorPanel title="Could not check previous prescriptions" message={history.error.message} onRetry={history.reload} />
+      ) : (
         <PrescriptionEnding
           lines={step.lines}
           unchecked={step.unchecked}
-          busy={busy}
-          onSave={async (lines) => {
+          visit={visit}
+          busy={busy || history.loading}
+          onSave={async (lines, current) => {
             setBusy(true);
             try {
-              const { proposal } = await services.prescriptions.save(step.record.id, step.record.prescriberId!, lines);
-              await fileAndFinish(
-                step.record,
-                proposal
-                  ? 'Prescription saved. Nothing on the medicine list changed. Say now which of these medicines are really taken?'
-                  : 'Prescription saved. No differences with the current medicine list.',
-                proposal,
-              );
+              const result = await savePrescription(services, step.record, lines, current, visit);
+              setStep({ name: 'done', ...result });
             } catch (err) {
               fail(err);
             } finally {
@@ -386,6 +388,7 @@ export function AddRecordScreen() {
         />
       );
       break;
+    }
     case 'pack':
       title = 'Add it to the medicine list?';
       body = (
@@ -454,12 +457,13 @@ export function AddRecordScreen() {
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             {step.proposal ? (
               <>
-                <Button to={`/records/${step.record.id}/review`}>Review changes</Button>
+                <Button to={`/records/${step.record.id}/review`}>Choose medicines to keep</Button>
                 <Button variant="secondary" onClick={() => void putOff(step.record.id, step.proposal!.id)}>Not now</Button>
               </>
             ) : (
               <Button to={`/records/${step.record.id}`}>Open the record</Button>
             )}
+            {step.record.kind === 'prescription' && <Button variant="secondary" to="/passport#medicines">View calendar</Button>}
             {queue.length > 0 ? (
               <Button variant="secondary" onClick={() => startNext(queue)}>
                 Continue with the next report ({queue.length} left)
@@ -482,10 +486,17 @@ export function AddRecordScreen() {
   );
 }
 
-function PrescriptionEnding({ lines, unchecked, busy, onSave }: { lines: ExtractedLine[]; unchecked: ReadonlySet<number>; busy: boolean; onSave: (lines: ExtractedLine[]) => void }) {
-  // Times read from the paper are a suggestion until someone sets them here or on the medicine's page.
+function PrescriptionEnding({ lines, unchecked, visit, busy, onSave }: {
+  lines: ExtractedLine[];
+  unchecked: ReadonlySet<number>;
+  visit: ReturnType<typeof prescriptionVisit>;
+  busy: boolean;
+  onSave: (lines: ExtractedLine[], current: boolean) => void;
+}) {
+  const historical = visit === 'historical';
   const [times, setTimes] = useState<Record<number, MedicineSchedule | null>>(() =>
     Object.fromEntries(lines.map((l) => [l.lineIndex, l.schedule ?? proposeSchedule(l.instruction, l.dosesPerDay)])));
+  const save = (current: boolean) => onSave(lines.map((l) => ({ ...l, schedule: times[l.lineIndex] ?? null })), current);
   const [editing, setEditing] = useState<number | null>(null);
   const [draft, setDraft] = useState<ScheduleDraft>(EMPTY_DRAFT);
   const [error, setError] = useState<string | null>(null);
@@ -506,7 +517,11 @@ function PrescriptionEnding({ lines, unchecked, busy, onSave }: { lines: Extract
   return (
     <section aria-labelledby="rx-title" className="max-w-3xl">
       <h2 id="rx-title" className="font-sans text-card-sm font-semibold">Medicines on this prescription</h2>
-      <p className="mt-1 text-ink-2">Saving never changes the medicine list.</p>
+      <p className="mt-1 text-ink-2">
+        {historical
+          ? 'This prescription is older or already filed. Saving it leaves the current routine unchanged.'
+          : 'Saving as current adds checked new medicines as taken. You can edit the suggested times here or in the calendar.'}
+      </p>
       <ul className="mt-4 flex flex-col divide-y divide-line border-y border-line">
         {lines.map((l) => {
           const s = times[l.lineIndex];
@@ -546,14 +561,24 @@ function PrescriptionEnding({ lines, unchecked, busy, onSave }: { lines: Extract
           {unchecked.size === 1 ? 'One medicine is' : `${unchecked.size} medicines are`} not checked yet. Kept, but not added to any list until checked.
         </p>
       )}
-      <Button
-        className="mt-6"
-        loading={busy}
-        disabled={editing !== null}
-        onClick={() => onSave(lines.map((l) => ({ ...l, schedule: times[l.lineIndex] ?? null })))}
-      >
-        Save prescription
-      </Button>
+      <div className="mt-6 flex flex-wrap gap-3">
+        <Button
+          loading={busy}
+          disabled={editing !== null}
+          onClick={() => save(!historical)}
+        >
+          {historical ? 'Save prescription' : 'Save as current prescription'}
+        </Button>
+        {!historical && (
+          <Button
+            variant="secondary"
+            disabled={busy || editing !== null}
+            onClick={() => save(false)}
+          >
+            Save as record only
+          </Button>
+        )}
+      </div>
     </section>
   );
 }

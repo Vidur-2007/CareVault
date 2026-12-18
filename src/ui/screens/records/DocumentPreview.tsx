@@ -35,6 +35,17 @@ export interface DocumentPreviewProps {
   compact?: boolean;
 }
 
+function PreviewSkeleton() {
+  return (
+    <div className="mx-auto aspect-[3/4] w-full max-w-xl space-y-4 bg-surface p-[8%] shadow-card">
+      <Skeleton className="mb-7 h-5 w-1/3" />
+      <Skeleton className="h-3 w-full" />
+      <Skeleton className="h-3 w-4/5" />
+      <Skeleton className="h-3 w-2/3" />
+    </div>
+  );
+}
+
 /** Remount per file (key={documentId}) so page, zoom and loading state start fresh. */
 export function DocumentPreview({ file, title, error, jumpTo, compact = false }: DocumentPreviewProps) {
   const [zoomIndex, setZoomIndex] = useState(2);
@@ -123,7 +134,7 @@ export function DocumentPreview({ file, title, error, jumpTo, compact = false }:
   }
 
   return (
-    <figure ref={figure} className="overflow-hidden rounded-panel border border-line bg-surface">
+    <figure ref={figure} className="min-w-0 overflow-hidden rounded-card-sm border border-line bg-surface shadow-card">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-muted px-3 py-2">
         {isPdf ? (
           <div className="flex items-center gap-2">
@@ -172,13 +183,13 @@ export function DocumentPreview({ file, title, error, jumpTo, compact = false }:
       <div ref={viewport} tabIndex={0} role="region" aria-label={`${title}, preview`} className={`${compact ? 'max-h-[45dvh] min-h-48 md:max-h-[75dvh]' : 'max-h-[75dvh] min-h-64'} overflow-auto bg-grey-tint p-4 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/40`}>
         {!file ? (
           <div role="status" aria-label="Loading the document">
-            <Skeleton className="mx-auto aspect-[3/4] w-full max-w-xl" />
+            <PreviewSkeleton />
           </div>
         ) : isPdf ? (
           <>
             {shown === 'loading' && (
               <div role="status" aria-label="Loading the PDF">
-                <Skeleton className="mx-auto aspect-[3/4] w-full max-w-xl" />
+                <PreviewSkeleton />
               </div>
             )}
             {shown === 'failed' && (
