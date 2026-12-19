@@ -56,7 +56,9 @@ export function parseReference(text: string | null | undefined): { low: number |
 }
 
 // Units as printed on lab reports. A unit is required: a bare number on a line is not a result.
-const UNIT = '%|per minute|bpm|mmHg|fL|pg|[A-Za-zμµ0-9^.]*[A-Za-zμµ]\\/[A-Za-zμµ0-9.²]+(?:\\/[0-9.]+\\s?m²)?|ms';
+const UNIT = '%|per minute|bpm|mmHg|fL|fl|pg|Pg|cumm|\\/(?:HPF|hpf|LPF|lpf|cumm|cmm|μL|µL|uL)|[A-Za-zμµ0-9^.]*[A-Za-zμµ]\\/[A-Za-zμµ0-9.²]+(?:\\/[0-9.]+\\s?m[²2])?|ms';
+// A value as printed: '7.3', '12,000', or with Indian grouping '1,50,000'.
+const VALUE = '\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{1,2}(?:,\\d{2})+,\\d{3}(?:\\.\\d+)?|\\d+(?:\\.\\d+)?';
 
 /** Lines that hold a heading or a detail, never a result. */
 const NOT_A_RESULT = /:|^(test|measurement|investigation)\b|\b(phone|page|road|street|date)\b/i;
@@ -85,7 +87,7 @@ export interface ReadLabLine extends LabResultInput {
  */
 export function parseLabLines(text: string): ReadLabLine[] {
   const out: ReadLabLine[] = [];
-  const line = new RegExp(`^([A-Za-z][A-Za-z0-9 ()/,.-]*?[A-Za-z0-9)])\\s*\\|?\\s+(\\d+(?:\\.\\d+)?)\\s*(${UNIT})(?=\\s|\\||$)\\s*\\|?\\s*(.*)$`);
+  const line = new RegExp(`^([A-Za-z][A-Za-z0-9 ()/,.;-]*?(?:[A-Za-z0-9)]|(?<=[A-Z]\\.[A-Z])\\.))\\s*\\|?\\s+(${VALUE})\\s*(${UNIT})(?=\\s|\\||$)\\s*\\|?\\s*(.*)$`);
   for (const rawLine of text.split(/\r?\n/)) {
     const raw = rawLine.replace(/\s*\|\s*/g, ' ').replace(/\s+/g, ' ').trim();
     if (!raw || NOT_A_RESULT.test(raw)) continue;
@@ -94,7 +96,7 @@ export function parseLabLines(text: string): ReadLabLine[] {
     const [, name, value, unit, rest] = m;
     if (isSentence(name)) continue;
     const referenceText = rest.replace(FLAG_AFTER_UNIT, '').trim() || null;
-    out.push({ analyte: analyteNameOf(name), value: Number(value), unit: unit.trim(), referenceText, raw });
+    out.push({ analyte: analyteNameOf(name), value: Number(value.replace(/,/g, '')), unit: unit.trim(), referenceText, raw });
   }
   return out;
 }
