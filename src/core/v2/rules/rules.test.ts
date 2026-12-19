@@ -103,6 +103,34 @@ describe('classify', () => {
     expect(findFacility('Patient: at City Hospital')).toBeNull();
     expect(findFacility('Apollo Diagnostics.')).toBe('Apollo Diagnostics');
   });
+
+  it('classes a CT report as imaging when "CT" stands before a body part', () => {
+    expect(classify('Lake View Imaging\nCT Abdomen and Pelvis (Contrast)\nImpression: renal calculus')).toMatchObject({
+      kind: 'imaging', testNames: ['CT scan'], title: 'CT scan report', facility: 'Lake View Imaging',
+    });
+    expect(classify('NCCT head\nNo bleed').testNames).toEqual(['CT scan']);
+    expect(classify('CECT of the chest').testNames).toEqual(['CT scan']);
+    expect(classify('HRCT thorax').testNames).toEqual(['CT scan']);
+    expect(classify('SARS-CoV-2 RT-PCR\nCt value 24').testNames).toEqual([]);
+  });
+
+  it('finds more facility names: imaging centres, a name before the address, and where the test was done', () => {
+    expect(findFacility('Lake View Imaging\nImaging Department · 3rd Floor, Lake View Hospital')).toBe('Lake View Imaging');
+    expect(findFacility('Dr. Priya Nair, MD (Medicine)\nNair Clinic · 7 Anna Salai, Chennai 600002')).toBe('Nair Clinic');
+    expect(findFacility('City Scans, MG Road, Kochi')).toBe('City Scans');
+    expect(findFacility('Sunrise Path Labs\n14 MG Road')).toBe('Sunrise Path Labs');
+    expect(findFacility('Dr Lal PathLabs Ltd\nNRL - Dr Lal PathLabs Ltd NRL - Dr Lal PathLabs Ltd')).toBe('NRL - Dr Lal PathLabs Ltd');
+    expect(findFacility('Collected at : LPL-ROHINI Processed at : LPL-NATIONAL REFERENCE LAB')).toBe('LPL-NATIONAL REFERENCE LAB');
+    expect(findFacility('Result 4.2\nThis test has been performed at Apollo Health & Lifestyle Ltd,Diagnostic Lab,Secunderabad')).toBe('Apollo Health & Lifestyle Ltd');
+  });
+
+  it('does not take a department, a note or a signature for the facility', () => {
+    expect(findFacility('CLINICAL PATHOLOGY\nUrine routine')).toBeNull();
+    expect(findFacility('Collection At Lab')).toBeNull();
+    expect(findFacility('Department of Radiology, 2nd floor')).toBeNull();
+    expect(findFacility('DMLT, Lab Incharge DMLT MD Pathology')).toBeNull();
+    expect(findFacility('Consultant Pathologist\nCity Pathology Laboratory')).toBe('City Pathology Laboratory');
+  });
 });
 
 describe('buildEvidence from a text PDF', () => {
