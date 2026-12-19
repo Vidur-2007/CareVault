@@ -7,7 +7,8 @@ import { IDS as V1_IDS, sampleMedicines as v1Medicines } from './v1SampleCase';
 import { createChangeNotifier, type ChangeNotifier } from '../../db/events';
 import { openV1Database, seedV1Sample } from './v1Fixture';
 import { createReposV2, type ReposV2 } from './repos';
-import { CareVaultDbV2, TABLE_NAMES_V2 } from './schema';
+import Dexie from 'dexie';
+import { CareVaultDbV2, LAB_STORES, TABLE_NAMES_V2, V2_STORES } from './schema';
 import { loadSampleProfiles } from './seed';
 import { withScheduleFields } from '../rules/schedules';
 
@@ -32,7 +33,7 @@ afterEach(async () => {
 describe('schema v2', () => {
   it('has the v2 tables and indexes, and no v1-only tables', async () => {
     await db.open();
-    expect(db.verno).toBe(6);
+    expect(db.verno).toBe(7);
     expect(db.tables.map((t) => t.name).sort()).toEqual([...TABLE_NAMES_V2].sort());
     const indexes = (name: string) => db.table(name).schema.indexes.map((i) => i.name).sort();
     expect(indexes('documents')).toEqual(['[profileId+sha256]', 'clinicalDate', 'profileId']);
@@ -234,6 +235,31 @@ describe('loadSampleProfiles', () => {
   });
 });
 
+describe('upgrading a version 6 database (lab results without a qualifier)', () => {
+  it('gives every saved result qualifier null and changes nothing else', async () => {
+    const name = nextName();
+    const old = new Dexie(name);
+    old.version(6).stores({ ...V2_STORES, ...LAB_STORES });
+    await old.open();
+    const withoutQualifier = (r: object) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== 'qualifier'));
+    const before = sampleCase.labResults.map(withoutQualifier);
+    await old.table('labResults').bulkPut(before);
+    old.close();
+
+    const upgraded = new CareVaultDbV2(name);
+    await upgraded.open();
+    expect(upgraded.verno).toBe(7);
+    const after = await upgraded.labResults.toArray();
+    expect(after).toHaveLength(before.length);
+    for (const row of after) {
+      expect(row.qualifier).toBeNull();
+      expect(withoutQualifier(row)).toEqual(before.find((b) => b.id === row.id));
+    }
+    upgraded.close();
+    await upgraded.delete();
+  });
+});
+
 describe('upgrading a populated v1 database in place', () => {
   async function buildV1(name: string) {
     const v1 = openV1Database(name);
@@ -257,7 +283,7 @@ describe('upgrading a populated v1 database in place', () => {
     let n = 0;
     const upgraded = new CareVaultDbV2(name, { now: () => new Date('2026-11-20T10:00:00Z'), newId: () => `migrated-${(n += 1)}` });
     await upgraded.open();
-    expect(upgraded.verno).toBe(6);
+    expect(upgraded.verno).toBe(7);
     expect(upgraded.tables.map((t) => t.name)).not.toContain('medicines');
 
     // Nothing lost: every v1 row has its v2 counterpart under the same id.

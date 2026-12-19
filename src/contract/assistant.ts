@@ -84,7 +84,7 @@ export function buildChunks(data: AskData): AskChunk[] {
   data.labs.filter((r) => r.status !== 'read').forEach((r, i) => {
     chunks.push({
       id: `l${i + 1}`,
-      text: clip(`Lab result ${r.takenOn ?? 'date not known'}: ${r.analyte} ${r.value} ${r.unit}${r.referenceText ? ` (reference as printed: ${r.referenceText})` : ''}.`),
+      text: clip(`Lab result ${r.takenOn ?? 'date not known'}: ${r.analyte} ${r.qualifier ?? ''}${r.value} ${r.unit}${r.referenceText ? ` (reference as printed: ${r.referenceText})` : ''}.`),
       medicineId: null, documentId: r.documentId, always: false,
     });
   });

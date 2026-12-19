@@ -347,6 +347,12 @@ export interface AttentionItem {
  */
 export type LabResultStatus = 'read' | 'checked' | 'corrected';
 
+/**
+ * A limit printed before the value: '>8.00' means more than 8, '<0.01' less than 0.01. The true
+ * value is not known, only which side of the limit it is on. null for an ordinary value.
+ */
+export type LabQualifier = '<' | '>' | '≤' | '≥';
+
 export interface LabResult {
   id: ID;
   profileId: ID;
@@ -354,6 +360,7 @@ export interface LabResult {
   analyte: string;                  // as shown: 'LDL cholesterol'
   analyteKey: string;               // normalized, groups the same test across reports: 'ldl_cholesterol'
   value: number;
+  qualifier: LabQualifier | null;   // '>' for '>8.00': the value is a limit; null for most results
   unit: string;                     // as printed: 'mg/dL', '%', 'μIU/mL'
   referenceText: string | null;     // as printed: 'Below 100 mg/dL', '0.4 to 4.0 μIU/mL'
   referenceLow: number | null;      // parsed from referenceText when it is a plain number range
@@ -370,6 +377,7 @@ export interface LabResult {
 export interface LabResultInput {
   analyte: string;
   value: number;
+  qualifier?: LabQualifier | null;
   unit: string;
   referenceText?: string | null;
   /** Only for a result without a stored report; ignored when documentId is given. */
@@ -380,6 +388,7 @@ export interface LabDecision {
   id: ID;
   action: 'confirm' | 'correct' | 'remove';
   value?: number;                   // required for 'correct'
+  qualifier?: LabQualifier | null;  // for 'correct': the value as typed, '>8' gives '>'; none means an ordinary value
   unit?: string;                    // optional for 'correct'
 }
 
@@ -494,6 +503,8 @@ export interface SharedResult {
   analyte: string;
   analyteKey: string;
   value: number;
+  /** Missing in shares made before qualifiers were recorded: read as null. */
+  qualifier?: LabQualifier | null;
   unit: string;
   referenceText: string | null;
   referenceLow: number | null;

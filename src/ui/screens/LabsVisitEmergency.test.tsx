@@ -65,6 +65,25 @@ describe('Test results', () => {
     expect((await s.labs.list(IDS.ramesh)).find((r) => r.takenOn === '2026-09-20')).toMatchObject({ value: 6.9, unit: '%', status: 'checked', documentId: null });
   });
 
+  it('adds a result typed as a limit: shown as printed, no change or average claimed', async () => {
+    const s = make();
+    renderAt('/passport/results', s);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a result' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a result' });
+    await userEvent.type(within(dialog).getByLabelText('Test'), 'HbA1c');
+    await userEvent.type(within(dialog).getByLabelText('Result'), '>14');
+    await userEvent.type(within(dialog).getByLabelText('Unit'), '%');
+    await userEvent.type(within(dialog).getByLabelText('Date on the report'), '2026-09-20');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add the result' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const card = await screen.findByRole('article', { name: 'HbA1c' });
+    await waitFor(() => expect(card).toHaveTextContent('>14 %'));
+    expect(card).not.toHaveTextContent(/since/);
+    expect(card).toHaveTextContent('Not compared with earlier results: some are printed as a limit');
+    expect(card).toHaveTextContent('A result printed as a limit, such as >8, is drawn at the limit with a dashed ring.');
+    expect((await s.labs.list(IDS.ramesh)).find((r) => r.takenOn === '2026-09-20')).toMatchObject({ value: 14, qualifier: '>', unit: '%' });
+  });
+
   it('says what to do when nothing is checked yet', async () => {
     const s = make();
     await s.profiles.create({ name: 'Meera Nair', relation: 'Myself', birthYear: null, caregiverName: '', caregiverRelation: '', emergencyContact: null });
@@ -112,6 +131,28 @@ describe('results on a report', () => {
     expect((await s.labs.forDocument(record.id)).map((r) => `${r.analyte} ${r.value} ${r.status}`)).toEqual([
       'HDL cholesterol 46 checked', 'LDL cholesterol 113 corrected', 'Total cholesterol 186 checked',
     ]);
+  });
+
+  it('a correction typed as a limit (<5) is saved with its qualifier and shown as printed', async () => {
+    const s = make();
+    renderAt(`/records/${D.hba1c}`, s);
+    const section = await screen.findByRole('region', { name: 'Results on this report' });
+    const results = await within(section).findByRole('list', { name: 'Results on this report' });
+    await userEvent.click(within(section).getByRole('button', { name: 'Correct HbA1c' }));
+    const form = within(section).getByRole('form', { name: 'Correct HbA1c' });
+    const field = within(form).getByLabelText('Correct result');
+    expect(field).toHaveAccessibleDescription('As printed, for example 7.1 or >8');
+    await userEvent.clear(field);
+    await userEvent.type(field, 'high');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save the correction' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent('with > or < before it');
+    await userEvent.clear(field);
+    await userEvent.type(field, '<5');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save the correction' }));
+    await waitFor(() => expect(results).toHaveTextContent('HbA1c<5 %Corrected'));
+    // '<5' against 'Below 5.7 %' is certainly within.
+    expect(results).toHaveTextContent('Printed range: Below 5.7 % · Within the range printed on the report');
+    expect((await s.labs.forDocument(D.hba1c))[0]).toMatchObject({ value: 5, qualifier: '<', status: 'corrected' });
   });
 
   it('a prescription has no results section; a photo report says its values are typed in', async () => {

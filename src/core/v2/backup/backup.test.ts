@@ -7,7 +7,7 @@ import { IDS as V1_IDS, sampleDocuments as v1Documents, sampleMedicines as v1Med
 import type { ServiceError } from '../../../contract/types';
 import { createChangeNotifier } from '../../db/events';
 import { createReposV2, type ReposV2 } from '../db/repos';
-import { CareVaultDbV2 } from '../db/schema';
+import { CareVaultDbV2, TABLE_NAMES_V2 } from '../db/schema';
 import { loadSampleProfiles } from '../db/seed';
 import { BACKUP_MIME_TYPE, exportBackupV2, importBackupV2, payloadToV2, PBKDF2_ITERATIONS } from './backup';
 import { findBrokenReference } from './shape';
@@ -115,6 +115,13 @@ describe('restoring a v1 backup', () => {
     expect((await target.visits.get(V1_IDS.visit))!.questions).toHaveLength(2);
     // The v2-only tables are empty, not missing.
     expect(await target.healthEntries.all()).toEqual([]);
+  });
+
+  it('lab results in a backup made before qualifiers were recorded restore as ordinary values', () => {
+    const tables = Object.fromEntries(TABLE_NAMES_V2.filter((n) => n !== 'files').map((n) => [n, [] as unknown[]]));
+    const row = { id: 'l', profileId: IDS.ramesh, documentId: null, analyte: 'HbA1c', analyteKey: 'hba1c', value: 7.3, unit: '%', takenOn: '2026-11-12', status: 'checked' };
+    const restored = payloadToV2(2, { exportedAt: 'x', tables: { ...tables, labResults: [row, { ...row, id: 'm', qualifier: '>' }] }, files: [] });
+    expect(restored.tables.labResults).toEqual([{ ...row, qualifier: null }, { ...row, id: 'm', qualifier: '>' }]);
   });
 
   it('a v1 payload missing a table is rejected', () => {

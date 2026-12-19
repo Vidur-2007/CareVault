@@ -2,7 +2,7 @@
 // They read what is printed and normalize names so the same test lines up across reports.
 // Nothing here interprets a value: a reference range is kept as printed, and only a plain
 // numeric range is parsed so the UI can say "outside the range printed on the report".
-import type { ID, ISODate, LabDecision, LabResult, LabResultInput } from './types';
+import type { ID, ISODate, LabDecision, LabQualifier, LabResult, LabResultInput } from './types';
 import { ServiceError } from './types';
 
 /** Common names of the same test, mapped to one key. Anything else gets a key from its own name. */
@@ -60,6 +60,37 @@ const UNIT = '%|per minute|bpm|mmHg|fL|fl|pg|Pg|cumm|\\/(?:HPF|hpf|LPF|lpf|cumm|
 // A value as printed: '7.3', '12,000', or with Indian grouping '1,50,000'.
 const VALUE = '\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{1,2}(?:,\\d{2})+,\\d{3}(?:\\.\\d+)?|\\d+(?:\\.\\d+)?';
 
+// A limit printed before the value: '>8.00', '< 0.01', '>=90', '≥ 90'.
+const QUALIFIER = '(?:[<>]=?|≤|≥)';
+const QUALIFIERS: readonly LabQualifier[] = ['<', '>', '≤', '≥'];
+
+export const isLabQualifier = (q: unknown): q is LabQualifier => QUALIFIERS.includes(q as LabQualifier);
+
+/** '>=' → '≥', '<=' → '≤'; '>' and '<' as they are. */
+function qualifierOf(printed: string | undefined): LabQualifier | null {
+  const q = printed?.replace(/\s/g, '');
+  if (!q) return null;
+  if (q === '>=') return '≥';
+  if (q === '<=') return '≤';
+  return isLabQualifier(q) ? q : null;
+}
+
+/**
+ * A result as the user types it: '7.1', '7,1', '>8' or '< 0.01'. null when it is not a number.
+ * The value of '>8' is 8, with the qualifier '>'.
+ */
+export function parseLabValue(text: string): { value: number; qualifier: LabQualifier | null } | null {
+  const m = new RegExp(`^(${QUALIFIER})?\\s*(\\d+(?:[.,]\\d+)?|[.,]\\d+)$`).exec(text.trim());
+  if (!m) return null;
+  const value = Number(m[2].replace(',', '.'));
+  return Number.isFinite(value) ? { value, qualifier: qualifierOf(m[1]) } : null;
+}
+
+/** '>8', '7.1': the value with its qualifier, as the report printed it. */
+export function labValueText(value: number, qualifier: LabQualifier | null | undefined, format: (n: number) => string = String): string {
+  return `${qualifier ?? ''}${format(value)}`;
+}
+
 /** Lines that hold a heading or a detail, never a result. */
 const NOT_A_RESULT = /:|^(test|measurement|investigation)\b|\b(phone|page|road|street|date)\b/i;
 
@@ -67,7 +98,7 @@ const NOT_A_RESULT = /:|^(test|measurement|investigation)\b|\b(phone|page|road|s
 // asterisks ('L**'), a bare '*', or an arrow. The flag is dropped so the line reads like any other;
 // the raw line keeps it, and the range printed on the report still says whether it is outside.
 const FLAG = '(?:(?:HH|LL|H|L|High|Low)\\*{0,3}|\\*{1,3}|↑|↓)';
-const FLAG_BEFORE_VALUE = new RegExp(`\\s${FLAG}\\s+(?=[<>]?\\d)`);
+const FLAG_BEFORE_VALUE = new RegExp(`\\s${FLAG}\\s+(?=${QUALIFIER}?\\s*\\d)`);
 const FLAG_AFTER_VALUE = new RegExp(`(\\d)(?:\\s*\\*{1,3}|\\s+${FLAG})(?=\\s)`);
 const FLAG_AFTER_UNIT = new RegExp(`^${FLAG}(?:\\s+|$)`);
 
@@ -87,16 +118,16 @@ export interface ReadLabLine extends LabResultInput {
  */
 export function parseLabLines(text: string): ReadLabLine[] {
   const out: ReadLabLine[] = [];
-  const line = new RegExp(`^([A-Za-z][A-Za-z0-9 ()/,.;-]*?(?:[A-Za-z0-9)]|(?<=[A-Z]\\.[A-Z])\\.))\\s*\\|?\\s+(${VALUE})\\s*(${UNIT})(?=\\s|\\||$)\\s*\\|?\\s*(.*)$`);
+  const line = new RegExp(`^([A-Za-z][A-Za-z0-9 ()/,.;-]*?(?:[A-Za-z0-9)]|(?<=[A-Z]\\.[A-Z])\\.))\\s*\\|?\\s+(?:(${QUALIFIER})\\s*)?(${VALUE})\\s*(${UNIT})(?=\\s|\\||$)\\s*\\|?\\s*(.*)$`);
   for (const rawLine of text.split(/\r?\n/)) {
     const raw = rawLine.replace(/\s*\|\s*/g, ' ').replace(/\s+/g, ' ').trim();
     if (!raw || NOT_A_RESULT.test(raw)) continue;
     const m = line.exec(raw.replace(FLAG_BEFORE_VALUE, ' ').replace(FLAG_AFTER_VALUE, '$1'));
     if (!m) continue;
-    const [, name, value, unit, rest] = m;
+    const [, name, qualifier, value, unit, rest] = m;
     if (isSentence(name)) continue;
     const referenceText = rest.replace(FLAG_AFTER_UNIT, '').trim() || null;
-    out.push({ analyte: analyteNameOf(name), value: Number(value.replace(/,/g, '')), unit: unit.trim(), referenceText, raw });
+    out.push({ analyte: analyteNameOf(name), value: Number(value.replace(/,/g, '')), qualifier: qualifierOf(qualifier), unit: unit.trim(), referenceText, raw });
   }
   return out;
 }
@@ -118,11 +149,13 @@ export function labFromInput(
   const unit = input.unit.trim();
   if (!unit) throw new ServiceError('unknown', 'Please enter the unit, as printed on the report.');
   if (ids.takenOn !== null && !ISO_DATE.test(ids.takenOn)) throw new ServiceError('unknown', 'Please enter a valid date.');
+  const qualifier = input.qualifier ?? null;
+  if (qualifier !== null && !isLabQualifier(qualifier)) throw new ServiceError('unknown', 'Please enter the result as a number, with > or < before it if the report prints one.');
   const referenceText = input.referenceText?.trim() || null;
   const range = parseReference(referenceText);
   return {
     id: ids.id, profileId: ids.profileId, documentId: ids.documentId,
-    analyte: analyteNameOf(analyte), analyteKey: analyteKeyOf(analyte), value: input.value, unit,
+    analyte: analyteNameOf(analyte), analyteKey: analyteKeyOf(analyte), value: input.value, qualifier, unit,
     referenceText, referenceLow: range.low, referenceHigh: range.high, takenOn: ids.takenOn,
     raw: null, status: 'checked', source: 'user', createdAt: now, updatedAt: now,
   };
@@ -150,7 +183,7 @@ export function mergeReadResults(
     const range = parseReference(line.referenceText ?? null);
     add.push({
       id: ids.newId(), profileId: ids.profileId, documentId: ids.documentId,
-      analyte: analyteNameOf(line.analyte), analyteKey: key, value: line.value, unit: line.unit,
+      analyte: analyteNameOf(line.analyte), analyteKey: key, value: line.value, qualifier: line.qualifier ?? null, unit: line.unit,
       referenceText: line.referenceText ?? null, referenceLow: range.low, referenceHigh: range.high,
       takenOn: ids.takenOn, raw: line.raw, status: 'read', source: 'pdf_text', createdAt: now, updatedAt: now,
     });
@@ -165,8 +198,10 @@ export function applyLabDecision(result: LabResult, decision: LabDecision, now: 
   if (decision.value === undefined || !Number.isFinite(decision.value)) {
     throw new ServiceError('unknown', 'Please enter the correct result as a number.');
   }
+  const qualifier = decision.qualifier ?? null;
+  if (qualifier !== null && !isLabQualifier(qualifier)) throw new ServiceError('unknown', 'Please enter the correct result as a number.');
   const unit = decision.unit?.trim() || result.unit;
-  return { ...result, value: decision.value, unit, status: 'corrected', updatedAt: now };
+  return { ...result, value: decision.value, qualifier, unit, status: 'corrected', updatedAt: now };
 }
 
 /** Newest first; undated results last; by test name within a day. */

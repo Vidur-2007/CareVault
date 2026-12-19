@@ -472,7 +472,7 @@ const lab = (
   referenceText: string | null, low: number | null, high: number | null, takenOn: string | null,
   status: LabResult['status'], at: string, raw: string | null = null,
 ): LabResult => ({
-  id, profileId, documentId, analyte, analyteKey, value, unit, referenceText, referenceLow: low, referenceHigh: high,
+  id, profileId, documentId, analyte, analyteKey, value, qualifier: null, unit, referenceText, referenceLow: low, referenceHigh: high,
   takenOn, raw, status, source: documentId ? 'pdf_text' : 'user', createdAt: at, updatedAt: at,
 });
 

@@ -2,7 +2,8 @@
 // results the user has checked or corrected, one series per test and unit, so values recorded in
 // different units are never drawn on one line. Nothing is interpreted: the only comparison made is
 // with the range printed on the report, and the copy says so.
-import type { ISODate, LabResult } from '../../../contract/types';
+import { labValueText } from '../../../contract/labs';
+import type { ISODate, LabQualifier, LabResult } from '../../../contract/types';
 import { daysBetween, formatDate } from '../../lib/format';
 
 export const RESULTS_NOTE = 'Values are shown as checked by you, with the range printed on each report. CareVault does not interpret results; please discuss them with the doctor.';
@@ -11,6 +12,8 @@ export interface SeriesPoint {
   id: string;
   date: ISODate;
   value: number;
+  /** '>' for a result printed as '>8': the true value is only known to be past the limit. */
+  qualifier: LabQualifier | null;
   documentId: string | null;
   source: LabResult['source'];
   referenceText: string | null;
@@ -51,7 +54,7 @@ export function buildSeries(results: readonly LabResult[]): Series[] {
     .map(([key, rows]): Series => {
       const points = rows
         .map((r): SeriesPoint => ({
-          id: r.id, date: r.takenOn!, value: r.value, documentId: r.documentId, source: r.source,
+          id: r.id, date: r.takenOn!, value: r.value, qualifier: r.qualifier ?? null, documentId: r.documentId, source: r.source,
           referenceText: r.referenceText, low: r.referenceLow, high: r.referenceHigh, status: r.status,
         }))
         .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
@@ -70,15 +73,34 @@ export function buildSeries(results: readonly LabResult[]): Series[] {
 /** Results read automatically that still wait for the user's check. */
 export const waitingForCheck = (results: readonly LabResult[]) => results.filter((r) => r.status === 'read');
 
-/** Only against the range printed on the report: 'above', 'below', 'within', or null when no number range was printed. */
-export function againstPrintedRange(p: Pick<SeriesPoint, 'value' | 'low' | 'high'>): 'above' | 'below' | 'within' | null {
+type RangePoint = Pick<SeriesPoint, 'value' | 'low' | 'high'> & { qualifier?: LabQualifier | null };
+
+/**
+ * Only against the range printed on the report: 'above', 'below', 'within', or null when no number
+ * range was printed. For a limit ('>8', '<0.01') only what is certain is said: '>8' with a range
+ * up to 1.81 is above it; '<5' with a range from 2 is not known, so null.
+ */
+export function againstPrintedRange(p: RangePoint): 'above' | 'below' | 'within' | null {
   if (p.low === null && p.high === null) return null;
-  if (p.high !== null && p.value > p.high) return 'above';
-  if (p.low !== null && p.value < p.low) return 'below';
-  return 'within';
+  const q = p.qualifier ?? null;
+  if (q === null) {
+    if (p.high !== null && p.value > p.high) return 'above';
+    if (p.low !== null && p.value < p.low) return 'below';
+    return 'within';
+  }
+  if (q === '>' || q === '≥') {
+    // The true value is more than (or at least) p.value, with no upper bound.
+    if (p.high !== null && (q === '>' ? p.value >= p.high : p.value > p.high)) return 'above';
+    if (p.high === null && p.low !== null && p.value >= p.low) return 'within';
+    return null;
+  }
+  // '<' or '≤': the true value is less than (or at most) p.value, with no lower bound.
+  if (p.low !== null && (q === '<' ? p.value <= p.low : p.value < p.low)) return 'below';
+  if (p.low === null && p.high !== null && p.value <= p.high) return 'within';
+  return null;
 }
 
-export function rangeLabel(p: Pick<SeriesPoint, 'value' | 'low' | 'high'>): string | null {
+export function rangeLabel(p: RangePoint): string | null {
   const where = againstPrintedRange(p);
   if (where === 'above') return 'Above the range printed on the report';
   if (where === 'below') return 'Below the range printed on the report';
@@ -88,10 +110,16 @@ export function rangeLabel(p: Pick<SeriesPoint, 'value' | 'low' | 'high'>): stri
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 export const formatValue = (n: number) => String(round(n));
+/** '>8', '7.1': a result as printed, with its qualifier. */
+export const formatResult = (p: { value: number; qualifier?: LabQualifier | null }) => labValueText(p.value, p.qualifier, formatValue);
+/** Some points of the series are limits ('>8'), not exact values. */
+export const hasLimits = (s: Pick<Series, 'points'>) => s.points.some((p) => Boolean(p.qualifier));
 
 /** "Up 4 mg/dL since 20 Apr 2026", "Down 0.3 % since 5 Jun 2026", "Same as on 20 Apr 2026". */
 export function changeText(s: Pick<Series, 'latest' | 'previous' | 'unit'>): string | null {
   if (!s.previous) return null;
+  // A limit ('>8') has no exact value to subtract.
+  if (s.latest.qualifier || s.previous.qualifier) return null;
   const diff = round(s.latest.value - s.previous.value);
   const unit = s.unit === '%' ? ' %' : ` ${s.unit}`;
   if (diff === 0) return `Same as on ${formatDate(s.previous.date)}`;

@@ -21,7 +21,7 @@ import { unresolvedText } from '../lib/changes';
 import { KIND_LABEL } from '../lib/labels';
 import { owned, uncheckedNote } from '../lib/records';
 import { howTaken } from './passport/passportText';
-import { buildSeries, changeText, formatValue } from './results/resultsText';
+import { buildSeries, changeText, formatResult } from './results/resultsText';
 
 function Block({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -181,7 +181,7 @@ export function SecondOpinionScreen() {
             <ul className="flex flex-col gap-0.5">
               {series.map((s) => (
                 <li key={s.key}>
-                  <span className="font-semibold text-ink">{s.analyte}</span>: {s.points.map((pt) => `${formatValue(pt.value)} (${formatDate(pt.date)})`).join(', ')} {s.unit}
+                  <span className="font-semibold text-ink">{s.analyte}</span>: {s.points.map((pt) => `${formatResult(pt)} (${formatDate(pt.date)})`).join(', ')} {s.unit}
                   {changeText(s) ? ` · ${changeText(s)}` : ''}{s.latest.referenceText ? ` · printed range ${s.latest.referenceText}` : ''}
                 </li>
               ))}

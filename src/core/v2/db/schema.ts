@@ -8,6 +8,8 @@
 //   version 5  no new tables: looks again at values read by an earlier version (rules/reevaluate.ts)
 //   version 6  no new tables: each reported medicine gets a schedule proposed from its instruction,
 //              not confirmed, and an empty reason (rules/schedules.ts)
+//   version 7  no new tables: every lab result gets qualifier null (an ordinary value); only
+//              results read or typed from now on can carry '>' or '<'
 // During the v2 build the v1 app still opens 'carevault' at version 1. Never point the v1 app
 // and real v2 services at the same browser profile: once upgraded, v1 cannot open it again.
 import Dexie, { type Table, type Transaction } from 'dexie';
@@ -180,6 +182,11 @@ export class CareVaultDbV2 extends Dexie {
     this.version(6).upgrade(async (tx) => {
       const routine = await tx.table('routine').toArray() as RoutineMedicine[];
       await tx.table('routine').bulkPut(routine.map(withScheduleFields));
+    });
+    this.version(7).upgrade(async (tx) => {
+      await tx.table('labResults').toCollection().modify((r: Partial<LabResult>) => {
+        if (r.qualifier === undefined) r.qualifier = null;
+      });
     });
   }
 }
