@@ -22,7 +22,7 @@ import { KIND_LABEL } from '../lib/labels';
 import { completenessChecks, suggestedReports } from './passport/completeness';
 import { howTaken } from './passport/passportText';
 import { offeredRows } from './review/reviewText';
-import { buildSeries, changeText, formatValue, rangeLabel, recentSeries, waitingForCheck } from './results/resultsText';
+import { buildSeries, changeText, formatResult, rangeLabel, recentSeries, waitingForCheck } from './results/resultsText';
 
 function Block({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -163,7 +163,7 @@ export function VisitBriefScreen() {
                   <tr key={s.key} className="border-b border-line align-top last:border-0">
                     <th scope="row" className="py-1.5 pr-3 text-left font-semibold text-ink">{s.analyte}</th>
                     <td className="py-1.5 pr-3 text-ink">
-                      {formatValue(s.latest.value)} {s.unit}, {formatDate(s.latest.date)}
+                      {formatResult(s.latest)} {s.unit}, {formatDate(s.latest.date)}
                       {rangeLabel(s.latest) && <span className="block text-secondary text-ink-3">{s.latest.referenceText}: {rangeLabel(s.latest)!.toLowerCase()}</span>}
                     </td>
                     <td className="py-1.5">{changeText(s) ?? 'First result recorded'}</td>

@@ -18,6 +18,8 @@ export interface Baseline {
 export const MIN_EARLIER = 2;
 
 export function baselineOf(series: Pick<Series, 'points'>): Baseline | null {
+  // An average needs exact values; a limit ('>8') is not one.
+  if (series.points.some((p) => Boolean(p.qualifier))) return null;
   const earlier = series.points.slice(0, -1).map((p) => p.value);
   if (earlier.length < MIN_EARLIER) return null;
   const latest = series.points[series.points.length - 1].value;
@@ -36,6 +38,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 export function baselineText(series: Pick<Series, 'points' | 'unit'>): string {
   const b = baselineOf(series);
   const unit = series.unit === '%' ? ' %' : ` ${series.unit}`;
+  if (series.points.some((p) => Boolean(p.qualifier))) return 'Not compared with earlier results: some are printed as a limit, such as >8, not an exact value.';
   if (!b) return `Too few earlier results to compare with (${MIN_EARLIER} are needed).`;
   const range = b.min === b.max ? `all ${formatValue(b.min)}` : `from ${formatValue(b.min)} to ${formatValue(b.max)}`;
   const head = `Compared with ${b.count} earlier results (average ${formatValue(r2(b.mean))}${unit}, ${range})`;

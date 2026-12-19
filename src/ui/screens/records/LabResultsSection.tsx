@@ -5,7 +5,8 @@
 import { Check, FileSearch, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import type { DocumentRecord, LabDecision, LabResult } from '../../../contract/types';
+import { parseLabValue } from '../../../contract/labs';
+import type { DocumentRecord, LabDecision, LabQualifier, LabResult } from '../../../contract/types';
 import { Button } from '../../components/Button';
 import { Pill } from '../../components/Pill';
 import { SectionHeader } from '../../components/SectionHeader';
@@ -14,7 +15,7 @@ import { ErrorPanel } from '../../components/ErrorPanel';
 import { useServiceAction } from '../../hooks/useServiceAction';
 import { useServiceQuery } from '../../hooks/useServiceQuery';
 import { AddResultDialog } from '../results/AddResultDialog';
-import { formatValue, rangeLabel } from '../results/resultsText';
+import { formatResult, rangeLabel } from '../results/resultsText';
 
 const STATUS = {
   read: { tone: 'check', label: 'Check this value' },
@@ -53,8 +54,8 @@ export function LabResultsSection({ doc, today }: { doc: DocumentRecord; today: 
               {rows.map((r) => (
                 <li key={r.id} className="rounded-panel bg-surface-muted px-4 py-3">
                   {editing === r.id ? (
-                    <CorrectForm result={r} onCancel={() => setEditing(null)} onSave={async (value, unit) => {
-                      if (await review.run([{ id: r.id, action: 'correct', value, unit }])) setEditing(null);
+                    <CorrectForm result={r} onCancel={() => setEditing(null)} onSave={async (value, qualifier, unit) => {
+                      if (await review.run([{ id: r.id, action: 'correct', value, qualifier, unit }])) setEditing(null);
                     }} pending={review.pending} />
                   ) : (
                     <ResultRow result={r} pending={review.pending}
@@ -89,13 +90,13 @@ export function LabResultsSection({ doc, today }: { doc: DocumentRecord; today: 
 }
 
 function ResultRow({ result: r, pending, onConfirm, onCorrect, onRemove }: { result: LabResult; pending: boolean; onConfirm: () => void; onCorrect: () => void; onRemove: () => void }) {
-  const range = rangeLabel({ value: r.value, low: r.referenceLow, high: r.referenceHigh });
+  const range = rangeLabel({ value: r.value, qualifier: r.qualifier, low: r.referenceLow, high: r.referenceHigh });
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
         <p className="flex flex-wrap items-center gap-2">
           <span className="font-semibold text-ink">{r.analyte}</span>
-          <span className="text-ink">{formatValue(r.value)} {r.unit}</span>
+          <span className="text-ink">{formatResult(r)} {r.unit}</span>
           <Pill tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Pill>
         </p>
         {r.referenceText && <p className="text-secondary text-ink-2">Printed range: {r.referenceText}{range ? ` · ${range}` : ''}</p>}
@@ -112,29 +113,32 @@ function ResultRow({ result: r, pending, onConfirm, onCorrect, onRemove }: { res
   );
 }
 
-function CorrectForm({ result, onSave, onCancel, pending }: { result: LabResult; onSave: (value: number, unit: string) => void; onCancel: () => void; pending: boolean }) {
-  const [value, setValue] = useState(formatValue(result.value));
+function CorrectForm({ result, onSave, onCancel, pending }: { result: LabResult; onSave: (value: number, qualifier: LabQualifier | null, unit: string) => void; onCancel: () => void; pending: boolean }) {
+  const [value, setValue] = useState(formatResult(result));
   const [unit, setUnit] = useState(result.unit);
   const [error, setError] = useState<string | null>(null);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const n = Number(value.trim().replace(',', '.'));
-    if (!value.trim() || !Number.isFinite(n)) {
-      setError('Please enter the result as a number.');
+    const typed = parseLabValue(value);
+    if (!typed) {
+      setError('Please enter the result as a number, with > or < before it if the report prints one.');
       return;
     }
-    onSave(n, unit);
+    onSave(typed.value, typed.qualifier, unit);
   };
   const id = `correct-${result.id}`;
   return (
     <form noValidate onSubmit={submit} aria-label={`Correct ${result.analyte}`} className="flex flex-col gap-3">
       <p className="font-semibold text-ink">{result.analyte}</p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label htmlFor={`${id}-value`} className="flex flex-col gap-1 text-secondary font-semibold text-ink-2">
-          Correct result
-          <input id={`${id}-value`} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} aria-invalid={!!error} aria-describedby={error ? `${id}-error` : undefined}
-            className="min-h-12 rounded-button border border-line-strong bg-surface px-4 text-[17px] font-normal text-ink" />
-        </label>
+        <div className="flex flex-col gap-1">
+          <label htmlFor={`${id}-value`} className="flex flex-col gap-1 text-secondary font-semibold text-ink-2">
+            Correct result
+            <input id={`${id}-value`} value={value} onChange={(e) => setValue(e.target.value)} aria-invalid={!!error} aria-describedby={[`${id}-hint`, error ? `${id}-error` : null].filter(Boolean).join(' ')}
+              className="min-h-12 rounded-button border border-line-strong bg-surface px-4 text-[17px] font-normal text-ink" />
+          </label>
+          <span id={`${id}-hint`} className="text-secondary text-ink-3">As printed, for example 7.1 or &gt;8</span>
+        </div>
         <label htmlFor={`${id}-unit`} className="flex flex-col gap-1 text-secondary font-semibold text-ink-2">
           Unit
           <input id={`${id}-unit`} value={unit} onChange={(e) => setUnit(e.target.value)} className="min-h-12 rounded-button border border-line-strong bg-surface px-4 text-[17px] font-normal text-ink" />

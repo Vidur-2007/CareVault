@@ -53,7 +53,7 @@ export const ROW_SHAPES = {
   shares: z.looseObject({ id, profileId: id.nullable(), url: text, expiresAt: iso, revoked: z.boolean(), revokeToken: text }),
   gmailImports: z.looseObject({ profileId: id, messageId: text, attachmentId: text, documentId: id }),
   settings: z.looseObject({ key: z.string().min(1) }),
-  labResults: z.looseObject({ id, profileId: id, documentId: id.nullable(), analyte: text, analyteKey: text, value: z.number(), unit: text, takenOn: day.nullable(), status: z.enum(['read', 'checked', 'corrected']) }),
+  labResults: z.looseObject({ id, profileId: id, documentId: id.nullable(), analyte: text, analyteKey: text, value: z.number(), qualifier: z.enum(['<', '>', '≤', '≥']).nullable().optional(), unit: text, takenOn: day.nullable(), status: z.enum(['read', 'checked', 'corrected']) }),
 } as const;
 
 type Rows = Record<string, unknown>[];

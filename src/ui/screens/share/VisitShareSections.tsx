@@ -8,7 +8,7 @@ import type { Passport, SharedReport } from '../../../contract/types';
 import { cx } from '../../lib/cx';
 import { formatDate, formatLongDate, formatTime, formatWeekday } from '../../lib/format';
 import { CHANGE_LABEL, changeDates, changeText as recentChangeText } from '../../lib/changes';
-import { againstPrintedRange, buildSeries, changeText, formatValue, rangeLabel, type Series } from '../results/resultsText';
+import { againstPrintedRange, buildSeries, changeText, formatResult, rangeLabel, type Series } from '../results/resultsText';
 import { TrendChart } from '../results/TrendChart';
 import { ORIGINALS_NOTE, reportMeta, reportSummary, resultsOf } from './visitShareText';
 
@@ -69,7 +69,7 @@ export function SharedVisitBrief({ passport: p, reports }: { passport: Passport;
                 <tr key={s.key} className="border-b border-line align-top last:border-0">
                   <th scope="row" className="py-1.5 pr-3 text-left font-semibold text-ink">{s.analyte}</th>
                   <td className="py-1.5 pr-3 text-ink">
-                    {formatValue(s.latest.value)} {s.unit}, {formatDate(s.latest.date)}
+                    {formatResult(s.latest)} {s.unit}, {formatDate(s.latest.date)}
                     {rangeLabel(s.latest) && <span className="block text-secondary text-ink-3">{s.latest.referenceText}: {rangeLabel(s.latest)!.toLowerCase()}</span>}
                   </td>
                   <td className="py-1.5">{changeText(s) ?? 'One result shared'}</td>
@@ -130,12 +130,12 @@ function ReportRow({ report: r }: { report: SharedReport }) {
             </thead>
             <tbody>
               {r.results.map((v, i) => {
-                const where = againstPrintedRange({ value: v.value, low: v.referenceLow, high: v.referenceHigh });
+                const where = againstPrintedRange({ value: v.value, qualifier: v.qualifier, low: v.referenceLow, high: v.referenceHigh });
                 return (
                   <tr key={i} className="border-b border-line align-top last:border-0">
                     <th scope="row" className="py-1.5 pr-3 text-left font-normal text-ink">{v.analyte}</th>
                     <td className="py-1.5 pr-3 text-ink">
-                      <span className={cx(where && where !== 'within' && 'font-semibold')}>{formatValue(v.value)} {v.unit}</span>
+                      <span className={cx(where && where !== 'within' && 'font-semibold')}>{formatResult(v)} {v.unit}</span>
                       {where === 'above' && <span className="text-ink-3"> · above</span>}
                       {where === 'below' && <span className="text-ink-3"> · below</span>}
                       {v.corrected && <span className="block text-secondary text-ink-3">Corrected by the family</span>}
@@ -194,7 +194,7 @@ function TrendCard({ series: s, titleOf }: { series: Series; titleOf: (id: strin
         {s.otherUnits.length > 0 && <span className="text-secondary font-normal text-ink-3"> · in {s.unit}</span>}
       </h3>
       <p className="text-ink-2">
-        Latest {formatValue(s.latest.value)} {s.unit}, {formatDate(s.latest.date)}{change ? ` · ${change}` : ''}
+        Latest {formatResult(s.latest)} {s.unit}, {formatDate(s.latest.date)}{change ? ` · ${change}` : ''}
       </p>
       {s.latest.referenceText && <p className="text-secondary text-ink-3">Range printed on the report: {s.latest.referenceText}</p>}
       <div className="mt-3"><TrendChart series={s} /></div>
@@ -211,7 +211,7 @@ function TrendCard({ series: s, titleOf }: { series: Series; titleOf: (id: strin
           {[...s.points].reverse().map((p) => (
             <tr key={p.id} className="border-b border-line last:border-0">
               <td className="py-1.5 pr-3 text-ink">{formatDate(p.date)}</td>
-              <td className="py-1.5 pr-3 text-ink">{formatValue(p.value)} {s.unit}</td>
+              <td className="py-1.5 pr-3 text-ink">{formatResult(p)} {s.unit}</td>
               <td className="py-1.5 text-ink-2">{titleOf(p.documentId)}</td>
             </tr>
           ))}

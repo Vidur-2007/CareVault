@@ -135,7 +135,10 @@ export function payloadToV2(version: 1 | 2, payload: unknown, options: BackupOpt
   if (version === 2) {
     const parsed = payloadV2Schema.safeParse(payload);
     if (!parsed.success) throw unreadable('its contents are not complete.');
-    return { tables: parsed.data.tables as DataTables, files: parsed.data.files, exportedAt: parsed.data.exportedAt, readingRules: parsed.data.readingRules };
+    const tables = parsed.data.tables as DataTables;
+    // Lab results saved before qualifiers ('>8') were recorded have none: an ordinary value.
+    tables.labResults = tables.labResults.map((r) => ({ ...r, qualifier: r.qualifier ?? null }));
+    return { tables, files: parsed.data.files, exportedAt: parsed.data.exportedAt, readingRules: parsed.data.readingRules };
   }
   const parsed = payloadV1Schema.safeParse(payload);
   if (!parsed.success) throw unreadable('its contents are not complete.');

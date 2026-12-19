@@ -16,7 +16,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceQuery } from '../hooks/useServiceQuery';
 import { formatDate } from '../lib/format';
 import { AddResultDialog } from './results/AddResultDialog';
-import { againstPrintedRange, buildSeries, changeText, formatValue, lastMeasured, RESULTS_NOTE, waitingForCheck, type Series } from './results/resultsText';
+import { againstPrintedRange, buildSeries, changeText, formatResult, hasLimits, lastMeasured, RESULTS_NOTE, waitingForCheck, type Series } from './results/resultsText';
 import { TrendChart } from './results/TrendChart';
 import { baselineText } from './results/baseline';
 
@@ -98,12 +98,13 @@ function SeriesCard({ series: s, today, titleOf }: { series: Series; today: stri
         {where && where !== 'within' && <Pill tone="amber">{where === 'above' ? 'Above printed range' : 'Below printed range'}</Pill>}
       </div>
       <p className="mt-2 text-[28px] font-semibold leading-tight text-ink">
-        {formatValue(s.latest.value)} <span className="text-[18px] font-normal text-ink-2">{s.unit}</span>
+        {formatResult(s.latest)} <span className="text-[18px] font-normal text-ink-2">{s.unit}</span>
       </p>
       <p className="text-ink-2">{lastMeasured(s.latest.date, today)}</p>
       {change && <p className="text-ink-2">{change}</p>}
       <p className="mt-1 text-secondary text-ink-2">{baselineText(s)}</p>
       {s.latest.referenceText && <p className="mt-1 text-secondary text-ink-3">Range printed on the report: {s.latest.referenceText}</p>}
+      {hasLimits(s) && <p className="mt-1 text-secondary text-ink-3">A result printed as a limit, such as &gt;8, is drawn at the limit with a dashed ring.</p>}
       {s.otherUnits.length > 0 && <p className="mt-1 text-secondary text-ink-3">Also recorded in {s.otherUnits.join(', ')}: shown separately, never mixed.</p>}
 
       <div className="mt-4"><TrendChart series={s} /></div>
@@ -122,7 +123,7 @@ function SeriesCard({ series: s, today, titleOf }: { series: Series; today: stri
             <tr key={p.id} className="border-b border-line align-top last:border-0">
               <td className="py-2 pr-3 text-ink">{formatDate(p.date)}</td>
               <td className="py-2 pr-3 text-ink">
-                {formatValue(p.value)} {s.unit}
+                {formatResult(p)} {s.unit}
                 {p.status === 'corrected' && <span className="block text-secondary text-ink-3">Corrected by you</span>}
               </td>
               <td className="py-2 text-ink-2">
