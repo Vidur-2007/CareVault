@@ -3,6 +3,7 @@
 // expressions and the drug reference only. They report what is printed and never guess.
 import type { DoseUnit, Ingredient, ISODate, MedicineForm } from '../../contract/types';
 import { normalizeIngredientName } from '../rules/normalize';
+import { parseLabLines } from '../../contract/labs';
 
 /** The document types the text alone can tell apart. */
 export type DocumentType = 'prescription' | 'lab_report' | 'test' | 'discharge_summary' | 'other';
@@ -188,35 +189,52 @@ function iso(year: number, month: number, day: number): ISODate | null {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+/** The first date on one line, or null. */
+function dateOnLine(line: string): ISODate | null {
+  let m = line.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+  if (m) {
+    const date = iso(Number(m[1]), Number(m[2]), Number(m[3]));
+    if (date) return date;
+  }
+  // Both separators the same, and no decimal after it: '5.1-14.1' is a range, not 5 Jan 2014.
+  m = line.match(/(?<![\d.])(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})(?![\d]|\.\d)/);
+  if (m) {
+    const date = iso(Number(m[4]), Number(m[3]), Number(m[1]));
+    if (date) return date;
+  }
+  // '28 Oct 2026', '03-Dec-2026', '08/Jul/2026'.
+  m = line.match(/\b(\d{1,2})(?:st|nd|rd|th)?[\s/-]+([A-Za-z]{3,9})\.?,?[\s/-]+(\d{4})\b/);
+  if (m) {
+    const month = MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()) + 1;
+    const date = iso(Number(m[3]), month, Number(m[1]));
+    if (date) return date;
+  }
+  m = line.match(/\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,\s*(\d{4})\b/);
+  if (m) {
+    const month = MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()) + 1;
+    const date = iso(Number(m[3]), month, Number(m[2]));
+    if (date) return date;
+  }
+  return null;
+}
+
+const NOT_A_DOCUMENT_DATE_LINE = /\b(mfg|mfd|manufactur|exp|expiry|use before|best before|batch|dob|date of birth|born)\b/i;
+
 /**
- * The first date in the text. Numeric dates are read day first (the Indian convention).
- * Manufacturing and expiry dates on a pack are not document dates and are skipped.
+ * The date of the document. Numeric dates are read day first (the Indian convention).
+ * A discharge summary is dated by its discharge, not its admission. Manufacturing, expiry and
+ * birth dates are skipped, and so are result lines, whose ranges can look like dates.
  */
 export function findDate(text: string): ISODate | null {
-  for (const line of text.split(/\r?\n/)) {
-    if (/\b(mfg|mfd|manufactur|exp|expiry|use before|best before|batch|dob|date of birth|born)\b/i.test(line)) continue;
-    let m = line.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
-    if (m) {
-      const date = iso(Number(m[1]), Number(m[2]), Number(m[3]));
-      if (date) return date;
-    }
-    m = line.match(/\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})\b/);
-    if (m) {
-      const date = iso(Number(m[3]), Number(m[2]), Number(m[1]));
-      if (date) return date;
-    }
-    m = line.match(/\b(\d{1,2})(?:st|nd|rd|th)?[\s-]+([A-Za-z]{3,9})\.?,?[\s-]+(\d{4})\b/);
-    if (m) {
-      const month = MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()) + 1;
-      const date = iso(Number(m[3]), month, Number(m[1]));
-      if (date) return date;
-    }
-    m = line.match(/\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,\s*(\d{4})\b/);
-    if (m) {
-      const month = MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()) + 1;
-      const date = iso(Number(m[3]), month, Number(m[2]));
-      if (date) return date;
-    }
+  const lines = text.split(/\r?\n/).filter((line) => !NOT_A_DOCUMENT_DATE_LINE.test(line) && parseLabLines(line).length === 0);
+  for (const line of lines) {
+    const at = line.search(/\bdischarg(?:ed|e)\b/i);
+    const date = at >= 0 ? dateOnLine(line.slice(at)) : null;
+    if (date) return date;
+  }
+  for (const line of lines) {
+    const date = dateOnLine(line);
+    if (date) return date;
   }
   return null;
 }
