@@ -20,6 +20,7 @@ import { SAMPLE_DOCUMENT_FILES, SAMPLE_TODAY } from '../../../contract/fixtures/
 import { todayFor } from '../../../contract/today';
 import { cleanSchedule, describeSchedule } from '../../../contract/schedule';
 import { assembleAnswer, buildChunks, medicinesNamed, pickChunks } from '../../../contract/assistant';
+import { withLabValues } from '../../../contract/askLabs';
 import { applyLabDecision, labFromInput, labOrder, mergeReadResults, parseLabLines } from '../../../contract/labs';
 import { mockLabText } from './labText';
 import * as T from '../../../contract/types';
@@ -612,7 +613,12 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
 
     records: {
       search: (profileId, query) => read('records', () => searchRecords(ctx, profileId, query)),
-      ask: (profileId, question) => read('records', () => ask(ctx, profileId, question)),
+      ask: (profileId, question) => read('records', () => withLabValues(
+        ask(ctx, profileId, question),
+        question,
+        withReportDates(state.labResults.filter((r) => r.profileId === profileId)),
+        new Map(state.documents.filter((d) => d.profileId === profileId).map((d) => [d.id, d.title])),
+      )),
       // No model in the mock: a fixed answer quoting the medicines the question names.
       askAssistant: (profileId, question) => read('records', () => {
         getProfile(ctx, profileId);

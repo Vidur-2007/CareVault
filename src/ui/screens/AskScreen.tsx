@@ -7,11 +7,12 @@
 // interrupts everything, and a request for the doctor's judgement becomes a question for the visit.
 // Neither is ever sent to the AI. The question asked just before, within a minute and in this tab
 // only, is read together with the new one for the emergency check; it is never stored.
-import { AlertTriangle, ArrowRight, ArrowUpRight, ChevronRight, FileText, MessageCircleQuestion, Pill as PillIcon, Search, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ArrowUpRight, ChevronRight, FileText, FlaskConical, MessageCircleQuestion, Pill as PillIcon, Search, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode, RefObject } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { isRecordLookup } from '../../contract/assistant';
+import { labResultText } from '../../contract/askLabs';
 import { needsDoctor, urgentTopic } from '../../contract/askSafety';
 import type { AskAnswer, AssistantAnswer, Prescriber, RoutineMedicine, ServiceError } from '../../contract/types';
 import { Button } from '../components/Button';
@@ -271,6 +272,12 @@ function RecordReply({ lookup, state }: { lookup: AskAnswer; state: AssistantSta
   return (
     <div className="mt-2">
       <p className="text-[18px] leading-relaxed text-ink">{summary || localText}</p>
+      {lookup.labs && (
+        <div className="mt-4">
+          <p className="whitespace-pre-line text-ink">{lookup.text.split('\n')[0]}</p>
+          <LabValues values={lookup.labs} />
+        </div>
+      )}
       {hits.length > 0 && (
         <ul aria-label="Records found" className="mt-4 flex flex-col gap-2">
           {hits.map(({ document: d }) => (
@@ -292,6 +299,40 @@ function RecordReply({ lookup, state }: { lookup: AskAnswer; state: AssistantSta
       )}
       {state.status === 'loading' && hits.length > 0 && <p role="status" className="mt-3 text-secondary text-ink-3">Preparing a summary…</p>}
     </div>
+  );
+}
+
+// Each checked value with its date and where it came from. A value with no report says so; values
+// not checked yet are only counted in the text above, never listed.
+function LabValues({ values }: { values: NonNullable<AskAnswer['labs']> }) {
+  if (values.results.length === 0) return null;
+  return (
+    <ul aria-label={`${values.analyte} results`} className="mt-2 flex flex-col gap-2">
+      {values.results.map((r) => {
+        const body = (
+          <span className="flex min-w-0 items-start gap-3">
+            <FlaskConical aria-hidden className="mt-0.5 size-5 shrink-0 text-ink-3" />
+            <span className="min-w-0">
+              <span className="block font-semibold text-ink">{values.analyte} {labResultText(r)}</span>
+              <span className="block text-secondary text-ink-2">{r.takenOn ? formatDate(r.takenOn) : 'Date not known'}</span>
+              <span className="block text-secondary text-ink-3">{r.documentId ? `From ${r.documentTitle ?? 'the report'}` : 'Typed in, no report attached'}</span>
+            </span>
+          </span>
+        );
+        return (
+          <li key={r.id}>
+            {r.documentId ? (
+              <Link to={`/records/${r.documentId}`} className={resultLink}>
+                {body}
+                <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
+              </Link>
+            ) : (
+              <div className="rounded-panel border border-line bg-surface px-4 py-3">{body}</div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -475,6 +516,8 @@ function Answer({ answer: a, prescribers, chips, onAsk }: { answer: AskAnswer; p
         <p className="text-secondary font-semibold text-ink-3">{lookingFor(a.interpretedAs)}</p>
         <p className="mt-1 whitespace-pre-line text-[18px] leading-relaxed text-ink">{a.text}</p>
       </div>
+
+      {a.labs && <LabValues values={a.labs} />}
 
       {a.kind === 'documents' && a.documents.length > 0 && (
         <ul aria-label="Records found" className="flex flex-col gap-2">

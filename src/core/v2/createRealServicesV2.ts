@@ -3,6 +3,7 @@
 // transaction; subscribers hear once per write. Every method of contract v2 is built.
 import type { CareVaultServices } from '../../contract/services';
 import { clarifyQuestion, withSearchWords } from '../../contract/askClarify';
+import { withLabValues } from '../../contract/askLabs';
 import { holdsMedicines } from '../../contract/documentKinds';
 import { SAMPLE_DOCUMENT_FILES } from '../../contract/fixtures/sampleCase';
 import {
@@ -1123,8 +1124,16 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           medicineNames: [...routine, ...lines].flatMap((m) => [m.productName, ...m.ingredients.map((i) => i.name)]),
         });
 
+        // The values of a test the question names, from this person's own results only.
+        const own = new Set(documents.map((d) => d.id));
+        const withValues = async (answer: Parameters<typeof withLabValues>[0]) => withLabValues(
+          answer,
+          asked,
+          await withReportDates((await repos.labResults.byProfile(profileId)).filter((r) => r.documentId === null || own.has(r.documentId))),
+          new Map(documents.map((d) => [d.id, d.title])),
+        );
         if (parsed.kind === 'not_understood') {
-          return { ...empty, understood: false, kind: 'not_understood' as const, interpretedAs: '', text: `That question is not one CareVault understands. ${HINT}` };
+          return withValues({ ...empty, understood: false, kind: 'not_understood' as const, interpretedAs: '', text: `That question is not one CareVault understands. ${HINT}` });
         }
         if (parsed.kind === 'questions') {
           const answer = questionsAnswer(await nextVisit(profileId), prescribers);
@@ -1140,7 +1149,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           ? new Set(lines.filter((l) => l.ingredients.some((i) => i.name === medicine) || normalizeQuestion(l.productName).split(' ').includes(medicine)).map((l) => l.documentId))
           : undefined;
         const hits = searchRecords(documents, prescribers, parsed.query, onlyIds);
-        return {
+        return withValues({
           ...empty,
           understood: true,
           kind: 'documents' as const,
@@ -1148,7 +1157,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           query: parsed.query,
           documents: hits,
           text: documentsText(parsed, hits, prescribers),
-        };
+        });
       }),
     },
     visits: {

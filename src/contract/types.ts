@@ -564,6 +564,25 @@ export interface AskAnswer {
   choices?: { label: string; question: string }[];
   /** For 'clarify': the question is about another profile on this device. */
   otherProfile?: { id: ID; name: string };
+  /** The values of a test the question names (contract/askLabs.ts). */
+  labs?: AskLabValues;
+}
+
+/** Checked results of one test, each with its date and report; results not checked are only counted. */
+export interface AskLabValues {
+  analyte: string;                  // 'HbA1c'
+  sort: 'newest' | 'oldest';
+  limit: number | null;             // 1 for 'latest', 3 for 'last three', null for all
+  results: {
+    id: ID;
+    value: number;
+    qualifier: LabQualifier | null;
+    unit: string;
+    takenOn: ISODate | null;
+    documentId: ID | null;          // null: typed in, no report stored
+    documentTitle: string | null;
+  }[];
+  unchecked: number;                // read from a report and not checked: never shown with a value
 }
 
 /**
