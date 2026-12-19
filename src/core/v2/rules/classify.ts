@@ -21,7 +21,14 @@ export const TESTS: readonly TestEntry[] = [
   { name: 'Urine examination', patterns: [/urine (?:routine|examination|analysis)/, /urinalysis/], kind: 'lab_report', tags: ['urine test'] },
   { name: 'X-ray', patterns: [/\bx-?ray\b/, /radiograph/], kind: 'imaging', tags: ['imaging'] },
   { name: 'MRI', patterns: [/\bmri\b/, /magnetic resonance/], kind: 'imaging', tags: ['imaging'] },
-  { name: 'CT scan', patterns: [/\bct scan\b/, /computed tomography/, /\bhrct\b/], kind: 'imaging', tags: ['imaging'] },
+  {
+    name: 'CT scan',
+    // A bare "CT" counts only before a body part or study ("CT Abdomen", "CT of the chest"), so a
+    // "Ct value" on a lab report is not a scan.
+    patterns: [/\bct scan\b/, /computed tomography/, /\b(?:hr|nc|ce)ct\b/, /\bct\s+(?:of\s+(?:the\s+)?)?(?:head|brain|chest|thorax|abdomen|pelvis|kub|neck|spine|sinus(?:es)?|pns|angio\w*|coronary|urogra\w*|whole abdomen)\b/],
+    kind: 'imaging',
+    tags: ['imaging'],
+  },
   { name: 'Ultrasound', patterns: [/ultrasound/, /\busg\b/, /sonograph/], kind: 'imaging', tags: ['imaging'] },
   { name: 'ECG', patterns: [/\becg\b/, /\bekg\b/, /electrocardiogra/], kind: 'test', tags: ['cardiology', 'ecg'] },
   { name: 'Echocardiogram', patterns: [/echocardiogra/, /\b2d echo\b/], kind: 'test', tags: ['cardiology'] },
@@ -42,7 +49,20 @@ export const SPECIALTIES: readonly [RegExp, string][] = [
   [/general physician|general medicine|internal medicine/, 'general medicine'],
 ];
 
-const FACILITY = /^(.{3,80}?\b(?:hospitals?|clinic|diagnostics|laborator(?:y|ies)|labs?|healthcare|medical cent(?:re|er)|nursing home|polyclinic))\b[\s.,:]*$/i;
+const FACILITY_WORD = '(?:hospitals?|clinic|diagnostics|laborator(?:y|ies)|path\\s?labs?|labs?|pathology|healthcare|medical cent(?:re|er)|nursing home|polyclinic|imaging|scans)';
+const COMPANY = '(?:\\s+(?:pvt\\.?\\s+|private\\s+)?(?:ltd|limited)\\.?)?';
+// The whole line is the name: "Lake View Imaging", "Dr Lal PathLabs Ltd".
+const FACILITY = new RegExp(`^([^:]{3,80}?\\b${FACILITY_WORD}${COMPANY})\\b[\\s.,:]*$`, 'i');
+// The name starts the line and the address follows a separator: "Nair Clinic · 7 Anna Salai".
+const FACILITY_LEAD = new RegExp(`^([^·•|,:;()\\d]{3,70}?\\b${FACILITY_WORD}${COMPANY})\\b\\s*(?:[·•|,–—]|\\s-\\s|\\s{2,})`, 'i');
+// Where the test was done: "Processed at : LPL-NATIONAL REFERENCE LAB", "performed at Apollo …, Lab".
+const FACILITY_AT = /\b(?:processed|performed|tested|done)\s+at\s*:?\s*([A-Za-z][^,:;\n]{2,79}?)\s*(?:[,;]|$|\s\S+(?:\s\S+)?\s:)/im;
+// A department heading or a note, not a place: "Clinical Pathology", "Collection at lab".
+const NOT_A_NAME = new Set([
+  'clinical', 'department', 'dept', 'of', 'the', 'and', 'collection', 'collected', 'at', 'in', 'radiology', 'haematology', 'hematology',
+  'biochemistry', 'microbiology', 'serology', 'immunology', 'centre', 'center', 'sample', 'report', 'main', 'central', 'our',
+  'hospital', 'hospitals', 'clinic', 'diagnostics', 'laboratory', 'laboratories', 'lab', 'labs', 'pathology', 'imaging', 'scans',
+]);
 
 export interface Classification {
   kind: DocumentKind;
@@ -53,13 +73,23 @@ export interface Classification {
   title: string;
 }
 
+// A signature or staff line: "DMLT, Lab Incharge", "MD Pathology", "Consultant Pathologist".
+const SIGNATURE = /\b(?:mbbs|md|dmlt|bmlt|dnb|dcp|incharge|in-charge|pathologist|consultant|technician|technologist|signature|verified by)\b/i;
+
+const isGeneric = (name: string) => name.toLowerCase().split(/[^a-z]+/).filter(Boolean).every((w) => NOT_A_NAME.has(w));
+
+/** "NRL - Dr Lal PathLabs Ltd NRL - Dr Lal PathLabs Ltd", from a two-column header, is said once. */
+const once = (name: string) => name.match(/^(.+?)\s+\1$/i)?.[1] ?? name;
+
 export function findFacility(text: string): string | null {
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
-    const m = line.match(FACILITY);
-    if (m && !/^(?:dr|patient|name|ref)/i.test(line)) return m[1].trim();
+    if (/^(?:dr|patient|name|ref)/i.test(line) || SIGNATURE.test(line)) continue;
+    const m = line.match(FACILITY) ?? line.match(FACILITY_LEAD);
+    if (m && !isGeneric(m[1])) return once(m[1].trim());
   }
-  return null;
+  const at = text.match(FACILITY_AT);
+  return at && !isGeneric(at[1]) ? once(at[1].trim()) : null;
 }
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

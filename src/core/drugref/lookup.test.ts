@@ -61,6 +61,19 @@ describe('drug reference', () => {
     expect(findProductsInText('Sunrise Heart and Diabetes Clinic\n\nReview after 3 months')).toEqual([]);
   });
 
+  it('knows the common metformin, aspirin and levothyroxine brands, at the strength in the name only', () => {
+    expect(lookupProduct('Glycomet 500')?.entry.ingredients).toEqual([{ name: 'metformin', strength: 500, unit: 'mg' }]);
+    expect(lookupProduct('GLYCOMET-850')?.entry.ingredients).toEqual([{ name: 'metformin', strength: 850, unit: 'mg' }]);
+    expect(lookupProduct('Glycomet 1gm')?.entry.productName).toBe('Glycomet 1 g');
+    expect(lookupProduct('Ecosprin 75')?.entry.ingredients).toEqual([{ name: 'aspirin', strength: 75, unit: 'mg' }]);
+    expect(lookupProduct('Thyronorm 50 mcg')?.entry.ingredients).toEqual([{ name: 'levothyroxine', strength: 50, unit: 'mcg' }]);
+    for (const name of ['Glycomet 500', 'Ecosprin 75', 'Thyronorm 25']) expect(lookupProduct(name)?.entry.evidence).toBe('secondary');
+    expect(lookupProduct('Glycomet')).toBeNull();
+    expect(lookupProduct('Ecosprin AV 75')).toBeNull();
+    expect(lookupProduct('Thyronorm 75')).toBeNull();
+    expect(findProductsInText('Tab. Glycomet 500 1-0-1 after food')[0].entry.productName).toBe('Glycomet 500');
+  });
+
   it('knows ingredients through synonyms and salts', () => {
     expect(isKnownIngredient('Acetaminophen')).toBe(true);
     expect(isKnownIngredient('Amlodipine Besylate IP')).toBe(true);

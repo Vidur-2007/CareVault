@@ -52,7 +52,7 @@ async function filed(d: ReturnType<typeof device>, p: Profile) {
 const confirmAll = (fields: FieldEvidence[]) => fields.filter((f) => f.lineIndex !== null).map((f) => ({ evidenceId: f.id, action: 'confirm' as const }));
 
 describe('N1 an unknown brand', () => {
-  it.each(['Tab. Thyronorm 50 mcg 1-0-0', 'Cap. Zzbrand 20 mg', 'Tab Glycomet SR 500 mg 1-0-1'])('%s keeps its printed name and gets no ingredient', (text) => {
+  it.each(['Tab. Eltroxin 50 mcg 1-0-0', 'Cap. Zzbrand 20 mg', 'Tab Glycomet SR 500 mg 1-0-1'])('%s keeps its printed name and gets no ingredient', (text) => {
     const read = line(text);
     expect(read.ingredients).toEqual([]);
     expect(read.printedStrength?.raw).toMatch(/\d+ m/);
@@ -61,11 +61,11 @@ describe('N1 an unknown brand', () => {
     expect(line('Tab. Zzbrand (Paracetamol 500 mg + Weirdolol 10 mg) 1-0-0').ingredients.map((i) => i.name)).toEqual(['paracetamol', 'weirdolol']);
   });
   it('can be checked, reported as taken, and says overlap could not be checked', async () => {
-    const d = device([rx('Tab. Thyronorm 50 mcg 1-0-0')]);
+    const d = device([rx('Tab. Eltroxin 50 mcg 1-0-0')]);
     const p = await d.s.profiles.create(person);
     await d.s.routine.add(p.id, manual('Levothyroxine 50 mcg', 'levothyroxine', 50, 'mcg'), taking);
     const f = await filed(d, p);
-    expect(f.candidate.lines[0]).toMatchObject({ productName: 'Thyronorm 50 mcg', ingredients: [] });
+    expect(f.candidate.lines[0]).toMatchObject({ productName: 'Eltroxin 50 mcg', ingredients: [] });
     expect(f.candidate.fields.some((e) => e.field === 'ingredient')).toBe(false);
     expect(f.candidate.fields.find((e) => e.field === 'strength')).toMatchObject({ raw: '50 mcg', value: '50', ingredientIndex: null });
     await d.s.documents.reviewFields(f.record.id, confirmAll(f.candidate.fields));
@@ -75,12 +75,12 @@ describe('N1 an unknown brand', () => {
     expect(row.note).toMatch(/overlap could not be checked/i);
     await d.s.routine.decide(proposal!.id, [{ rowId: row.id, choice: 'started' }], proposal!.routineRevision);
     const live = await d.s.passport.live(p.id);
-    expect(live.currentMedicines.find((m) => m.productName === 'Thyronorm 50 mcg')!.ingredientsText).toMatch(/not known: overlap could not be checked/);
-    expect(live.flags.join()).toMatch(/Overlap could not be checked for Thyronorm 50 mcg/);
+    expect(live.currentMedicines.find((m) => m.productName === 'Eltroxin 50 mcg')!.ingredientsText).toMatch(/not known: overlap could not be checked/);
+    expect(live.flags.join()).toMatch(/Overlap could not be checked for Eltroxin 50 mcg/);
     expect(live.flags.join()).not.toMatch(/may contain the same/);
   });
   it('can be linked by the caregiver to a reported medicine, keeping the printed name', async () => {
-    const d = device([rx('Tab. Thyronorm 50 mcg 1-0-0')]);
+    const d = device([rx('Tab. Eltroxin 50 mcg 1-0-0')]);
     const p = await d.s.profiles.create(person);
     const levo = await d.s.routine.add(p.id, manual('Levothyroxine 50 mcg', 'levothyroxine', 50, 'mcg'), taking);
     const f = await filed(d, p);
@@ -88,7 +88,7 @@ describe('N1 an unknown brand', () => {
     const row = proposal!.rows.find((r) => r.line)!;
     await expect(d.s.routine.decide(proposal!.id, [{ rowId: row.id, choice: 'same_medicine' }], proposal!.routineRevision)).rejects.toThrow(/which medicine/i);
     const { proposal: linked } = await d.s.routine.decide(proposal!.id, [{ rowId: row.id, choice: 'same_medicine', medicineId: levo.id }], proposal!.routineRevision);
-    expect(linked.rows.find((r) => r.line)).toMatchObject({ kind: 'same', line: { productName: 'Thyronorm 50 mcg' }, medicine: { id: levo.id } });
+    expect(linked.rows.find((r) => r.line)).toMatchObject({ kind: 'same', line: { productName: 'Eltroxin 50 mcg' }, medicine: { id: levo.id } });
     expect(linked.rows.find((r) => r.line)!.note).toMatch(/linked by you/i);
   });
 });

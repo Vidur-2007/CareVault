@@ -78,13 +78,15 @@ export const MIN_FUZZY_SCORE = 0.8;
 /**
  * The best match for a product name: exact on the name or an alias (ignoring case and
  * punctuation), otherwise the closest name. A near match must agree on every number in
- * the name, so 'Rosuvas 20' is never taken for 'Rosuvas 10'.
+ * the name, so 'Rosuvas 20' is never taken for 'Rosuvas 10', and have as many words, so a
+ * combination such as 'Ecosprin AV 75' is never taken for the plain 'Ecosprin 75'.
  */
 export function lookupProduct(name: string): DrugMatch | null {
   const normalized = normalizeProductName(name);
   if (!normalized) return null;
   const compact = normalized.replace(/ /g, '');
   const numbers = numbersIn(normalized);
+  const words = normalized.split(' ').length;
 
   let best: DrugMatch | null = null;
   for (const candidate of INDEX) {
@@ -93,6 +95,7 @@ export function lookupProduct(name: string): DrugMatch | null {
       score = 1;
     } else {
       if (candidate.numbers.join(' ') !== numbers.join(' ')) continue;
+      if (candidate.normalized.split(' ').length !== words) continue;
       score = similarity(candidate.compact, compact);
       if (score < MIN_FUZZY_SCORE) continue;
     }
