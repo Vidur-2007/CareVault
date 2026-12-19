@@ -115,6 +115,30 @@ describe('ask', () => {
     expect((await ask('prescriptions from my neurologist')).documents).toEqual([]);
   });
 
+  it('keeps every constraint, and asks back instead of guessing (Ask iteration 1, checks a and b)', async () => {
+    const ask = (q: string, profile = IDS.ramesh) => services.records.ask(profile, q);
+    // C2: "heart doctor" is the cardiologist, "prescribe" a prescription, and June is kept even when
+    // nothing from June is saved: never a broader answer.
+    expect(await ask('What did the heart doctor prescribe in June?')).toMatchObject({
+      kind: 'documents',
+      query: { kinds: ['prescription'], prescriberId: IDS.prescribers.rao, from: '2026-06-01', to: '2026-06-30' },
+      documents: [],
+      text: 'No matching records in CareVault.',
+    });
+    expect(ids((await ask('Heart doctor prescription')).documents)).toEqual([D.raoLatest, D.raoPrevious]);
+    expect((await ask('the October prescription')).query).toMatchObject({ kinds: ['prescription'], from: '2026-10-01', to: '2026-10-31' });
+
+    // C1: two tests for one word are offered, not guessed.
+    const sugar = await ask('Latest sugar test');
+    expect(sugar).toMatchObject({ kind: 'clarify', understood: true, documents: [], query: null });
+    expect(sugar.choices!.map((c) => c.question)).toEqual(['Latest blood sugar test', 'Latest HbA1c test']);
+    expect((await ask(sugar.choices![1].question)).query).toMatchObject({ testName: 'HbA1c', limit: 1 });
+
+    // A doctor who is not saved, and another family member.
+    expect((await ask('Prescriptions from Dr. Mehta')).choices!.map((c) => c.label)).toEqual(['Dr. Kavita Rao', 'Dr. Suresh Menon']);
+    expect(await ask("Show Lakshmi's TSH")).toMatchObject({ kind: 'clarify', documents: [], otherProfile: { id: IDS.lakshmi, name: 'Lakshmi Iyer' } });
+  });
+
   it('"first prescription with Metformin" is the earliest in CareVault, found from its lines', async () => {
     const answer = await services.records.ask(IDS.ramesh, 'first prescription with Metformin');
     expect(ids(answer.documents)).toEqual([D.menon]);
