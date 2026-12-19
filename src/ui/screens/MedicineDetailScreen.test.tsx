@@ -138,7 +138,7 @@ describe('medicine detail', () => {
     const { services } = renderMedicine(M.dolo650);
     await screen.findByRole('heading', { level: 1, name: 'Dolo 650' });
     const when = screen.getByRole('region', { name: 'When it is taken' });
-    expect(within(when).getByText('Not set. Suggested: After breakfast, after lunch and after dinner, every day.')).toBeInTheDocument();
+    expect(within(when).getByText('Suggested time: After breakfast, after lunch and after dinner, every day.')).toBeInTheDocument();
     await userEvent.click(within(when).getByRole('button', { name: 'Set the times' }));
     // The suggestion is filled in; the family changes it to "only when needed".
     expect(within(when).getAllByRole('button', { pressed: true }).map((b) => b.textContent)).toEqual(['At set times', 'After', 'After', 'After', 'Every day']);
@@ -189,7 +189,7 @@ describe('passport helpers', () => {
 
   it('validates a medicine typed by hand', () => {
     expect(validateMedicine(EMPTY_MEDICINE).errors.productName).toBeDefined();
-    const ok = validateMedicine({ ...EMPTY_MEDICINE, productName: ' Dolo  650 ', ingredients: [{ name: 'Paracetamol', strength: '650', unit: 'mg' }], dosesPerDay: '3' });
+    const ok = validateMedicine({ ...EMPTY_MEDICINE, form: 'tablet', productName: ' Dolo  650 ', ingredients: [{ name: 'Paracetamol', strength: '650', unit: 'mg' }], dosesPerDay: '3' });
     expect(ok.input).toEqual({ productName: 'Dolo 650', ingredients: [{ name: 'paracetamol', strength: 650, unit: 'mg' }], form: 'tablet', dosesPerDay: 3, instruction: '', schedule: null, reason: null });
     expect(validateMedicine({ ...EMPTY_MEDICINE, productName: 'X', ingredients: [{ name: 'a', strength: 'x', unit: 'mg' }] }).errors.ingredients?.[0]?.strength).toBeDefined();
     // An empty ingredient row is dropped: a name alone is enough.

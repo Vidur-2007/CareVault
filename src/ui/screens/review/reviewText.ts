@@ -61,20 +61,16 @@ export interface Voice {
   is: string;
   /** Questions: "Has he", "Have they", "Have you". */
   has: string;
-  /** Answers: "he takes", "they take", "I take". */
-  takes: string;
-  /** Answers: "he has", "they have", "I have". */
-  hasDone: string;
   /** Answers: "He is not", "They are not", "I am not". */
   isNot: string;
 }
 
 export function voiceFor(profile: Pick<Profile, 'relation'>): Voice {
-  if (profile.relation === 'Myself') return { is: 'Are you', has: 'Have you', takes: 'I take', hasDone: 'I have', isNot: 'I am not' };
+  if (profile.relation === 'Myself') return { is: 'Are you', has: 'Have you', isNot: 'I am not' };
   const p = pronounsFor(profile.relation);
-  if (p.subject === 'they') return { is: 'Are they', has: 'Have they', takes: 'they take', hasDone: 'they have', isNot: 'They are not' };
+  if (p.subject === 'they') return { is: 'Are they', has: 'Have they', isNot: 'They are not' };
   const S = p.subject[0].toUpperCase() + p.subject.slice(1);
-  return { is: `Is ${p.subject}`, has: `Has ${p.subject}`, takes: `${p.subject} takes`, hasDone: `${p.subject} has`, isNot: `${S} is not` };
+  return { is: `Is ${p.subject}`, has: `Has ${p.subject}`, isNot: `${S} is not` };
 }
 
 /** The name a row is about: the routine entry's for not_mentioned, otherwise the line's. */
@@ -101,14 +97,14 @@ export function questionFor(row: ProposalRow, v: Voice): string {
 export function choiceLabel(row: ProposalRow, choice: ProposalChoice, v: Voice): string {
   const dose = row.medicine && row.line ? doseValues(row.medicine, row.line) : null;
   switch (choice) {
-    case 'started_new': return `Yes, ${v.hasDone} started ${dose ? dose[1] : 'the new dose'}`;
-    case 'kept_previous': return `No, still ${dose ? dose[0] : 'the previous dose'}`;
-    case 'started': return `Yes, ${v.takes} it`;
+    case 'started_new': return `Started ${dose ? dose[1] : 'the new dose'}`;
+    case 'kept_previous': return `Keep ${dose ? dose[0] : 'the previous dose'}`;
+    case 'started': return 'Taking it';
     case 'not_started': return 'Not started yet';
-    case 'still_taking': return 'Yes, still taking';
-    case 'not_taking': return row.kind === 'not_mentioned' ? `No, ${v.hasDone} stopped` : `${v.isNot} taking it`;
-    case 'same_medicine': return row.medicine ? 'Yes, the same medicine' : 'It is one on the list';
-    case 'different_medicine': return 'No, a different medicine';
+    case 'still_taking': return 'Keep on the list';
+    case 'not_taking': return row.kind === 'not_mentioned' ? 'Stopped taking it' : `${v.isNot} taking it`;
+    case 'same_medicine': return row.medicine ? 'The same medicine' : 'It is one on the list';
+    case 'different_medicine': return 'A different medicine';
     case 'ask_doctor': return 'Not sure, ask the doctor';
     case 'skip': return 'Skip';
   }

@@ -1,6 +1,6 @@
 // Records, UI spec 4.3: one search field with filters, "Matched:" labels, Grid and Timeline views
 // (undated records in a final "Date not known" group), and the way to add a record.
-import { FolderOpen, Grid2x2, List, Plus, Search, SlidersHorizontal, Star } from 'lucide-react';
+import { BookOpen, FolderOpen, Grid2x2, List, Plus, Search, SlidersHorizontal, Star } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -15,6 +15,7 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import { Skeleton, SkeletonList } from '../components/Skeleton';
 import { TimelineItem } from '../components/TimelineItem';
 import { useProfile } from '../hooks/useContexts';
+import { useIsDesktop } from '../hooks/useMediaQuery';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceAction } from '../hooks/useServiceAction';
 import { useServiceQuery } from '../hooks/useServiceQuery';
@@ -69,6 +70,7 @@ export function RecordsScreen() {
   useDocumentTitle('Records');
   const { profile, prescribers } = useProfile();
   const pid = profile!.id;
+  const desktop = useIsDesktop();
   // Home's "Find a record" opens this page with ?q=.
   const [params] = useSearchParams();
   const [text, setText] = useState(() => params.get('q') ?? '');
@@ -109,23 +111,25 @@ export function RecordsScreen() {
   };
 
   const header = (
-    <header className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between md:gap-10">
+    <header className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
       <div className="md:max-w-[640px]">
-        <h1 className="text-page-sm md:text-page">Records</h1>
+        <h1 className="section-title">Records</h1>
         <p className="mt-2 text-ink-2">Prescriptions, reports and tests.</p>
       </div>
-      <div className="flex flex-col gap-2 md:items-end">
-        <Button to="/records/add" cta icon={<Plus aria-hidden className="size-5" />} className="w-full md:w-auto">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 md:flex-row-reverse">
+        <Button to="/records/add" icon={<Plus aria-hidden className="size-5" />}>
           Add a record
         </Button>
-        <Link to="/records/glossary" className="inline-flex min-h-11 items-center font-semibold text-teal underline underline-offset-4">Glossary of terms</Link>
+        <Link to="/records/glossary" className="inline-flex min-h-11 items-center gap-2 text-secondary font-semibold text-teal underline-offset-4 hover:underline">
+          <BookOpen aria-hidden className="size-[18px]" />Glossary of terms
+        </Link>
       </div>
     </header>
   );
 
   if (all.loading) {
     return (
-      <div className="page-gutter py-6 md:py-12">
+      <div className="page-gutter py-6 md:py-9">
         {header}
         <div className="mt-8">
           <SkeletonList count={3} label="Loading records" />
@@ -136,7 +140,7 @@ export function RecordsScreen() {
 
   if (all.error) {
     return (
-      <div className="page-gutter py-6 md:py-12">
+      <div className="page-gutter py-6 md:py-9">
         {header}
         <ErrorPanel className="mt-8" title="Records could not be loaded" message={all.error.message} onRetry={all.reload} />
       </div>
@@ -145,7 +149,7 @@ export function RecordsScreen() {
 
   if (docs.length === 0) {
     return (
-      <div className="page-gutter py-6 md:py-12">
+      <div className="page-gutter py-6 md:py-9">
         {header}
         <EmptyState
           className="mt-8"
@@ -166,7 +170,7 @@ export function RecordsScreen() {
   const timeline = groupByMonth(hits, (h) => h.document);
 
   return (
-    <div className="page-gutter py-6 md:py-12">
+    <div className="page-gutter py-6 md:py-9">
       {header}
 
       {unowned.length > 0 && (
@@ -186,7 +190,7 @@ export function RecordsScreen() {
         </section>
       )}
 
-      <div role="search" className="mt-8 flex flex-col gap-4 md:mt-10" aria-label="Search and filters">
+      <div role="search" className="mt-5 grid items-center gap-3 md:mt-7 wide:grid-cols-[minmax(0,1fr)_auto] wide:gap-x-4" aria-label="Search and filters">
         <div className="relative">
           <label htmlFor="records-search" className="sr-only">
             Search by test, doctor, hospital or medicine
@@ -197,30 +201,29 @@ export function RecordsScreen() {
             type="search"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Search by test, doctor, hospital or medicine"
+            placeholder={desktop ? 'Search by test, doctor, hospital or medicine' : 'Search records'}
             autoComplete="off"
-            className="min-h-12 w-full rounded-button border border-line-strong bg-surface py-2 pl-12 pr-4 text-ink placeholder:text-ink-3 focus-visible:border-teal focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/40"
+            className="min-h-12 w-full rounded-button border border-line-strong bg-surface py-2 pl-12 pr-4 text-ink shadow-card placeholder:text-ink-3 focus-visible:border-teal focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/15"
           />
         </div>
-        {/* The count and the first results come before every other control: the filters, the sort
-            order and the types of record open on request. */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="font-semibold text-ink">
+        <div className="col-span-full flex items-center gap-3 text-secondary wide:row-start-2">
+          <p className="font-medium text-ink-2">
             {found.loading ? 'Searching…' : active ? `${plural(hits.length, 'record matches', 'records match')}` : plural(hits.length, 'record', 'records')}
           </p>
-          <div className="flex flex-wrap items-center gap-2">
-            {active && <Button variant="quiet" size="sm" onClick={clear}>Clear</Button>}
-        <button
-          type="button"
-          aria-expanded={moreOpen}
-          aria-controls="records-more-filters"
-          onClick={() => setMoreOpen((o) => !o)}
-          className="inline-flex min-h-11 items-center gap-2 rounded-full border border-line-strong bg-surface px-4 text-secondary font-semibold text-ink-2"
-        >
-          <SlidersHorizontal aria-hidden className="size-4" />
-          {moreOpen ? 'Hide filters' : 'Filter and sort'}
-          {moreCount > 0 && <span className="rounded-full bg-ink px-2 text-min text-white">{moreCount}</span>}
-        </button>
+          {active && <Button variant="quiet" size="sm" onClick={clear}>Clear</Button>}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 max-[400px]:[&_svg]:hidden max-[400px]:[&_button]:px-2.5 wide:col-start-2 wide:row-start-1 wide:gap-4">
+          <button
+            type="button"
+            aria-expanded={moreOpen}
+            aria-controls="records-more-filters"
+            onClick={() => setMoreOpen((o) => !o)}
+            className="inline-flex min-h-12 items-center gap-2 rounded-button border border-line-strong/70 bg-surface px-3 text-secondary font-semibold text-ink-2 shadow-card hover:border-teal aria-expanded:border-teal aria-expanded:bg-teal-tint"
+          >
+            <SlidersHorizontal aria-hidden className="size-4" />
+            {moreOpen ? 'Hide filters' : 'Filter and sort'}
+            {moreCount > 0 && <span className="rounded-full bg-ink px-2 text-min text-white">{moreCount}</span>}
+          </button>
           <SegmentedControl
             label="View"
             value={view}
@@ -233,9 +236,8 @@ export function RecordsScreen() {
               { value: 'timeline', label: 'Timeline', icon: <List aria-hidden className="size-4" /> },
             ]}
           />
-          </div>
         </div>
-        <div id="records-more-filters" className={cx(moreOpen ? 'flex' : 'hidden', 'flex-col gap-4 rounded-panel border border-line bg-surface p-4')}>
+        <div id="records-more-filters" className={cx(moreOpen ? 'flex' : 'hidden', 'col-span-full flex-col gap-4 rounded-panel border border-line bg-surface p-4')}>
           <div role="group" aria-label="Type of record" className="flex flex-wrap gap-2">
             <Chip pressed={filters.kind === null} onClick={() => set('kind', null)}>
               All <span className="rounded-full bg-grey-tint px-2 text-min text-ink-2">{docs.length}</span>
@@ -285,7 +287,7 @@ export function RecordsScreen() {
         {found.loading ? 'Searching' : `${plural(hits.length, 'record', 'records')} shown`}
       </p>
 
-      <div className="mt-6">
+      <div className="mt-4">
         {found.loading ? (
           <Skeleton className="h-40 w-full rounded-card" />
         ) : found.error ? (

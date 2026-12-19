@@ -29,9 +29,9 @@ export function DocumentCard({ document: doc, thumbnail, extra, note, onToggleSt
   const meta = [date, sourceLabel(doc), extra].filter(Boolean).join(' · ');
 
   return (
-    <article className={cx('relative flex flex-col rounded-card-sm border border-line bg-surface shadow-card md:rounded-card', className)}>
-      {thumbnail && <div className="aspect-[4/3] overflow-hidden rounded-t-card-sm border-b border-line bg-surface-muted md:rounded-t-card">{thumbnail}</div>}
-      <div className="flex flex-1 flex-col p-[18px] md:p-6">
+    <article className={cx('relative flex flex-col rounded-card-sm border border-line bg-surface shadow-card transition-[border-color,box-shadow] hover:border-line-strong hover:shadow-md md:rounded-card', className)}>
+      {thumbnail && <div className="aspect-[1.8] overflow-hidden rounded-t-card-sm border-b border-line bg-grey-tint px-[10%] pt-5 md:rounded-t-card [&>div]:shadow-md">{thumbnail}</div>}
+      <div className="flex flex-1 flex-col p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-wrap gap-2">
             <Pill tone="grey">{KIND_LABEL[doc.kind]}</Pill>
@@ -57,7 +57,7 @@ export function DocumentCard({ document: doc, thumbnail, extra, note, onToggleSt
             {doc.title}
           </Link>
         </h3>
-        <p className="mt-2 text-secondary text-ink-3 md:text-body-sm">{meta}</p>
+        <p className="mt-1 text-secondary text-ink-3">{meta}</p>
         {note && <p className="mt-1 text-secondary text-ink-2">{note}</p>}
       </div>
     </article>

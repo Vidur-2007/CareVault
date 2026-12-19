@@ -19,10 +19,10 @@ export type MedicineErrors = Partial<Record<'productName' | 'dosesPerDay' | 'ins
 
 export const UNITS: DoseUnit[] = ['mg', 'mcg', 'g', 'ml', 'IU'];
 export const FORMS: { value: Form; label: string }[] = [
-  { value: 'tablet', label: 'Tablet' }, { value: 'capsule', label: 'Capsule' }, { value: 'syrup', label: 'Syrup' }, { value: 'other', label: 'Other' },
+  { value: 'tablet', label: 'Tablet' }, { value: 'capsule', label: 'Capsule' }, { value: 'syrup', label: 'Syrup' }, { value: 'other', label: 'Other or not sure' },
 ];
 
-export const EMPTY_MEDICINE: MedicineValues = { productName: '', ingredients: [{ name: '', strength: '', unit: 'mg' }], form: 'tablet', dosesPerDay: '', instruction: '', schedule: EMPTY_DRAFT, reason: '' };
+export const EMPTY_MEDICINE: MedicineValues = { productName: '', ingredients: [{ name: '', strength: '', unit: 'mg' }], form: 'other', dosesPerDay: '', instruction: '', schedule: EMPTY_DRAFT, reason: '' };
 
 export function valuesFrom(m: RoutineMedicineInput): MedicineValues {
   return {

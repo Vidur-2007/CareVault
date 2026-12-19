@@ -75,7 +75,7 @@ describe('review changes: the demo prescription', () => {
     expect(within(cards[0]).getByText('Telmisartan 40 mg')).toBeInTheDocument();
     expect(within(cards[0]).getByText('Telmisartan 80 mg')).toBeInTheDocument();
     expect(within(cards[0]).getByRole('group', { name: 'Is he taking Telmisartan as on this prescription?' })).toBeInTheDocument();
-    expect(radios(cards[0])).toEqual(['Yes, he has started 80 mg', 'No, still 40 mg', 'He is not taking it', 'Not sure, ask the doctor', 'Skip']);
+    expect(radios(cards[0])).toEqual(['Started 80 mg', 'Keep 40 mg', 'He is not taking it', 'Not sure, ask the doctor', 'Skip']);
 
     // New, blocked until the strength is checked: no choice that writes a value.
     expect(within(cards[1]).getByText('Not on the list')).toBeInTheDocument();
@@ -89,7 +89,7 @@ describe('review changes: the demo prescription', () => {
     expect(within(cards[2]).getByRole('group', {
       name: 'Atorvastatin was not on this prescription. That does not mean it should be stopped. Is he still taking it?',
     })).toBeInTheDocument();
-    expect(radios(cards[2])).toEqual(['Yes, still taking', 'No, he has stopped', 'Not sure, ask the doctor', 'Skip']);
+    expect(radios(cards[2])).toEqual(['Keep on the list', 'Stopped taking it', 'Not sure, ask the doctor', 'Skip']);
 
     // "No change" and passive rows: one line each, without buttons.
     const same = screen.getByText('2 medicines are the same as in the medicine list');
@@ -107,7 +107,7 @@ describe('review changes: the demo prescription', () => {
     const { id } = await demoSaved(s);
     const router = renderAt(`/records/${id}/review`, s);
     await ready();
-    await pickIn('Telmisartan', 'Yes, he has started 80 mg');
+    await pickIn('Telmisartan', 'Started 80 mg');
 
     await userEvent.click(within(card('Aspirin')).getByRole('link', { name: 'Check the strength first' }));
     expect(await h1('Check the values')).toBeInTheDocument();
@@ -121,12 +121,12 @@ describe('review changes: the demo prescription', () => {
     // Back on the review: the choice made before is still there, and Aspirin can now be started.
     expect(await h1('What changed on this prescription')).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/records/${id}/review`);
-    await waitFor(() => expect(radios(card('Aspirin'))).toEqual(['Yes, he takes it', 'Not started yet', 'He is not taking it', 'Not sure, ask the doctor', 'Skip']));
+    await waitFor(() => expect(radios(card('Aspirin'))).toEqual(['Taking it', 'Not started yet', 'He is not taking it', 'Not sure, ask the doctor', 'Skip']));
     expect(within(card('Aspirin')).queryByRole('link', { name: 'Check the strength first' })).toBeNull();
     expect(within(card('Aspirin')).getByText('Aspirin 75 mg')).toBeInTheDocument();
-    expect(within(card('Telmisartan')).getByRole('radio', { name: 'Yes, he has started 80 mg' })).toBeChecked();
+    expect(within(card('Telmisartan')).getByRole('radio', { name: 'Started 80 mg' })).toBeChecked();
 
-    await pickIn('Aspirin', 'Yes, he takes it');
+    await pickIn('Aspirin', 'Taking it');
     await save();
     expect(await screen.findByRole('heading', { name: 'Your choices are saved' })).toBeInTheDocument();
     expect(summaryItems().map((li) => li.textContent)).toEqual(['Telmisartan updated to 80 mg.Undo', 'Aspirin added.Undo']);
@@ -141,7 +141,7 @@ describe('review changes: the demo prescription', () => {
     const { id } = await demoSaved(s, { verifyAspirin: true });
     const router = renderAt(`/records/${id}/review`, s);
     await ready();
-    await pickIn('Telmisartan', 'Yes, he has started 80 mg');
+    await pickIn('Telmisartan', 'Started 80 mg');
     await save();
     await waitFor(() => expect(router.state.location.pathname).toBe(`/records/${id}/verify`));
     expect(router.state.location.search).toBe(`?return=${encodeURIComponent(`/records/${id}/review`)}`);
@@ -180,7 +180,7 @@ describe('review changes: the demo prescription', () => {
     const attentionBefore = await s.attention.list(IDS.ramesh);
     const router = renderAt(`/records/${id}/review`, s);
     await ready();
-    await pickIn('Telmisartan', 'Yes, he has started 80 mg');
+    await pickIn('Telmisartan', 'Started 80 mg');
     await userEvent.click(screen.getByRole('button', { name: 'Not now' }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`/records/${id}`));
@@ -195,7 +195,7 @@ describe('review changes: the demo prescription', () => {
     expect((await screen.findAllByRole('article')).map((c) => within(c).getByRole('heading', { level: 2 }).textContent))
       .toEqual(['Telmisartan', 'Aspirin', 'Atorvastatin']);
     // Not now forgot the choices that were not saved.
-    expect(within(card('Telmisartan')).getByRole('radio', { name: 'Yes, he has started 80 mg' })).not.toBeChecked();
+    expect(within(card('Telmisartan')).getByRole('radio', { name: 'Started 80 mg' })).not.toBeChecked();
   });
 
   it('on stale, reloads the proposal and keeps the choices whose rows still match', async () => {
@@ -204,9 +204,9 @@ describe('review changes: the demo prescription', () => {
     const { id } = await demoSaved(s, { verifyAspirin: true });
     renderAt(`/records/${id}/review`, s);
     await ready();
-    await pickIn('Telmisartan', 'Yes, he has started 80 mg');
-    await pickIn('Aspirin', 'Yes, he takes it');
-    await pickIn('Atorvastatin', 'Yes, still taking');
+    await pickIn('Telmisartan', 'Started 80 mg');
+    await pickIn('Aspirin', 'Taking it');
+    await pickIn('Atorvastatin', 'Keep on the list');
 
     // Meanwhile Atorvastatin is marked as stopped elsewhere, and the save meets a newer revision.
     await s.routine.setStatus(M.atorvastatin10, 'stopped');
@@ -217,8 +217,8 @@ describe('review changes: the demo prescription', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('The medicine list changed since this review was prepared. It has been refreshed, and your choices are kept where they still apply.');
     expect(alert).toHaveTextContent('Choose again for Atorvastatin 10 mg: it changed.');
-    expect(within(card('Telmisartan')).getByRole('radio', { name: 'Yes, he has started 80 mg' })).toBeChecked();
-    expect(within(card('Aspirin')).getByRole('radio', { name: 'Yes, he takes it' })).toBeChecked();
+    expect(within(card('Telmisartan')).getByRole('radio', { name: 'Started 80 mg' })).toBeChecked();
+    expect(within(card('Aspirin')).getByRole('radio', { name: 'Taking it' })).toBeChecked();
 
     fail = null;
     await save();
@@ -237,9 +237,9 @@ describe('review changes: the demo prescription', () => {
     const { id } = await demoSaved(s, { verifyAspirin: true });
     renderAt(`/records/${id}/review`, s);
     await ready();
-    await pickIn('Telmisartan', 'Yes, he has started 80 mg');
+    await pickIn('Telmisartan', 'Started 80 mg');
     await pickIn('Atorvastatin', 'Skip');
-    await pickIn('Aspirin', 'Yes, he takes it');
+    await pickIn('Aspirin', 'Taking it');
     await save();
     expect(await screen.findByRole('heading', { name: 'Your choices are saved' })).toHaveFocus();
     expect(summaryItems().map((li) => li.textContent)).toEqual(['Telmisartan updated to 80 mg.Undo', 'Aspirin added.Undo', 'Atorvastatin unchanged.']);
@@ -269,7 +269,7 @@ describe('review changes: the demo prescription', () => {
     const { id } = await demoSaved(s, { verifyAspirin: true });
     renderAt(`/records/${id}/review`, s);
     await ready();
-    await pickIn('Telmisartan', 'Yes, he has started 80 mg');
+    await pickIn('Telmisartan', 'Started 80 mg');
     // From here the review loads slowly, as it can on a real device.
     const proposalFor = s.routine.proposalFor.bind(s.routine);
     vi.spyOn(s.routine, 'proposalFor').mockImplementation(async (docId) => {
@@ -290,13 +290,13 @@ describe('review changes: the demo prescription', () => {
     renderAt(`/records/${id}/review`, s);
     await ready();
 
-    await pickIn('Atorvastatin', 'No, he has stopped');
+    await pickIn('Atorvastatin', 'Stopped taking it');
     const dialog = await screen.findByRole('dialog', { name: 'Mark Atorvastatin 10 mg as stopped?' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(within(card('Atorvastatin')).getByRole('radio', { name: 'No, he has stopped' })).not.toBeChecked();
-    await pickIn('Atorvastatin', 'No, he has stopped');
+    expect(within(card('Atorvastatin')).getByRole('radio', { name: 'Stopped taking it' })).not.toBeChecked();
+    await pickIn('Atorvastatin', 'Stopped taking it');
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Mark as stopped' }));
-    expect(within(card('Atorvastatin')).getByRole('radio', { name: 'No, he has stopped' })).toBeChecked();
+    expect(within(card('Atorvastatin')).getByRole('radio', { name: 'Stopped taking it' })).toBeChecked();
 
     await pickIn('Aspirin', 'He is not taking it');
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Leave Aspirin out of the medicine list?' })).getByRole('button', { name: 'Leave it out' }));
@@ -370,13 +370,13 @@ describe('review wording', () => {
   it('uses the pronouns of the relation, and "you" for my own records', () => {
     const changed = row('changed', { line: { ...med('Telmisartan 80 mg', 80), id: 'l', documentId: 'd', lineIndex: 1, verified: true }, medicine: { ...med('Telmisartan 40 mg', 40) } as never });
     expect(questionFor(changed, voiceFor({ relation: 'Mother' }))).toBe('Is she taking Telmisartan as on this prescription?');
-    expect(choiceLabel(changed, 'started_new', voiceFor({ relation: 'Mother' }))).toBe('Yes, she has started 80 mg');
+    expect(choiceLabel(changed, 'started_new', voiceFor({ relation: 'Mother' }))).toBe('Started 80 mg');
     expect(questionFor(changed, voiceFor({ relation: 'Friend' }))).toBe('Are they taking Telmisartan as on this prescription?');
     expect(choiceLabel(changed, 'not_taking', voiceFor({ relation: 'Friend' }))).toBe('They are not taking it');
     expect(questionFor(changed, voiceFor({ relation: 'Myself' }))).toBe('Are you taking Telmisartan as on this prescription?');
-    expect(choiceLabel(changed, 'started_new', voiceFor({ relation: 'Myself' }))).toBe('Yes, I have started 80 mg');
+    expect(choiceLabel(changed, 'started_new', voiceFor({ relation: 'Myself' }))).toBe('Started 80 mg');
     const notMentioned = row('not_mentioned', { medicine: med('Atorvastatin 10 mg', 10) as never });
-    expect(choiceLabel(notMentioned, 'not_taking', voiceFor({ relation: 'Myself' }))).toBe('No, I have stopped');
+    expect(choiceLabel(notMentioned, 'not_taking', voiceFor({ relation: 'Myself' }))).toBe('Stopped taking it');
     expect(questionFor(row('new', { line: { ...med('Aspirin 75 mg', 75), id: 'l', documentId: 'd', lineIndex: 3, verified: true } }), voiceFor({ relation: 'Myself' })))
       .toBe('Have you started taking Aspirin?');
     expect(questionFor(row('uncertain_match'), voiceFor({ relation: 'Father' }))).toBe('CareVault does not know which medicine “This medicine” is. Is it one already on the list?');

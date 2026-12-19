@@ -86,7 +86,7 @@ export function RecordDetailScreen() {
 
   if (doc.loading) {
     return (
-      <div className="page-gutter py-6 md:py-12">
+      <div className="page-gutter py-6 md:py-9">
         {back}
         <Skeleton className="mt-4 h-11 w-2/3 max-w-md" />
         <div className="mt-8">
@@ -99,7 +99,7 @@ export function RecordDetailScreen() {
   if (!mine) {
     const notFound = !doc.error || doc.error.code === 'not_found';
     return (
-      <div className="page-gutter py-6 md:py-12">
+      <div className="page-gutter py-6 md:py-9">
         {back}
         <h1 className="mt-2 text-page-sm md:text-page">{notFound ? 'Record not found' : 'Record'}</h1>
         <ErrorPanel
@@ -134,7 +134,7 @@ export function RecordDetailScreen() {
   ];
 
   return (
-    <div className="page-gutter py-6 md:py-12">
+    <div className="page-gutter py-6 md:py-9">
       {back}
       <header className="mt-2 flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div className="min-w-0">
@@ -154,8 +154,8 @@ export function RecordDetailScreen() {
             onClick={() => void star.run(!d.starred)}
             disabled={star.pending}
             className={cx(
-              'inline-flex min-h-12 items-center gap-2 rounded-button border px-4 font-semibold transition-colors disabled:opacity-60',
-              d.starred ? 'border-amber-ink/50 bg-amber-tint text-amber-ink' : 'border-teal bg-surface text-teal-ink hover:bg-teal-tint',
+              'inline-flex min-h-12 items-center gap-2 rounded-button border px-4 text-[15px] font-semibold transition-colors disabled:opacity-60',
+              d.starred ? 'border-amber-ink/50 bg-amber-tint text-amber-ink' : 'border-line-strong/70 bg-surface text-teal-ink shadow-card hover:border-teal hover:bg-surface-muted',
             )}
           >
             <Star aria-hidden className={cx('size-5', d.starred && 'fill-amber-ink')} />

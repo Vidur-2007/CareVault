@@ -22,8 +22,8 @@ type SelectField = FieldBase & { as: 'select'; options: { value: string; label: 
 export type FieldProps = InputField | TextareaField | SelectField;
 
 const CONTROL =
-  'w-full rounded-button border bg-surface px-4 text-body-sm text-ink placeholder:text-ink-3 md:text-body ' +
-  'focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/40 focus-visible:border-teal disabled:bg-surface-muted disabled:text-ink-3';
+  'w-full rounded-button border bg-surface px-3.5 shadow-card transition-[border-color,box-shadow] text-body-sm text-ink placeholder:text-ink-3 md:text-body ' +
+  'focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/15 focus-visible:border-teal disabled:bg-surface-muted disabled:text-ink-3';
 
 const FIELD_ONLY = ['label', 'hint', 'error', 'warnings', 'extracted', 'className', 'as', 'options'];
 
@@ -69,7 +69,7 @@ export function Field(props: FieldProps) {
   return (
     <div className={cx('flex flex-col gap-2', className)}>
       <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor={id} className="font-semibold text-ink">
+        <label htmlFor={id} className="text-[15px] font-semibold text-ink">
           {label}
         </label>
         {extracted && <Pill spec={CHECK_THIS} />}

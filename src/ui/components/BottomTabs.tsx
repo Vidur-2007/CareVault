@@ -15,12 +15,12 @@ export function BottomTabs({ items }: { items: NavItem[] }) {
               className={({ isActive }) =>
                 cx(
                   'flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-[12px] text-min font-medium transition-colors',
-                  isActive ? 'bg-surface-muted font-semibold text-ink' : 'text-ink-3 hover:text-ink',
+                  isActive ? 'bg-teal-tint font-semibold text-teal-ink' : 'text-ink-3 hover:text-ink',
                 )
               }
             >
               <Icon aria-hidden className="size-[22px]" strokeWidth={1.8} />
-              <span className="text-[13px] leading-tight">{label}</span>
+              <span className="text-[clamp(11px,3.3vw,13px)] leading-tight">{label}</span>
             </NavLink>
           </li>
         ))}

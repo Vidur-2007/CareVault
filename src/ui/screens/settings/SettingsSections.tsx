@@ -1,6 +1,6 @@
 // Sections of Settings (UI spec 4.13): profiles, doctors, cloud reading, Gmail, older share links and
 // sample data. Backup is in BackupSection.tsx.
-import { CloudUpload, Link2Off, MessageCircleQuestion, Mail, Pencil, Plus, RotateCcw, Stethoscope } from 'lucide-react';
+import { CloudUpload, Link2Off, MessageCircleQuestion, Mail, Pencil, Plus, RotateCcw, Stethoscope, Users } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router';
@@ -31,14 +31,14 @@ export function ProfilesSection({ startAdding = false }: { startAdding?: boolean
 
   return (
     <section aria-labelledby="profiles-title">
-      <h2 id="profiles-title" className={title}>Profiles</h2>
+      <h2 id="profiles-title" className={title}><Users aria-hidden className="size-5 text-teal" />Profiles</h2>
       <ul className="mt-4 flex flex-col gap-2">
         {profiles.map((p) => {
           const current = p.id === profile?.id;
           const age = ageFrom(p.birthYear, today);
           const self = p.relation === 'Myself';
           return (
-            <li key={p.id} className={cx('flex flex-wrap items-center gap-3 rounded-panel border p-4', current ? 'border-ink-3 bg-surface-muted' : 'border-line')}>
+            <li key={p.id} className={cx('flex flex-col items-start gap-3 rounded-panel border p-4 sm:flex-row sm:items-center', current ? 'border-teal/30 bg-surface-muted' : 'border-line')}>
               <div className="min-w-0 flex-1">
                 <p className="font-semibold text-ink">{p.name}</p>
                 <p className="text-secondary text-ink-3">

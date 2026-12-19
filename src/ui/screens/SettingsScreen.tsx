@@ -37,10 +37,10 @@ export function SettingsScreen() {
   }, [anchor]);
 
   return (
-    <div className="page-gutter py-6 md:py-12">
-      <h1 className="text-page-sm md:text-page">Settings</h1>
+    <div className="mx-auto max-w-[980px] px-5 py-6 md:px-10 md:py-9">
+      <h1 className="section-title">Settings</h1>
 
-      <div className="mt-6 flex max-w-4xl flex-col divide-y divide-line md:mt-8 [&>section]:py-8 [&>section:first-child]:pt-0">
+      <div className="mt-6 flex flex-col gap-5 [&>section]:rounded-card [&>section]:border [&>section]:border-line [&>section]:bg-surface [&>section]:p-5 [&>section]:shadow-card md:[&>section]:p-7">
         <ProfilesSection startAdding={location.hash === '#add-profile'} />
         <DoctorsSection />
         <CloudReadingSection />
