@@ -3,11 +3,16 @@
 //  - records.askAssistant, once the family agrees, sends the matching records of this profile to the
 //    server's AI model. It quotes the prescriptions and links them; it never advises.
 // One question at a time, kept in the address (?q=) so Back returns to it; there is no chat history.
+// Before either answer, two checks run on the device (contract/askSafety.ts): a possible emergency
+// interrupts everything, and a request for the doctor's judgement becomes a question for the visit.
+// Neither is ever sent to the AI. The question asked just before, within a minute and in this tab
+// only, is read together with the new one for the emergency check; it is never stored.
 import { AlertTriangle, ArrowRight, ArrowUpRight, ChevronRight, FileText, MessageCircleQuestion, Pill as PillIcon, Search, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode, RefObject } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { isRecordLookup } from '../../contract/assistant';
+import { needsDoctor, urgentTopic } from '../../contract/askSafety';
 import type { AskAnswer, AssistantAnswer, Prescriber, RoutineMedicine, ServiceError } from '../../contract/types';
 import { Button } from '../components/Button';
 import { ErrorPanel } from '../components/ErrorPanel';
@@ -20,7 +25,11 @@ import { useServiceAction } from '../hooks/useServiceAction';
 import { useServiceQuery } from '../hooks/useServiceQuery';
 import { formatDate } from '../lib/format';
 import { howTaken, statusPill } from './passport/passportText';
+import { DoctorHandoff, EmergencyPanel } from './ask/AskSafetyPanels';
 import { ASK_FOOTER, ASSISTANT_SENDING, examples, kindLabel, lookingFor, NOT_UNDERSTOOD, resultMeta } from './ask/askText';
+
+/** How long the question asked before still counts for the emergency check. */
+export const FOLLOW_UP_MS = 60_000;
 
 export function AskScreen() {
   useDocumentTitle('Ask');
@@ -31,13 +40,27 @@ export function AskScreen() {
   const answer = useServiceQuery((s) => s.records.ask(pid, question), [pid, question], { enabled: question !== '' });
   const settings = useServiceQuery((s) => s.settings.get(), []);
   const chips = examples(profile!);
-  const ask = (text: string) => setParams(text.trim() ? { q: text.trim() } : {}, { replace: true });
+  // The question asked before this one, kept in memory for a minute so a short follow-up ("All of
+  // them") is read with it. Only for this profile, and gone when Ask is left.
+  const asked = useRef<{ text: string; at: number; pid: string } | null>(null);
+  const [previous, setPrevious] = useState<string | null>(null);
+  const ask = (text: string) => {
+    const now = Date.now();
+    const last = asked.current;
+    setPrevious(last && last.pid === pid && now - last.at <= FOLLOW_UP_MS && last.text !== text.trim() ? last.text : null);
+    asked.current = text.trim() ? { text: text.trim(), at: now, pid } : null;
+    setParams(text.trim() ? { q: text.trim() } : {}, { replace: true });
+  };
   const assistantOn = settings.data?.assistantAllowed ?? false;
+  const location = useLocation();
 
-  const showReply = assistantOn && !!question;
+  const topic = question ? urgentTopic(question, previous) : null;
+  const [notNow, setNotNow] = useState<string | null>(null);
+  const emergency = topic !== null && notNow !== location.key;
+  const forDoctor = !emergency && question !== '' && needsDoctor(question);
+  const showReply = assistantOn && !!question && !emergency && !forDoctor;
   const lookup = isRecordLookup(question) && answer.data?.kind === 'documents' ? answer.data : undefined;
   const [deviceOnly, setDeviceOnly] = useState(false);
-  const location = useLocation();
   const resultStart = useRef<HTMLParagraphElement>(null);
   const offer = useRef<HTMLElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -88,7 +111,7 @@ export function AskScreen() {
         <div className="flex flex-col gap-5 rounded-card border border-line bg-surface p-5 shadow-card md:p-6">
           <QuestionForm inputRef={input} key={`${location.key}:${assistantOn}`} initial={showReply ? '' : question} another={showReply} onAsk={ask} />
           {!question && suggestions}
-          {question && settings.data && !assistantOn && (
+          {question && settings.data && !assistantOn && !emergency && !forDoctor && (
             deviceOnly ? (
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
                 <p className="text-ink-2">Searching this device only</p>
@@ -98,7 +121,14 @@ export function AskScreen() {
           )}
         </div>
 
-        {showReply ? (
+        {emergency ? (
+          <EmergencyPanel topic={topic} profile={profile!} onNotNow={() => setNotNow(location.key)} />
+        ) : forDoctor ? (
+          <>
+            <DoctorHandoff key={`${pid}:${location.key}`} profileId={pid} question={question} prescribers={prescribers} />
+            {answer.data?.understood && localResults}
+          </>
+        ) : showReply ? (
           <>
             <p ref={resultStart} tabIndex={-1} className="max-w-[92%] scroll-mt-24 self-end rounded-card rounded-br-sm bg-teal px-5 py-3 text-[18px] text-white outline-none [overflow-wrap:anywhere]">{question}</p>
             <AssistantPart key={`${pid}:${location.key}`} profileId={pid} question={question} lookup={lookup} hasResults={!!answer.data?.understood}>

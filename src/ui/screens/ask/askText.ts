@@ -42,3 +42,9 @@ export const kindLabel = (doc: Pick<DocumentRecord, 'kind'>) => KIND_LABEL[doc.k
 
 /** The banner while the matching records are with the assistant's AI model. */
 export const ASSISTANT_SENDING = 'Sending the matching records to the AI model';
+
+/** A phone number someone typed, as a tel: link, or null when it is not one. */
+export function telHref(text: string | null): string | null {
+  const digits = (text ?? '').replace(/[^\d+]/g, '');
+  return /^\+?\d{6,15}$/.test(digits) ? `tel:${digits}` : null;
+}
