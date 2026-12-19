@@ -2,6 +2,7 @@
 // Each write loads what it needs, decides with pure rules, and stores the result in one
 // transaction; subscribers hear once per write. Every method of contract v2 is built.
 import type { CareVaultServices } from '../../contract/services';
+import { clarifyQuestion, withSearchWords } from '../../contract/askClarify';
 import { holdsMedicines } from '../../contract/documentKinds';
 import { SAMPLE_DOCUMENT_FILES } from '../../contract/fixtures/sampleCase';
 import {
@@ -1098,18 +1099,29 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
 
       // Deterministic: fixed patterns, no model. The question and the records are only data.
       ask: guarded(async (profileId, question) => {
-        await need(repos.profiles.get(profileId), 'profile');
+        const profile = await need(repos.profiles.get(profileId), 'profile');
         const documents = await ownDocuments(profileId);
         const prescribers = await repos.prescribers.byProfile(profileId);
         const routine = await repos.routine.byProfile(profileId);
         const lines = await repos.prescriptionLines.byDocuments(documents.map((d) => d.id));
-        const parsed = parseQuestion(typeof question === 'string' ? question : '', {
+        const asked = typeof question === 'string' ? question : '';
+        const empty = { query: null, documents: [], questions: [], medicines: [] };
+        // Asked back before anything is searched: two tests for one word, a doctor who is not
+        // saved or not the only one of a specialty, another family member (contract/askClarify.ts).
+        const clarification = clarifyQuestion(asked, {
+          profileName: profile.name,
+          prescribers,
+          otherProfiles: (await repos.profiles.all()).filter((p) => p.id !== profileId).map((p) => ({ id: p.id, name: p.name })),
+        });
+        if (clarification) {
+          return { ...empty, understood: true, kind: 'clarify' as const, interpretedAs: '', text: clarification.text, choices: clarification.choices, ...(clarification.otherProfile ? { otherProfile: clarification.otherProfile } : {}) };
+        }
+        const parsed = parseQuestion(withSearchWords(asked), {
           today: todayFor(profileId, deviceToday()),
           prescribers,
           facilities: documents.map((d) => d.facility).filter((f): f is string => !!f),
           medicineNames: [...routine, ...lines].flatMap((m) => [m.productName, ...m.ingredients.map((i) => i.name)]),
         });
-        const empty = { query: null, documents: [], questions: [], medicines: [] };
 
         if (parsed.kind === 'not_understood') {
           return { ...empty, understood: false, kind: 'not_understood' as const, interpretedAs: '', text: `That question is not one CareVault understands. ${HINT}` };

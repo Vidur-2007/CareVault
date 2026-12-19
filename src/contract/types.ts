@@ -552,13 +552,18 @@ export interface RecordHit {
 
 export interface AskAnswer {
   understood: boolean;
-  kind: 'documents' | 'questions' | 'routine' | 'not_understood';
+  /** 'clarify': the question is asked back with choices (contract/askClarify.ts), nothing is searched. */
+  kind: 'documents' | 'questions' | 'routine' | 'not_understood' | 'clarify';
   interpretedAs: string;            // 'Latest lab report with test "Lipid profile"'
   query: RecordQuery | null;
   documents: RecordHit[];
   questions: Question[];
   medicines: RoutineMedicine[];
   text: string;                     // a short, factual sentence; never advice
+  /** For 'clarify': each choice is the whole question again with one part changed. */
+  choices?: { label: string; question: string }[];
+  /** For 'clarify': the question is about another profile on this device. */
+  otherProfile?: { id: ID; name: string };
 }
 
 /**

@@ -1,5 +1,6 @@
 // Records search and the deterministic Ask parser for the v2 mock (overview 9.8). No language model.
 import type * as T from '../../../contract/types';
+import { clarifyQuestion, withSearchWords } from '../../../contract/askClarify';
 import { householdTests } from '../../../contract/recordSearch';
 import { ownDocuments } from './passport';
 import type { MockCtx } from './state';
@@ -126,9 +127,21 @@ const notUnderstood = (): T.AskAnswer => ({
 const pad = (n: number) => String(n).padStart(2, '0');
 
 export function ask(ctx: MockCtx, profileId: T.ID, question: string): T.AskAnswer {
-  const q = ` ${norm(question).replace(/[?!.,]/g, ' ').replace(/\s+/g, ' ')} `;
-  if (!q.trim()) return notUnderstood();
   const { state } = ctx;
+  const profile = state.profiles.find((p) => p.id === profileId);
+  const clarification = profile ? clarifyQuestion(question, {
+    profileName: profile.name,
+    prescribers: state.prescribers.filter((p) => p.profileId === profileId),
+    otherProfiles: state.profiles.filter((p) => p.id !== profileId).map((p) => ({ id: p.id, name: p.name })),
+  }) : null;
+  if (clarification) {
+    return {
+      understood: true, kind: 'clarify', interpretedAs: '', query: null, documents: [], questions: [], medicines: [],
+      text: clarification.text, choices: clarification.choices, ...(clarification.otherProfile ? { otherProfile: clarification.otherProfile } : {}),
+    };
+  }
+  const q = ` ${norm(withSearchWords(question)).replace(/[?!.,]/g, ' ').replace(/\s+/g, ' ')} `;
+  if (!q.trim()) return notUnderstood();
   const today = ctx.today(profileId);
 
   if (/\bquestions?\b/.test(q)) {

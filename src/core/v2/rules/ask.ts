@@ -99,8 +99,9 @@ function findDates(text: string, today: ISODate): { range: { from: ISODate; to: 
   if ((match = text.match(/\bthis month\b/))) return { range: monthRange(ty, tm), rest: text.replace(match[0], ' ') };
   if ((match = text.match(new RegExp(`\\b(?:in |from |of )?${MONTH}(?: (\\d{4}))?\\b`)))) {
     const explicitYear = match[2] !== undefined;
-    // A bare "may" is a verb as often as a month: only "in May" or "May 2026" count.
-    if (explicitYear || /^(?:in|from|of) /.test(match[0])) {
+    // A bare "may" is a verb as often as a month: only "in May" or "May 2026" count. Any other
+    // month is kept as said ("the June prescription"), never dropped for a broader answer.
+    if (explicitYear || /^(?:in|from|of) /.test(match[0]) || match[1] !== 'may') {
       const month = MONTHS.indexOf(match[1].slice(0, 3)) + 1;
       const year = explicitYear ? Number(match[2]) : month <= tm ? ty : ty - 1;
       return { range: monthRange(year, month), rest: text.replace(match[0], ' ') };

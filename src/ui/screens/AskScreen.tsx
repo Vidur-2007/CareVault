@@ -58,7 +58,10 @@ export function AskScreen() {
   const [notNow, setNotNow] = useState<string | null>(null);
   const emergency = topic !== null && notNow !== location.key;
   const forDoctor = !emergency && question !== '' && needsDoctor(question);
-  const showReply = assistantOn && !!question && !emergency && !forDoctor;
+  // "Which one did you mean?" is answered on this device: a question asked back is never guessed
+  // by the AI, so the AI waits for the search here to say whether it is one.
+  const clarify = answer.data?.kind === 'clarify';
+  const showReply = assistantOn && !!question && !emergency && !forDoctor && !answer.loading && !clarify;
   const lookup = isRecordLookup(question) && answer.data?.kind === 'documents' ? answer.data : undefined;
   const [deviceOnly, setDeviceOnly] = useState(false);
   const resultStart = useRef<HTMLParagraphElement>(null);
@@ -75,7 +78,7 @@ export function AskScreen() {
   }, [location.key, showReply, deviceOnly, settings.loading]);
   const disable = useServiceAction((s) => s.settings.setAssistantAllowed(false), { success: 'AI is off. Questions stay on this device.' });
   const localResults = (
-    <section className="empty:hidden" aria-label={assistantOn ? 'Records found' : 'Answer'} aria-live="polite" aria-busy={answer.loading}>
+    <section className="empty:hidden" aria-label={showReply ? 'Records found' : 'Answer'} aria-live="polite" aria-busy={answer.loading}>
       {!question ? null : answer.loading ? (
         <SkeletonList count={2} label="Looking through the records" />
       ) : answer.error ? (
@@ -111,7 +114,7 @@ export function AskScreen() {
         <div className="flex flex-col gap-5 rounded-card border border-line bg-surface p-5 shadow-card md:p-6">
           <QuestionForm inputRef={input} key={`${location.key}:${assistantOn}`} initial={showReply ? '' : question} another={showReply} onAsk={ask} />
           {!question && suggestions}
-          {question && settings.data && !assistantOn && !emergency && !forDoctor && (
+          {question && settings.data && !assistantOn && !emergency && !forDoctor && !clarify && (
             deviceOnly ? (
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
                 <p className="text-ink-2">Searching this device only</p>
@@ -413,9 +416,36 @@ function Chips({ chips, onAsk, className }: { chips: string[]; onAsk: (text: str
   );
 }
 
+/** The question asked back, with each choice as the whole question again. */
+function Clarify({ answer: a, onAsk }: { answer: AskAnswer; onAsk: (text: string) => void }) {
+  const choices = a.choices ?? [];
+  return (
+    <div className="flex flex-col gap-3 rounded-panel bg-blue-tint p-4">
+      <p className="flex items-start gap-2 text-[18px] text-ink">
+        <MessageCircleQuestion aria-hidden className="mt-1 size-5 shrink-0 text-blue-ink" />
+        <span>{a.text}</span>
+      </p>
+      {choices.length > 0 && (
+        <ul aria-label="Choices" className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+          {choices.map((c) => (
+            <li key={c.question}>
+              <Button variant="secondary" onClick={() => onAsk(c.question)}>{c.label}</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {a.otherProfile && (
+        <Link to="/profiles" className="self-start font-semibold text-teal-ink underline underline-offset-4">Choose a profile</Link>
+      )}
+      <p className="text-secondary text-ink-2">{choices.length > 0 ? 'None of these? Change the question above.' : 'You can change the question above.'}</p>
+    </div>
+  );
+}
+
 const resultLink = 'flex min-h-11 items-center justify-between gap-3 rounded-panel border border-line bg-surface px-4 py-3 transition-colors hover:border-teal hover:bg-teal-tint/40';
 
 function Answer({ answer: a, prescribers, chips, onAsk }: { answer: AskAnswer; prescribers: Prescriber[]; chips: string[]; onAsk: (text: string) => void }) {
+  if (a.kind === 'clarify') return <Clarify answer={a} onAsk={onAsk} />;
   if (!a.understood) {
     return (
       <div className="rounded-panel bg-grey-tint p-4">

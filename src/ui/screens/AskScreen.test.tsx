@@ -392,3 +392,33 @@ describe('Ask: emergencies and questions for the doctor, checked on this device 
     expect(within(handoff).getByRole('link', { name: 'Plan the next visit' })).toHaveAttribute('href', '/passport#questions');
   });
 });
+
+describe('Ask: which one did you mean?', () => {
+  const q = (text: string) => `/ask?q=${encodeURIComponent(text)}`;
+
+  it('offers both tests for "sugar", asks nothing of the AI, and keeps the rest of the question', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    const spy = vi.spyOn(s.records, 'askAssistant');
+    const router = renderAsk(s, q('Latest sugar test'));
+    const choices = await screen.findByRole('list', { name: 'Choices' });
+    expect(answer()).toHaveTextContent('“Sugar” can mean two different tests. Which one?');
+    expect(within(choices).getAllByRole('button').map((b) => b.textContent)).toEqual(['Blood sugar (glucose)', 'HbA1c (average sugar over about 3 months)']);
+    expect(screen.getByText('None of these? Change the question above.')).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'Your question' })).toHaveValue('Latest sugar test');
+    expect(spy).not.toHaveBeenCalled();
+
+    await userEvent.click(within(choices).getByRole('button', { name: /^HbA1c/ }));
+    expect(new URLSearchParams(router.state.location.search).get('q')).toBe('Latest HbA1c test');
+    await screen.findByRole('region', { name: 'Assistant' });
+    await waitFor(() => expect(spy).toHaveBeenCalledWith(IDS.ramesh, 'Latest HbA1c test'));
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('never searches another profile from this one', async () => {
+    renderAsk(make(), q("Show Lakshmi's TSH"));
+    expect(await within(await screen.findByRole('region', { name: 'Answer' })).findByText(/This looks like a question about Lakshmi Iyer/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Choose a profile' })).toHaveAttribute('href', '/profiles');
+    expect(screen.queryByRole('list', { name: 'Records found' })).toBeNull();
+  });
+});
