@@ -78,7 +78,10 @@ const reportSchema = z.object({
   clinicalDate: isoDate.nullable(),
   by: z.string().nullable(),
   results: z.array(z.object({
-    analyte: z.string(), analyteKey: z.string(), value: z.number(), unit: z.string(),
+    analyte: z.string(), analyteKey: z.string(), value: z.number(),
+    // Shares made before qualifiers were recorded have none.
+    qualifier: z.enum(['<', '>', '≤', '≥']).nullable().optional(),
+    unit: z.string(),
     referenceText: z.string().nullable(), referenceLow: z.number().nullable(), referenceHigh: z.number().nullable(),
     takenOn: isoDate.nullable(), corrected: z.boolean(),
   })),

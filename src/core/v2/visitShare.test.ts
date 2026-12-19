@@ -83,6 +83,19 @@ describe('a visit share', () => {
     expect(again.reports!.flatMap((r) => r.results.map((v) => v.analyte))).not.toContain('Added later');
   });
 
+  it('a value printed as a limit reaches the doctor with its qualifier', async () => {
+    const documents = await services.documents.list(IDS.ramesh);
+    const chosen = defaultReportIds(documents, TODAY);
+    const report = documents.find((d) => chosen.includes(d.id) && d.kind === 'lab_report')!;
+    await services.labs.add(IDS.ramesh, report.id, { analyte: 'T3', value: 8, qualifier: '>', unit: 'ng/mL', referenceText: '0.60 - 1.81' });
+    const snap = await services.passport.snapshot(IDS.ramesh, 'share');
+    const link = await services.sharing.create(snap.id, 72, chosen);
+    const opened = await services.sharing.open(link.id, keyOf(link.url));
+    const results = opened.reports!.find((r) => r.documentId === report.id)!.results;
+    expect(results.find((v) => v.analyte === 'T3')).toMatchObject({ value: 8, qualifier: '>' });
+    expect(results.filter((v) => v.analyte !== 'T3').every((v) => v.qualifier === null)).toBe(true);
+  });
+
   it('measures exactly the ciphertext the server receives', async () => {
     const documents = await services.documents.list(IDS.ramesh);
     const ids = shareableReports(documents).map((d) => d.id);

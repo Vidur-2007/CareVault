@@ -94,6 +94,25 @@ describe('parse helpers', () => {
     expect(findDate('no date here')).toBeNull();
   });
 
+  it('reads a date with the month as a word between slashes', () => {
+    expect(findDate('Collected : 08/Jul/2026 09:58AM')).toBe('2026-07-08');
+    expect(findDate('Report date: 03-Dec-2026')).toBe('2026-12-03');
+  });
+
+  it('does not read a reference range or a result line as a date', () => {
+    expect(findDate('THYROXINE (T4, TOTAL) 7.08 μg/dL 5.1-14.1 ECLIA')).toBeNull();
+    expect(findDate('Range 5.1-14.1')).toBeNull();
+    expect(findDate('Urea 25 mg/dL 10-12-40\nCollected : 08/Jul/2026')).toBe('2026-07-08');
+    expect(findDate('Date: 3.12.2026')).toBe('2026-12-03');
+  });
+
+  it('dates a discharge summary by the day of discharge', () => {
+    expect(findDate('Patient: Joseph Mathew, 58 M Admitted: 18/11/2026\nIP No: 2026/11/0457 Discharged: 24/11/2026')).toBe('2026-11-24');
+    expect(findDate('Admitted: 18/11/2026 Discharged: 24/11/2026')).toBe('2026-11-24');
+    expect(findDate('Date of admission 18/11/2026\nDate of discharge 24/11/2026')).toBe('2026-11-24');
+    expect(findDate('Admitted: 18/11/2026')).toBe('2026-11-18');
+  });
+
   it('reads the prescriber', () => {
     expect(findPrescriber('Dr. Kavita Rao MD, DM   Date: 28/10/2026')).toBe('Dr. Kavita Rao');
     expect(findPrescriber('Referred by: Dr Suresh Menon')).toBe('Dr. Suresh Menon');

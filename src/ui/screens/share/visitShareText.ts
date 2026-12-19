@@ -12,6 +12,7 @@ export function resultsOf(reports: readonly SharedReport[]): LabResult[] {
     analyte: v.analyte,
     analyteKey: v.analyteKey,
     value: v.value,
+    qualifier: v.qualifier ?? null,
     unit: v.unit,
     referenceText: v.referenceText,
     referenceLow: v.referenceLow,

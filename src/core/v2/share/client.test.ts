@@ -41,6 +41,22 @@ describe('download', () => {
     const { key, ...sealed } = await encryptJson({ v: 2, snapshot: { ...real, profileId: 'p', reason: 'print', revision: 3 } });
     expect(await downloadSnapshot('i', key, reply(200, sealed))).toMatchObject({ profileId: 'p', reason: 'print', revision: 3 });
   });
+
+  it('opens a visit share with results printed as a limit, and an older one whose results have no qualifier', async () => {
+    const real = { ...wrapV1Passport({
+      patientName: 'A', patientAge: null, preparedBy: 'A', preparedOn: '2026-01-01', visitAt: null, prescriberName: null, prescriberSpecialty: null,
+      currentMedicines: [], changesSince: null, changes: [], flags: [], documents: [], questions: [],
+    }, 'x'), profileId: 'p', reason: 'share' as const, revision: 1 };
+    const result = { analyte: 'T3', analyteKey: 't3', value: 8, unit: 'ng/mL', referenceText: '0.60 - 1.81', referenceLow: 0.6, referenceHigh: 1.81, takenOn: '2026-11-12', corrected: false };
+    const report = (results: object[]) => ({ documentId: 'd', title: 'Thyroid', kind: 'lab_report', clinicalDate: '2026-11-12', by: null, results, uncheckedResults: 0, medicines: [] });
+    const open = async (results: object[]) => {
+      const { key, ...sealed } = await encryptJson({ v: 3, snapshot: real, reports: [report(results)] });
+      return (await downloadSnapshot('i', key, reply(200, sealed))).reports![0].results[0];
+    };
+    expect((await open([{ ...result, qualifier: '>' }])).qualifier).toBe('>');
+    expect((await open([result])).qualifier).toBeUndefined();
+    await expect(open([{ ...result, qualifier: '=' }])).rejects.toBeTruthy();
+  });
 });
 
 describe('revoke', () => {

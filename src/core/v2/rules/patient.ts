@@ -3,15 +3,17 @@
 export { compareNames, matchPatient } from '../../../contract/review';
 
 const LABEL = /^\s*(?:(?:patient(?:'s)?\s*name|patient|pt\.?|name)\s*[:\-–]|pt\.)\s*(.+)$/i;
-// Labels that often follow the name on the same line.
-const STOP = /\s+(?:age|sex|gender|dob|d\.o\.b|uhid|mrn|id|ref|date|reg)\b.*$/i;
+// Labels that often follow the name on the same line, as in a two-column header.
+const STOP = /\s+(?:age|sex|gender|dob|d\.o\.b|uhid|mrn|id|ref|date|reg|collected|received|reported|report|registered|referred|sample|lab)\b.*$/i;
+// The next 'Label :' pair on the line ends the name: 'Mr. Dummy Collected : 08/Jul/2026'.
+const NEXT_LABEL = /\s+[A-Za-z][\w./]*\s*:.*$/;
 
 /** The patient name read from the text, or null. */
 export function readPatientName(text: string): string | null {
   for (const line of text.split(/\r?\n/)) {
     const m = line.match(LABEL);
     if (!m) continue;
-    const name = m[1].replace(STOP, '').replace(/[,;|]+.*$/, '').trim().replace(/\s+/g, ' ');
+    const name = m[1].replace(NEXT_LABEL, '').replace(STOP, '').replace(/[,;|]+.*$/, '').trim().replace(/\s+/g, ' ');
     if (/[A-Za-z]{2}/.test(name)) return name.slice(0, 60);
   }
   return null;

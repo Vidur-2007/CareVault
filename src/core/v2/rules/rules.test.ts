@@ -49,6 +49,16 @@ describe('patient', () => {
     expect(readPatientName('Name: 42')).toBeNull();
   });
 
+  it('stops at the next label in a two-column header', () => {
+    expect(readPatientName('Patient Name : Mr.Dummy Collected : 08/Jul/2026 09:58AM')).toBe('Mr.Dummy');
+    expect(readPatientName('Name : DUMMY Collected : 4/6/2021 11:18:00AM')).toBe('DUMMY');
+    expect(readPatientName('Patient Name : Sunita Rao Report Date : 09/12/2026')).toBe('Sunita Rao');
+    expect(readPatientName('Patient Name: Mr. Dummy Age / Sex: 23 YRS / M')).toBe('Mr. Dummy');
+    expect(readPatientName('Patient: Joseph Mathew Lab No. : 0457')).toBe('Joseph Mathew');
+    expect(readPatientName('Name : WM14S')).toBe('WM14S');
+    expect(readPatientName('Patient: Sarah Ward Bed : 4')).toBe('Sarah Ward');
+  });
+
   it('matches across case, titles, order and initials, never different first names', () => {
     expect(compareNames('ramesh iyer', 'Ramesh Iyer')).toBe('match');
     expect(compareNames('Iyer Ramesh', 'Ramesh Iyer')).toBe('match');

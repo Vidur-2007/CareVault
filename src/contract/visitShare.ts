@@ -81,7 +81,7 @@ export function buildSharedReports(src: ReportSources, ids: readonly ID[]): Shar
         results: labs
           .filter((r) => r.status !== 'read')
           .map((r) => ({
-            analyte: r.analyte, analyteKey: r.analyteKey, value: r.value, unit: r.unit,
+            analyte: r.analyte, analyteKey: r.analyteKey, value: r.value, qualifier: r.qualifier ?? null, unit: r.unit,
             referenceText: r.referenceText, referenceLow: r.referenceLow, referenceHigh: r.referenceHigh,
             takenOn: r.takenOn ?? d.clinicalDate, corrected: r.status === 'corrected',
           })),
