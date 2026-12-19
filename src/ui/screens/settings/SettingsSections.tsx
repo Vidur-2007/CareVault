@@ -1,6 +1,6 @@
 // Sections of Settings (UI spec 4.13): profiles, doctors, cloud reading, Gmail, older share links and
 // sample data. Backup is in BackupSection.tsx.
-import { CloudUpload, Link2Off, MessageCircleQuestion, Mail, Pencil, Plus, RotateCcw, Stethoscope, Users } from 'lucide-react';
+import { CloudUpload, Link2Off, Mail, Pencil, Plus, RotateCcw, Stethoscope, Users } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router';
@@ -150,7 +150,7 @@ export function DoctorsSection() {
   );
 }
 
-// ---------- cloud reading and the assistant: each has its own agreement ----------
+// ---------- cloud reading ----------
 
 function Switch({ on, label, pending, onFlip }: { on: boolean; label: string; pending: boolean; onFlip: () => void }) {
   return (
@@ -171,66 +171,23 @@ function Switch({ on, label, pending, onFlip }: { on: boolean; label: string; pe
   );
 }
 
-function SettingSwitch({ name, label, read, write }: {
-  name: string;
-  label: string;
-  read: (s: { cloudReadingAllowed: boolean; assistantAllowed: boolean }) => boolean;
-  write: (services: ReturnType<typeof useServices>, value: boolean) => Promise<void>;
-}) {
-  const settings = useServiceQuery((s) => s.settings.get(), []);
-  const set = useServiceAction((s, value: boolean) => write(s, value), { success: () => 'Saved' });
-  const value = settings.data ? read(settings.data) : false;
-  if (settings.loading) return <div role="status" aria-label={`Loading the ${name} setting`}><Skeleton className="mt-4 h-12 w-64 rounded-full" /></div>;
-  if (settings.error) return <ErrorPanel className="mt-4" title="This setting could not be loaded" message={settings.error.message} onRetry={settings.reload} />;
-  return <Switch on={value} label={label} pending={set.pending} onFlip={() => void set.run(!value)} />;
-}
-
 export function CloudReadingSection() {
   const settings = useServiceQuery((s) => s.settings.get(), []);
-  const codeSaved = settings.data?.cloudCodeSaved ?? false;
-  const [code, setCode] = useState('');
-  const setAccessCode = useServiceAction((s, value: string | null) => s.settings.setCloudCode(value).then(() => value), {
-    success: (value) => (value ? 'Access code saved on this device' : 'Access code removed'),
-  });
+  const set = useServiceAction((s, value: boolean) => s.settings.setCloudReadingAllowed(value), { success: () => 'Saved' });
+  const on = settings.data?.cloudReadingAllowed ?? false;
   return (
     <section aria-labelledby="cloud-title">
       <h2 id="cloud-title" className={title}>
         <CloudUpload aria-hidden className="size-6 text-ink-3" />
         Cloud reading
       </h2>
-      <p className="mt-2 text-ink-2">A page too hard to read here can go to the cloud reader. Off: you are asked each time.</p>
-      <SettingSwitch name="cloud reading" label="Send hard-to-read pages without asking" read={(s) => s.cloudReadingAllowed} write={(s, v) => s.settings.setCloudReadingAllowed(v)} />
-
-      <h3 id="assistant-title" className="mt-8 flex items-center gap-2 text-[18px]">
-        <MessageCircleQuestion aria-hidden className="size-5 text-ink-3" />
-        Ask assistant
-      </h3>
-      <p className="mt-2 text-ink-2">Sends the records that match a question to an AI model. It quotes them; it never advises.</p>
-      <SettingSwitch name="assistant" label="Let Ask send records to the AI model" read={(s) => s.assistantAllowed} write={(s, v) => s.settings.setAssistantAllowed(v)} />
-
-      {settings.data && (
-        <form
-          noValidate
-          className="mt-8 flex max-w-md flex-col gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (code.trim()) void setAccessCode.run(code.trim()).then(() => setCode(''));
-          }}
-        >
-          <Field
-            id="cloud-code"
-            label="Access code"
-            type="password"
-            autoComplete="off"
-            hint={codeSaved ? 'A code is saved. Type a new one to replace it.' : 'From whoever runs this copy of CareVault. Needed for both.'}
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-          />
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" variant="secondary" disabled={!code.trim()} loading={setAccessCode.pending}>Save the code</Button>
-            {codeSaved && <Button type="button" variant="secondary" onClick={() => void setAccessCode.run(null)}>Remove the code</Button>}
-          </div>
-        </form>
+      <p className="mt-2 text-ink-2">CareVault asks before sending a hard-to-read page to the cloud unless you turn this on.</p>
+      {settings.loading ? (
+        <div role="status" aria-label="Loading the cloud reading setting"><Skeleton className="mt-4 h-12 w-64 rounded-full" /></div>
+      ) : settings.error ? (
+        <ErrorPanel className="mt-4" title="This setting could not be loaded" message={settings.error.message} onRetry={settings.reload} />
+      ) : (
+        <Switch on={on} label="Send hard-to-read pages without asking" pending={set.pending} onFlip={() => void set.run(!on)} />
       )}
     </section>
   );

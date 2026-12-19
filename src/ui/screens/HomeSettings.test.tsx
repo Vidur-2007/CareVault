@@ -350,7 +350,7 @@ describe('Settings', () => {
     expect(await screen.findByRole('region', { name: 'Doctors of Lakshmi Iyer' })).toBeInTheDocument();
   });
 
-  it('cloud reading, the assistant with its own switch, Gmail for this session, backup, and sample data', async () => {
+  it('cloud reading, Gmail for this session, backup, and sample data', async () => {
     const s = make();
     const connect = vi.spyOn(s.gmail, 'connect');
     const load = vi.spyOn(s.profiles, 'loadSampleProfile');
@@ -363,13 +363,8 @@ describe('Settings', () => {
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
     expect((await s.settings.get()).cloudReadingAllowed).toBe(true);
 
-    // Agreeing to cloud reading does not let Ask send records: that has its own switch.
-    const assistant = screen.getByRole('switch', { name: /Let Ask send records to the AI model/ });
-    expect(assistant).toHaveAttribute('aria-checked', 'false');
+    // Sending a document for reading never authorizes chat.
     expect((await s.settings.get()).assistantAllowed).toBe(false);
-    await userEvent.click(assistant);
-    await waitFor(() => expect(assistant).toHaveAttribute('aria-checked', 'true'));
-    expect((await s.settings.get()).assistantAllowed).toBe(true);
     expect(screen.getByRole('region', { name: 'About CareVault' })).toHaveTextContent('the Ask assistant');
 
     await userEvent.click(screen.getByRole('button', { name: 'Connect Gmail for this session' }));
@@ -441,15 +436,12 @@ describe('Settings', () => {
     expect(await s.profiles.list()).toEqual([]);
   });
 
-  it('saves and removes the cloud reading access code', async () => {
-    const s = make();
-    renderAt('/settings', s);
-    const cloud = await screen.findByRole('region', { name: 'Cloud reading' });
-    await userEvent.type(await within(cloud).findByLabelText('Access code'), 'a-long-test-code');
-    await userEvent.click(within(cloud).getByRole('button', { name: 'Save the code' }));
-    await waitFor(async () => expect((await s.settings.get()).cloudCodeSaved).toBe(true));
-    await userEvent.click(await within(cloud).findByRole('button', { name: 'Remove the code' }));
-    await waitFor(async () => expect((await s.settings.get()).cloudCodeSaved).toBe(false));
+  it('keeps technical access codes and assistant setup out of Settings', async () => {
+    renderAt('/settings', make());
+    await screen.findByRole('switch', { name: /Send hard-to-read pages/ });
+    expect(screen.queryByLabelText('Access code')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save the code' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: /Ask/ })).toBeNull();
   });
 
   it('helpers: the iPhone advice shows in a browser tab only', () => {

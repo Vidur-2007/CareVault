@@ -1,5 +1,6 @@
 import '../test/configureTesting';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -18,7 +19,7 @@ const make = () => createMockServicesV2({ delayMs: 0, fail: () => failure });
 
 function renderAsk(services: CareVaultServices, path = '/ask') {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
-  render(<App services={services} router={router} />);
+  render(<StrictMode><App services={services} router={router} /></StrictMode>);
   return router;
 }
 
@@ -180,8 +181,8 @@ describe('Ask: the assistant', () => {
     const s = make();
     const spy = vi.spyOn(s.records, 'askAssistant');
     renderAsk(s, q('How is Amlodipine taken?'));
-    const offer = await screen.findByRole('region', { name: 'Ask the AI assistant too?' });
-    expect(offer).toHaveTextContent('never advises');
+    const offer = await screen.findByRole('region', { name: 'Get an answer with AI?' });
+    expect(offer).toHaveTextContent('Google Gemini');
     expect(spy).not.toHaveBeenCalled();
     // The search on this device still answers.
     await waitFor(() => expect(answer()).not.toBeEmptyDOMElement());
@@ -196,6 +197,41 @@ describe('Ask: the assistant', () => {
     expect(within(quotes).getByRole('link', { name: 'Amlodipine 10 mg' })).toHaveAttribute('href', `/passport/medicines/${IDS.medicines.amlodipine10}`);
     expect(within(quotes).getByRole('link', { name: /Dr\. Kavita Rao · 28 Oct 2026/ })).toHaveAttribute('href', `/records/${D.raoLatest}`);
     expect(assistant()).toHaveTextContent(ASSISTANT_CLOSING);
+  });
+
+  it('keeps searches local when declined or turned off and sends each allowed question once', async () => {
+    const s = make();
+    const spy = vi.spyOn(s.records, 'askAssistant');
+    renderAsk(s, q('How is Amlodipine taken?'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Search this device only' }));
+    await userEvent.click(chip('Latest lipid profile'));
+    expect(spy).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Use AI' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Allow and ask' }));
+    const reply = await screen.findByRole('region', { name: 'Assistant' });
+    expect(await within(reply).findByRole('link', { name: /Lipid profile/ })).toBeInTheDocument();
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    const box = screen.getByRole('searchbox', { name: 'Ask another question' });
+    expect(box).toHaveValue('');
+    await userEvent.type(box, 'How is Metformin taken?{Enter}');
+    await screen.findByText(ASSISTANT_CLOSING);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy).toHaveBeenLastCalledWith(IDS.ramesh, 'How is Metformin taken?');
+    await userEvent.click(screen.getByRole('button', { name: 'Turn off AI' }));
+    await screen.findByRole('button', { name: 'Use AI' });
+    expect((await s.settings.get()).assistantAllowed).toBe(false);
+    await userEvent.click(chip('What medicines does he take?'));
+    await within(answer()).findByRole('list', { name: 'Medicines taken' });
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it('labels prescription quotes when current use is uncertain', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    renderAsk(s, q('What does the Atorvastatin prescription say?'));
+    const quotes = await screen.findByRole('list', { name: 'What the prescriptions say' });
+    expect(await within(quotes).findByText('Current use not confirmed')).toBeInTheDocument();
+    expect(quotes).toHaveTextContent('Atorvastatin 10 mg');
   });
 
   it('points out two products with the same ingredient', async () => {
@@ -218,18 +254,40 @@ describe('Ask: the assistant', () => {
     expect(region).toHaveTextContent(ASSISTANT_CLOSING);
   });
 
+  it('keeps both cardiology prescriptions available before, during and after a failed summary and retry', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    let fail!: (error: ServiceError) => void;
+    const delayed = new Promise<never>((_, reject) => { fail = reject; });
+    const spy = vi.spyOn(s.records, 'askAssistant').mockReturnValueOnce(delayed);
+    const router = renderAsk(s, q('Prescriptions from the cardiologist'));
+    const region = await screen.findByRole('region', { name: 'Assistant' });
+    expect(await within(region).findByText('I found 2 prescriptions from Dr. Kavita Rao.')).toBeInTheDocument();
+    const links = within(region).getAllByRole('link');
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([`/records/${D.raoLatest}`, `/records/${D.raoPrevious}`]);
+    expect(spy).toHaveBeenCalledTimes(1);
+    await act(async () => fail(new ServiceError('network', 'Busy')));
+    expect(within(region).getByText(/From this device/)).toBeInTheDocument();
+    expect(links[0]).toBeInTheDocument();
+    await userEvent.click(within(region).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+    expect(links[1]).toBeInTheDocument();
+    await userEvent.click(links[1]);
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/records/${D.raoPrevious}`));
+  });
+
   it('says when the assistant is not set up, and offers a retry when it cannot be reached', async () => {
     const s = make();
     await s.settings.setAssistantAllowed(true);
     const spy = vi.spyOn(s.records, 'askAssistant').mockRejectedValueOnce(new ServiceError('not_configured', 'Not set up.'));
     renderAsk(s, q('How is Amlodipine taken?'));
-    expect(await within(await screen.findByRole('region', { name: 'Assistant' })).findByText(/not available on this copy/)).toBeInTheDocument();
+    expect(await within(await screen.findByRole('region', { name: 'Assistant' })).findByText(/From this device|I couldn’t reach/)).toBeInTheDocument();
 
     spy.mockRestore();
     failure = 'assistant';
     cleanupAndRender(s, q('How is Metformin taken?'));
     const region = await screen.findByRole('region', { name: 'Assistant' });
-    expect(await within(region).findByText('The assistant could not answer')).toBeInTheDocument();
+    expect(await within(region).findByText(/From this device|I couldn’t reach/)).toBeInTheDocument();
     failure = null;
     await userEvent.click(within(region).getByRole('button', { name: /Try again/ }));
     expect(await within(region).findByRole('list', { name: 'What the prescriptions say' })).toHaveTextContent('Metformin');

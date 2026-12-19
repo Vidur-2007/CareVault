@@ -11,6 +11,7 @@ import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context } from 'hono';
+import { aiAvailable } from './aiAccess.ts';
 import { askRoutes, geminiAnswererFromEnv, type Answerer } from './ask.ts';
 import { extractRoutes, geminiExtractorFromEnv, MIN_ACCESS_CODE, type Extractor } from './extract.ts';
 import { createLocalShareStore, DEFAULT_LOCAL_SHARE_PATH } from './localShareStore.ts';
@@ -21,8 +22,9 @@ export interface AppOptions {
   /** Answers questions from records sent by the device. Absent or null: the assistant is off. */
   answerer?: Answerer | null;
   shareStore: ShareStore | null;
-  /** The code a caller needs for cloud reading. Null refuses every extraction. */
+  /** Shared secret provided by the authenticated gateway for hosted AI requests. */
   accessCode?: string | null;
+  localAi?: boolean;
   /**
    * How many proxies in front of this server add to x-forwarded-for. 0 (the default) ignores the
    * header: anyone can send one, so it says nothing unless our own proxy wrote it.
@@ -113,6 +115,10 @@ export function createApp(options: AppOptions): Hono {
   const callerPages = rateLimiter(options.extractPerHour ?? 30, now, HOUR);
   const allPages = rateLimiter(options.extractPerDay ?? 300, now, DAY);
   const allShares = rateLimiter(options.sharesPerDay ?? 2000, now, DAY);
+  const access = {
+    accessCode: options.accessCode ?? null,
+    localAi: options.localAi === true && !options.trustedProxies,
+  };
   const app = new Hono();
 
   app.onError((_error, c) => c.json({ error: 'Something went wrong on the server.' }, 500));
@@ -134,21 +140,21 @@ export function createApp(options: AppOptions): Hono {
     const shareStore = options.shareStore ? await options.shareStore.ping().catch(() => false) : false;
     return c.json({
       ok: true, shareStore,
-      cloudReading: options.extractor !== null && Boolean(options.accessCode),
-      assistant: Boolean(options.answerer) && Boolean(options.accessCode),
+      cloudReading: options.extractor !== null && aiAvailable(c, access),
+      assistant: Boolean(options.answerer) && aiAvailable(c, access),
     });
   });
 
   app.route('/api/extract', extractRoutes({
     extractor: options.extractor,
-    accessCode: options.accessCode ?? null,
+    ...access,
     timeoutMs: options.extractTimeoutMs,
     // One caller is stopped first, so they cannot use up the day for everyone.
     budget: (c) => (!callerPages(address(c)) ? HOUR / 1000 : !allPages('all') ? DAY / 1000 : null),
   }));
   app.route('/api/ask', askRoutes({
     answerer: options.answerer ?? null,
-    accessCode: options.accessCode ?? null,
+    ...access,
     // The same budget as cloud reading: both cost money, from the same key.
     budget: (c) => (!callerPages(address(c)) ? HOUR / 1000 : !allPages('all') ? DAY / 1000 : null),
   }));
@@ -167,10 +173,11 @@ export function createApp(options: AppOptions): Hono {
 const wholeNumber = (value: string | undefined) => (value && /^\d+$/.test(value.trim()) ? Number(value) : undefined);
 
 /** The access code and limits from the environment. A code that is too short counts as none. */
-export function limitsFromEnv(env: NodeJS.ProcessEnv): Pick<AppOptions, 'accessCode' | 'trustedProxies' | 'extractPerHour' | 'extractPerDay'> {
+export function limitsFromEnv(env: NodeJS.ProcessEnv): Pick<AppOptions, 'accessCode' | 'localAi' | 'trustedProxies' | 'extractPerHour' | 'extractPerDay'> {
   const code = env.EXTRACT_ACCESS_CODE?.trim() ?? '';
   return {
     accessCode: code.length >= MIN_ACCESS_CODE ? code : null,
+    localAi: !code && (!env.TRUSTED_PROXIES?.trim() || wholeNumber(env.TRUSTED_PROXIES) === 0),
     trustedProxies: wholeNumber(env.TRUSTED_PROXIES) ?? 0,
     extractPerHour: wholeNumber(env.EXTRACT_PER_HOUR),
     extractPerDay: wholeNumber(env.EXTRACT_PER_DAY),
@@ -195,7 +202,8 @@ function start() {
   serve({ fetch: app.fetch, port }, (info) => {
     console.log(`CareVault server listening on http://localhost:${info.port}`);
     if (!extractor) console.log('Cloud reading and the assistant are off: set GEMINI_API_KEY and GEMINI_MODEL.');
-    else if (!limits.accessCode) console.log(`Cloud reading and the assistant are off: set EXTRACT_ACCESS_CODE (at least ${MIN_ACCESS_CODE} characters) and enter it in Settings on each device.`);
+    else if (limits.localAi) console.log('AI access is limited to local browser requests.');
+    else if (!limits.accessCode) console.log(`Hosted AI access requires a gateway secret of at least ${MIN_ACCESS_CODE} characters.`);
     if (!limits.trustedProxies) console.log('Limits count the address that connects here. Behind a proxy, set TRUSTED_PROXIES to the number of proxies (usually 1).');
     if (kind === 'local') console.log(`Sharing uses the local file store (${process.env.SHARE_STORE_PATH || DEFAULT_LOCAL_SHARE_PATH}): for this machine only.`);
     if (!shareStore) console.log('Sharing is off: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY, or SHARE_STORE=local on your own machine.');

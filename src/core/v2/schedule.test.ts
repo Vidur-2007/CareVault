@@ -124,7 +124,7 @@ describe('the assistant', () => {
     expect(await codeOf(services.records.askAssistant(IDS.ramesh, '   '))).toBe('unknown');
   });
 
-  it('sends only this person\'s records, with the access code, and quotes the prescriptions itself', async () => {
+  it('sends only this person\'s records, without a legacy device code, and quotes the prescriptions itself', async () => {
     await services.settings.setAssistantAllowed(true);
     await services.settings.setCloudCode('a-long-test-code');
     reply.body = (records: Sent) => ({
@@ -134,7 +134,7 @@ describe('the assistant', () => {
     const answer = await services.records.askAssistant(IDS.ramesh, 'Can he take Dolo with Crocin?');
 
     const [, init] = fetcher.mock.calls.find(([url]) => url === '/api/ask')!;
-    expect(init.headers['x-access-code']).toBe('a-long-test-code');
+    expect(init.headers['x-access-code']).toBeUndefined();
     const sent = JSON.parse(init.body);
     expect(sent.question).toBe('Can he take Dolo with Crocin?');
     const text = sent.records.map((r: { text: string }) => r.text).join('\n');
@@ -148,6 +148,24 @@ describe('the assistant', () => {
     expect(answer.quotes.find((q) => q.productName === 'Dolo 650')!.instruction).toBe('1 tablet, three times a day');
     expect(answer.duplicates).toEqual([{ ingredient: 'paracetamol', products: ['Dolo 650', 'Crocin Advance 500'] }]);
     expect(answer.closing).toBe(ASSISTANT_CLOSING);
+  });
+
+  it('sends only matching document metadata for specialty lookups and skips empty matches', async () => {
+    await services.settings.setAssistantAllowed(true);
+    reply.body = (records: Sent) => {
+      expect(records).toHaveLength(2);
+      for (const record of records) {
+        expect(record.text).toContain('Dr. Kavita Rao');
+        expect(record.text).toContain('Cardiology');
+        expect(record.text).not.toContain('Medicines on it');
+      }
+      return { answer: 'Two prescriptions.', usedRecordIds: records.map((r) => r.id) };
+    };
+    const answer = await services.records.askAssistant(IDS.ramesh, 'Prescriptions from the cardiologist');
+    expect(answer.documents.map((d) => d.documentId)).toEqual([IDS.documents.raoLatest, IDS.documents.raoPrevious]);
+    expect(answer.quotes).toEqual([]);
+    expect(await codeOf(services.records.askAssistant(IDS.lakshmi, 'Prescriptions from the cardiologist'))).toBe('not_found');
+    expect(fetcher.mock.calls.filter(([path]) => path === '/api/ask')).toHaveLength(1);
   });
 
   it('links the prescription a quoted medicine came from', async () => {

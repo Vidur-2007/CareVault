@@ -9,18 +9,14 @@ export interface AssistantReply {
   usedRecordIds: string[];
 }
 
-export async function askInServer(question: string, records: readonly AskChunk[], fetcher: typeof fetch, accessCode: string | null): Promise<AssistantReply> {
+export async function askInServer(question: string, records: readonly AskChunk[], fetcher: typeof fetch): Promise<AssistantReply> {
   const response = await callApi(fetcher, '/api/ask', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', ...(accessCode ? { 'x-access-code': accessCode } : {}) },
+    headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ question, records: records.map((r) => ({ id: r.id, text: r.text })) }),
   });
   if (response.status === 503) throw new ServiceError('not_configured', 'The assistant is not set up on this server yet.');
-  if (response.status === 401) {
-    throw new ServiceError('not_configured', accessCode
-      ? 'The access code is not right. Check it in Settings.'
-      : 'The assistant needs the access code from the person who runs this copy of CareVault. Enter it in Settings.');
-  }
+  if (response.status === 401) throw new ServiceError('not_configured', 'The assistant is temporarily unavailable.');
   if (!response.ok) throw errorFor(response, 'assistant');
   let body: unknown;
   try {

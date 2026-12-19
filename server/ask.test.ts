@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ASK_INSTRUCTION, askPrompt, MAX_QUESTION } from './ask.ts';
-import { createApp } from './index.ts';
+import { ASK_INSTRUCTION, askPrompt, createGeminiAnswerer, MAX_QUESTION } from './ask.ts';
+import { createApp, limitsFromEnv } from './index.ts';
 
 const CODE = 'a-long-test-code';
 const RECORDS = [{ id: 'm1', text: 'Medicine reported as taken: Dolo 650. Instruction: "1 tablet, SOS".' }, { id: 'd1', text: 'Prescription "Cardiology".' }];
@@ -34,6 +34,32 @@ describe('POST /api/ask', () => {
     expect(await (await setup().app.request('/api/health')).json()).toMatchObject({ assistant: true });
   });
 
+  it('accepts same-origin local browser requests without a code, keeping the paid request limit', async () => {
+    const { app, answerer } = setup(undefined, { ...limitsFromEnv({}), extractPerHour: 1 });
+    const post = (remoteAddress = '::1', extra = {}, host = 'localhost') =>
+      app.request(`http://${host}:8787/api/ask`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1:5182', 'sec-fetch-site': 'same-origin', ...extra },
+        body: JSON.stringify({ question: 'q', records: RECORDS }),
+      }, { incoming: { socket: { remoteAddress } } });
+    expect((await post('192.0.2.100')).status).toBe(503);
+    expect((await post('127.0.0.1', {}, 'public.example')).status).toBe(503);
+    expect((await post('127.0.0.1', { 'x-forwarded-for': '192.0.2.100' })).status).toBe(503);
+    expect((await post('::1', { origin: 'https://foreign.example' })).status).toBe(401);
+    expect((await post('::1', { 'sec-fetch-site': 'cross-site' })).status).toBe(401);
+    expect((await post('::1', { 'content-type': 'text/plain' })).status).toBe(401);
+    expect(answerer).not.toHaveBeenCalled();
+    expect((await post()).status).toBe(200);
+    expect((await post()).status).toBe(429);
+    expect(answerer).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables local access when a gateway or proxy is configured', () => {
+    for (const env of [{ EXTRACT_ACCESS_CODE: CODE }, { EXTRACT_ACCESS_CODE: 'short' }, { TRUSTED_PROXIES: '1' }, { TRUSTED_PROXIES: 'invalid' }]) {
+      expect(limitsFromEnv(env).localAi).toBe(false);
+    }
+  });
+
   it('refuses a malformed request before calling the model', async () => {
     const { ask, answerer } = setup();
     for (const body of [
@@ -49,6 +75,27 @@ describe('POST /api/ask', () => {
     const limited = await ask({ question: 'q', records: RECORDS });
     expect(limited.status).toBe(429);
     expect(limited.headers.get('retry-after')).toBe('3600');
+  });
+
+  it('recovers from one temporary provider error without retrying a quota rejection', async () => {
+    const temporary = () => Response.json({ error: { message: 'busy' } }, { status: 503 });
+    const reply = { answer: 'Two prescriptions.', usedRecordIds: ['d1'] };
+    const request = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected attempt'))
+      .mockResolvedValueOnce(temporary())
+      .mockResolvedValueOnce(Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }] }))
+      .mockResolvedValueOnce(Response.json({ error: { message: 'limit' } }, { status: 429 }))
+      .mockResolvedValueOnce(temporary()).mockResolvedValueOnce(temporary());
+    try {
+      const answer = createGeminiAnswerer('test-key', 'test-model');
+      await expect(answer('q', RECORDS)).resolves.toEqual(reply);
+      expect(request).toHaveBeenCalledTimes(2);
+      await expect(answer('q', RECORDS)).rejects.toMatchObject({ status: 429 });
+      expect(request).toHaveBeenCalledTimes(3);
+      await expect(answer('q', RECORDS)).rejects.toMatchObject({ status: 503 });
+      expect(request).toHaveBeenCalledTimes(5);
+    } finally {
+      request.mockRestore();
+    }
   });
 
   it('reports an unreadable or failed answer without details', async () => {

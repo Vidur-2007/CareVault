@@ -4,10 +4,11 @@
 //    server's AI model. It quotes the prescriptions and links them; it never advises.
 // One question at a time, kept in the address (?q=) so Back returns to it; there is no chat history.
 import { AlertTriangle, ArrowRight, ArrowUpRight, ChevronRight, FileText, MessageCircleQuestion, Pill as PillIcon, Search, Sparkles } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import type { FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router';
-import type { AskAnswer, AssistantAnswer, Prescriber, ServiceError } from '../../contract/types';
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent, ReactNode, RefObject } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router';
+import { isRecordLookup } from '../../contract/assistant';
+import type { AskAnswer, AssistantAnswer, Prescriber, RoutineMedicine, ServiceError } from '../../contract/types';
 import { Button } from '../components/Button';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Pill } from '../components/Pill';
@@ -18,7 +19,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceAction } from '../hooks/useServiceAction';
 import { useServiceQuery } from '../hooks/useServiceQuery';
 import { formatDate } from '../lib/format';
-import { howTaken } from './passport/passportText';
+import { howTaken, statusPill } from './passport/passportText';
 import { ASK_FOOTER, ASSISTANT_SENDING, examples, kindLabel, lookingFor, NOT_UNDERSTOOD, resultMeta } from './ask/askText';
 
 export function AskScreen() {
@@ -33,39 +34,104 @@ export function AskScreen() {
   const ask = (text: string) => setParams(text.trim() ? { q: text.trim() } : {}, { replace: true });
   const assistantOn = settings.data?.assistantAllowed ?? false;
 
+  const showReply = assistantOn && !!question;
+  const lookup = isRecordLookup(question) && answer.data?.kind === 'documents' ? answer.data : undefined;
+  const [deviceOnly, setDeviceOnly] = useState(false);
+  const location = useLocation();
+  const resultStart = useRef<HTMLParagraphElement>(null);
+  const offer = useRef<HTMLElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // A question chosen near the bottom may leave the next action above the mobile viewport.
+    const target = showReply ? resultStart.current : offer.current;
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    if (target.getBoundingClientRect().top < 80 || target.getBoundingClientRect().bottom > window.innerHeight - 90) {
+      target.scrollIntoView?.({ block: 'start' });
+    }
+  }, [location.key, showReply, deviceOnly, settings.loading]);
+  const disable = useServiceAction((s) => s.settings.setAssistantAllowed(false), { success: 'AI is off. Questions stay on this device.' });
+  const localResults = (
+    <section className="empty:hidden" aria-label={assistantOn ? 'Records found' : 'Answer'} aria-live="polite" aria-busy={answer.loading}>
+      {!question ? null : answer.loading ? (
+        <SkeletonList count={2} label="Looking through the records" />
+      ) : answer.error ? (
+        <ErrorPanel title="The question could not be answered" message={answer.error.message} onRetry={answer.reload} />
+      ) : answer.data ? (
+        <Answer answer={answer.data} prescribers={prescribers} chips={chips} onAsk={ask} />
+      ) : null}
+    </section>
+  );
+  const suggestions = (
+    <section aria-labelledby="examples-title">
+      <h2 id="examples-title" className="font-sans font-semibold text-ink-2">Examples</h2>
+      <Chips chips={chips} onAsk={ask} className="mt-3" />
+    </section>
+  );
+
   return (
     <div className="page-gutter py-6 md:py-9">
-      <div className="mx-auto flex max-w-3xl flex-col gap-6">
+      <div className="mx-auto flex max-w-3xl flex-col gap-5">
         <header>
-          <h1 className="section-title">Ask</h1>
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="section-title">Ask</h1>
+            {assistantOn && (
+              <Button variant="secondary" size="sm" loading={disable.pending} onClick={() => {
+                setDeviceOnly(true);
+                void disable.run();
+              }}>Turn off AI</Button>
+            )}
+          </div>
           <p className="mt-2 text-ink-2">About {profile!.name.split(' ')[0]}&rsquo;s records, medicines, doctors and dates.</p>
         </header>
 
-        <div className="rounded-card border border-line bg-surface p-5 shadow-card md:p-7">
-          <QuestionForm key={question} initial={question} onAsk={ask} />
-          <section aria-labelledby="examples-title" className="mt-6">
-            <h2 id="examples-title" className="font-sans text-secondary font-semibold text-ink-3">Examples</h2>
-            <Chips chips={chips} onAsk={ask} className="mt-3" />
-          </section>
+        <div className="flex flex-col gap-5 rounded-card border border-line bg-surface p-5 shadow-card md:p-6">
+          <QuestionForm inputRef={input} key={`${location.key}:${assistantOn}`} initial={showReply ? '' : question} another={showReply} onAsk={ask} />
+          {!question && suggestions}
+          {question && settings.data && !assistantOn && (
+            deviceOnly ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                <p className="text-ink-2">Searching this device only</p>
+                <Button size="sm" variant="secondary" onClick={() => setDeviceOnly(false)}>Use AI</Button>
+              </div>
+            ) : <AssistantOffer offerRef={offer} onDecline={() => setDeviceOnly(true)} />
+          )}
         </div>
 
-        {question !== '' && settings.data && (
-          <AssistantPart key={`${pid}:${question}:${assistantOn}`} profileId={pid} question={question} allowed={assistantOn} />
-        )}
-
-        <section className="empty:hidden" aria-label={assistantOn ? 'Records found' : 'Answer'} aria-live="polite" aria-busy={answer.loading}>
-          {question === '' ? null : answer.loading ? (
-            <SkeletonList count={2} label="Looking through the records" />
-          ) : answer.error ? (
-            <ErrorPanel title="The question could not be answered" message={answer.error.message} onRetry={answer.reload} />
-          ) : answer.data ? (
-            <Answer answer={answer.data} prescribers={prescribers} chips={chips} onAsk={ask} />
-          ) : null}
-        </section>
-
+        {showReply ? (
+          <>
+            <p ref={resultStart} tabIndex={-1} className="max-w-[92%] scroll-mt-24 self-end rounded-card rounded-br-sm bg-teal px-5 py-3 text-[18px] text-white outline-none [overflow-wrap:anywhere]">{question}</p>
+            <AssistantPart key={`${pid}:${location.key}`} profileId={pid} question={question} lookup={lookup} hasResults={!!answer.data?.understood}>
+              {localResults}
+            </AssistantPart>
+            <Button variant="secondary" onClick={() => {
+              input.current?.focus();
+              input.current?.scrollIntoView?.({ block: 'center' });
+            }}>Ask another question</Button>
+          </>
+        ) : localResults}
+        {question && suggestions}
         <footer className="text-center text-secondary text-ink-3">{ASK_FOOTER}</footer>
       </div>
     </div>
+  );
+}
+
+function AssistantOffer({ offerRef, onDecline }: { offerRef: RefObject<HTMLElement | null>; onDecline: () => void }) {
+  const allow = useServiceAction((s) => s.settings.setAssistantAllowed(true));
+  return (
+    <section ref={offerRef} tabIndex={-1} aria-labelledby="assistant-offer" className="scroll-mt-24 border-t border-line pt-5 outline-none">
+      <h2 id="assistant-offer" className="flex items-center gap-2 text-[19px] font-semibold">
+        <Sparkles aria-hidden className="size-5 text-teal" />
+        Get an answer with AI?
+      </h2>
+      <p className="mt-2 leading-relaxed text-ink-2">Google Gemini will receive your question, medicines, allergies and details from this profile’s records.</p>
+      <p className="mt-2 text-ink-2">Your choice applies to all profiles on this device. Turn off AI here anytime.</p>
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+        <Button loading={allow.pending} onClick={() => void allow.run()}>Allow and ask</Button>
+        <Button variant="secondary" disabled={allow.pending} onClick={onDecline}>Search this device only</Button>
+      </div>
+    </section>
   );
 }
 
@@ -74,86 +140,158 @@ export function AskScreen() {
 type AssistantState = { status: 'loading' } | { status: 'done'; answer: AssistantAnswer } | { status: 'error'; error: ServiceError };
 
 /** One call per question: the answer is not refreshed when other data changes, so nothing is sent twice. */
-function AssistantPart({ profileId, question, allowed }: { profileId: string; question: string; allowed: boolean }) {
+function AssistantPart({ profileId, question, lookup, hasResults, children }: {
+  profileId: string;
+  question: string;
+  lookup?: AskAnswer;
+  hasResults: boolean;
+  children: ReactNode;
+}) {
   const services = useServices();
-  // The records leave the device while the assistant answers: the banner says so (stable callback).
   const { run: whileSending } = useCloudNotice();
+  const routine = useServiceQuery((s) => s.routine.list(profileId), [profileId]);
   const [state, setState] = useState<AssistantState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  const allow = useServiceAction((s) => s.settings.setAssistantAllowed(true));
 
   useEffect(() => {
-    if (!allowed) return;
     let live = true;
-    whileSending(ASSISTANT_SENDING, () => services.records.askAssistant(profileId, question)).then(
-      (answer) => live && setState({ status: 'done', answer }),
-      (err: unknown) => live && setState({ status: 'error', error: toServiceError(err) }),
-    );
+    // Strict Mode replays effects on mount. Only the still-mounted effect may send records.
+    queueMicrotask(() => {
+      if (!live) return;
+      void whileSending(ASSISTANT_SENDING, () => services.records.askAssistant(profileId, question)).then(
+        (answer) => live && setState({ status: 'done', answer }),
+        (err: unknown) => live && setState({ status: 'error', error: toServiceError(err) }),
+      );
+    });
     return () => {
       live = false;
     };
-  }, [services, whileSending, profileId, question, allowed, attempt]);
+  }, [services, whileSending, profileId, question, attempt]);
 
-  if (!allowed) {
-    return (
-      <section aria-labelledby="assistant-offer" className="border-y border-line py-5">
-        <h2 id="assistant-offer" className="flex items-center gap-2 font-sans text-[18px] font-semibold">
-          <Sparkles aria-hidden className="size-5 text-ink-3" />
-          Ask the AI assistant too?
-        </h2>
-        <p className="mt-1 text-ink-2">Sends the records that match to an AI model. It quotes them and never advises. Change this in Settings.</p>
-        <Button className="mt-4" variant="secondary" loading={allow.pending} onClick={() => void allow.run()}>Allow and ask</Button>
-      </section>
-    );
-  }
+  const failed = state.status === 'error';
+  const useDevice = failed && hasResults;
+  const retry = (
+    <Button size="sm" variant="secondary" onClick={() => {
+      setState({ status: 'loading' });
+      setAttempt((n) => n + 1);
+    }}>Try again</Button>
+  );
 
   return (
-    <section aria-labelledby="assistant-title" aria-live="polite" aria-busy={state.status === 'loading'}>
-      <h2 id="assistant-title" className="flex items-center gap-2 text-secondary font-semibold text-ink-3">
-        <Sparkles aria-hidden className="size-4" />
-        Assistant
-      </h2>
-      {state.status === 'loading' ? (
-        <SkeletonList count={1} label="Asking the assistant" />
-      ) : state.status === 'error' ? (
-        state.error.code === 'not_configured' ? (
-          <p className="mt-2 text-ink-2">The assistant is not available on this copy of CareVault. The records found are below.</p>
+    <>
+      <section aria-labelledby="assistant-title" aria-live="polite" aria-busy={state.status === 'loading' && !lookup} className="rounded-card rounded-tl-sm border border-line bg-surface p-5 shadow-card md:p-6">
+        <h2 id="assistant-title" className="flex items-center gap-2 font-semibold text-teal-ink">
+          <Sparkles aria-hidden className="size-5" />
+          Assistant
+        </h2>
+        {lookup ? (
+          <RecordReply lookup={lookup} state={state} />
+        ) : useDevice ? (
+          <div className="mt-3">{children}</div>
+        ) : state.status === 'loading' ? (
+          <p className="mt-2 text-ink-2">Looking through the records…</p>
+        ) : failed ? (
+          state.error.code === 'not_found' ? (
+            <p className="mt-2">There are no records to answer from yet. <Link className="font-semibold text-teal underline" to="/records/add">Add a record</Link></p>
+          ) : (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-ink-2">I couldn’t reach the AI service. You can try again or search this device.</p>
+              {retry}
+            </div>
+          )
         ) : (
-          <ErrorPanel className="mt-2" title="The assistant could not answer" message={state.error.message} onRetry={() => { setState({ status: 'loading' }); setAttempt((n) => n + 1); }} />
-        )
-      ) : (
-        <AssistantReply answer={state.answer} />
-      )}
-    </section>
+          <AssistantReply answer={state.answer} medicines={routine.data ?? []} />
+        )}
+        {useDevice && state.error.code !== 'not_found' && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-secondary text-ink-3">
+            <span>From this device · AI couldn’t reply</span>
+            {retry}
+          </div>
+        )}
+      </section>
+      {!lookup && !useDevice && (failed ? children : (
+        <details className="group">
+          <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 font-semibold text-teal-ink">
+            <ChevronRight aria-hidden className="size-5 group-open:rotate-90" />
+            View search results from this device
+          </summary>
+          {children}
+        </details>
+      ))}
+    </>
   );
 }
 
-export function AssistantReply({ answer: a }: { answer: AssistantAnswer }) {
+// The links are available as soon as the device finds them. A slow or failed AI
+// summary can never hide a matching document or change which links are shown.
+function RecordReply({ lookup, state }: { lookup: AskAnswer; state: AssistantState }) {
+  const { prescribers } = useProfile();
+  const hits = lookup.documents;
+  const doctor = prescribers.find((p) => p.id === lookup.query?.prescriberId);
+  const prescriptions = lookup.query?.kinds?.[0] === 'prescription';
+  const noun = prescriptions ? 'prescription' : 'record';
+  const localText = hits.length
+    ? `I found ${hits.length} ${noun}${hits.length === 1 ? '' : 's'}${doctor ? ` from ${doctor.name}` : ''}.`
+    : 'I couldn’t find any matching records on this device.';
+  const summary = state.status === 'done' && !state.answer.withheld && state.answer.documents.length
+    ? state.answer.text : '';
+  return (
+    <div className="mt-2">
+      <p className="text-[18px] leading-relaxed text-ink">{summary || localText}</p>
+      {hits.length > 0 && (
+        <ul aria-label="Records found" className="mt-4 flex flex-col gap-2">
+          {hits.map(({ document: d }) => (
+            <li key={d.id}>
+              <Link to={`/records/${d.id}`} className={resultLink}>
+                <span className="flex min-w-0 items-start gap-3">
+                  <FileText aria-hidden className="mt-0.5 size-5 shrink-0 text-teal" />
+                  <span className="min-w-0">
+                    <span className="block font-semibold text-ink">{d.title}</span>
+                    <span className="block text-ink-2">{d.clinicalDate ? formatDate(d.clinicalDate) : 'Date not known'}</span>
+                    {d.facility && <span className="block text-secondary text-ink-3">{d.facility}</span>}
+                  </span>
+                </span>
+                <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {state.status === 'loading' && hits.length > 0 && <p role="status" className="mt-3 text-secondary text-ink-3">Preparing a summary…</p>}
+    </div>
+  );
+}
+
+function AssistantReply({ answer: a, medicines }: { answer: AssistantAnswer; medicines: RoutineMedicine[] }) {
   return (
     <div className="mt-2 flex flex-col gap-4">
       {a.withheld ? (
         <p className="text-ink-2">The model&rsquo;s words read like advice, so they are not shown. Here is what the records say.</p>
       ) : a.text ? (
-        <p className="text-[18px] text-ink">{a.text}</p>
+        <p className="whitespace-pre-line text-[18px] leading-relaxed text-ink">{a.text}</p>
       ) : null}
 
       {a.quotes.length > 0 && (
         <ul aria-label="What the prescriptions say" className="flex flex-col divide-y divide-line border-y border-line">
-          {a.quotes.map((q) => (
-            <li key={`${q.medicineId ?? q.productName}:${q.documentId ?? ''}`} className="py-3">
-              <p className="font-semibold text-ink">
-                {q.medicineId ? <Link to={`/passport/medicines/${q.medicineId}`} className="underline-offset-4 hover:underline">{q.productName}</Link> : q.productName}
-              </p>
-              <p className="text-ink">&ldquo;{q.instruction}&rdquo;</p>
-              <p className="text-secondary text-ink-3">
-                {q.documentId ? (
-                  <Link to={`/records/${q.documentId}`} className="font-semibold text-teal underline underline-offset-4 hover:text-teal-ink">
-                    {[q.prescriberName, q.documentDate ? formatDate(q.documentDate) : null].filter(Boolean).join(' · ') || q.documentTitle || 'The prescription'}
-                  </Link>
-                ) : 'As reported, no prescription added'}
-              </p>
-            </li>
-          ))}
+          {a.quotes.map((q) => {
+            const medicine = medicines.find((m) => m.id === q.medicineId);
+            return (
+              <li key={`${q.medicineId ?? q.productName}:${q.documentId ?? ''}`} className="py-3">
+                <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
+                  {q.medicineId ? <Link to={`/passport/medicines/${q.medicineId}`} className="underline-offset-4 hover:underline">{q.productName}</Link> : q.productName}
+                  {medicine && (medicine.status !== 'taking' || medicine.legacyReviewPending) && <Pill spec={statusPill(medicine)} />}
+                </p>
+                {q.instruction && <p className="text-ink">&ldquo;{q.instruction}&rdquo;</p>}
+                <p className="text-secondary text-ink-3">
+                  {q.documentId ? (
+                    <Link to={`/records/${q.documentId}`} className="font-semibold text-teal underline underline-offset-4 hover:text-teal-ink">
+                      {[q.prescriberName, q.documentDate ? formatDate(q.documentDate) : null].filter(Boolean).join(' · ') || q.documentTitle || 'The prescription'}
+                    </Link>
+                  ) : 'As reported, no prescription added'}
+                </p>
+              </li>
+            );
+          })}
         </ul>
       )}
 
@@ -192,7 +330,12 @@ export function AssistantReply({ answer: a }: { answer: AssistantAnswer }) {
   );
 }
 
-function QuestionForm({ initial, onAsk }: { initial: string; onAsk: (text: string) => void }) {
+function QuestionForm({ inputRef, initial, another, onAsk }: {
+  inputRef: RefObject<HTMLInputElement | null>;
+  initial: string;
+  another: boolean;
+  onAsk: (text: string) => void;
+}) {
   const [text, setText] = useState(initial);
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -201,20 +344,22 @@ function QuestionForm({ initial, onAsk }: { initial: string; onAsk: (text: strin
   return (
     <form role="search" aria-label="Ask a question" onSubmit={submit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
       <label className="flex min-w-0 flex-1 flex-col gap-2">
-        <span className="font-semibold text-ink">Your question</span>
+        <span className="font-semibold text-ink">{another ? 'Ask another question' : 'Your question'}</span>
         <span className="relative">
           <Search aria-hidden className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-ink-3" />
           <input
+            ref={inputRef}
             type="search"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Latest lipid profile"
+            placeholder="Type your question here"
+            maxLength={500}
             autoComplete="off"
             className="min-h-12 w-full rounded-button border border-line-strong bg-surface pl-11 pr-2 text-body-sm sm:pr-4 text-ink placeholder:text-ink-3 focus:border-teal focus:outline-none focus:ring-2 focus:ring-teal/30"
           />
         </span>
       </label>
-      <Button type="submit" icon={<ArrowRight aria-hidden className="size-5" />}>Ask</Button>
+      <Button type="submit" disabled={!text.trim()} icon={<ArrowRight aria-hidden className="size-5" />}>Ask</Button>
     </form>
   );
 }
@@ -227,7 +372,7 @@ function Chips({ chips, onAsk, className }: { chips: string[]; onAsk: (text: str
           <button
             type="button"
             onClick={() => onAsk(c)}
-            className="flex min-h-11 w-full items-center justify-between gap-3 rounded-button border border-line bg-surface-muted px-3 py-2 text-left text-secondary font-medium text-teal-ink transition-colors hover:border-teal hover:bg-teal-tint focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
+            className="flex min-h-11 w-full items-center justify-between gap-3 rounded-button border border-line bg-surface-muted px-3 py-2 text-left font-medium text-teal-ink transition-colors hover:border-teal hover:bg-teal-tint focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
           >
             {c}
             <ArrowUpRight aria-hidden className="size-4 shrink-0" />
@@ -248,7 +393,7 @@ function Answer({ answer: a, prescribers, chips, onAsk }: { answer: AskAnswer; p
           <MessageCircleQuestion aria-hidden className="mt-0.5 size-5 shrink-0 text-ink-3" />
           <span>
             {NOT_UNDERSTOOD}{' '}
-            {/* Two of the examples, inline: the full set is just above. */}
+            {/* Two of the examples, inline: the full set is below. */}
             {chips.slice(0, 2).map((c, i) => (
               <span key={c}>
                 {i > 0 && ' or '}
@@ -268,7 +413,7 @@ function Answer({ answer: a, prescribers, chips, onAsk }: { answer: AskAnswer; p
     <div className="flex flex-col gap-4">
       <div>
         <p className="text-secondary font-semibold text-ink-3">{lookingFor(a.interpretedAs)}</p>
-        <p className="mt-1 text-[18px] text-ink">{a.text}</p>
+        <p className="mt-1 whitespace-pre-line text-[18px] leading-relaxed text-ink">{a.text}</p>
       </div>
 
       {a.kind === 'documents' && a.documents.length > 0 && (
