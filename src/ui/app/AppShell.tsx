@@ -1,3 +1,4 @@
+import { Info } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useEffect, useRef } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
@@ -73,22 +74,23 @@ export function AppShell() {
               )
             } />
         </div>
-        <div className="flex h-[72px] items-center justify-between border-b border-line bg-surface px-5 md:hidden">
+        <div className="flex h-16 items-center justify-between border-b border-line bg-surface px-5 md:hidden">
           <Link to="/" className="inline-flex min-h-11 items-center rounded-button">
             <Logo />
           </Link>
           {loading ? <Skeleton className="h-12 w-28 rounded-full" /> : switcher(true)}
         </div>
         <CloudNotice message={cloud.message} />
-        {profile && isSampleProfile(profile.id) && (
-          <p className="border-b border-line bg-blue-tint px-5 py-1.5 text-center text-secondary text-blue-ink">
-            {profile.name} is an invented example. Their records are dated as of a demo date, {formatLongDate(SAMPLE_TODAY)}; the week grid shows the real date.
-          </p>
-        )}
       </header>
+      {profile && isSampleProfile(profile.id) && (
+        <p data-print-hide className="flex items-start justify-center gap-2 border-b border-line bg-teal-tint/60 px-5 py-2 text-min text-teal-ink">
+          <Info aria-hidden className="mt-px size-4 shrink-0" />
+          <span><strong className="font-semibold">Sample profile.</strong> {profile.name} is fictional. Records use {formatLongDate(SAMPLE_TODAY)}. The medicine schedule uses today’s date.</span>
+        </p>
+      )}
 
       {/* Bottom padding clears the phone tab bar and the home indicator, so the last card is never hidden. */}
-      <main id="main" tabIndex={-1} className="flex-1 pb-[calc(7rem+env(safe-area-inset-bottom))] outline-none md:pb-16 print:pb-0">
+      <main id="main" tabIndex={-1} className="flex-1 pb-[calc(7rem+env(safe-area-inset-bottom))] outline-none md:pb-10 print:pb-0">
         {loading ? (
           <div className="page-gutter py-8 md:py-12">
             <Skeleton className="mb-6 h-10 w-2/3 max-w-md" />
@@ -105,7 +107,7 @@ export function AppShell() {
             <Outlet />
           </motion.div>
         )}
-        <footer data-print-hide className="page-gutter mt-12 border-t border-line pt-4 text-secondary text-ink-3 print:hidden">
+        <footer data-print-hide className="page-gutter mt-8 text-center text-min text-ink-3 print:hidden">
           CareVault lists what you enter and confirm. It is not medical advice.
         </footer>
       </main>

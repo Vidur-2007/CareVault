@@ -25,7 +25,7 @@ export interface ReadingDepsV2 {
   cloud(image: Blob, page?: number): Promise<CloudCandidate>;
 }
 
-export function defaultReadingDepsV2(fetcher?: typeof fetch, accessCode: () => Promise<string | null> = async () => null): ReadingDepsV2 {
+export function defaultReadingDepsV2(fetcher?: typeof fetch): ReadingDepsV2 {
   let engines: Promise<OcrEngineV2[]> | null = null;
   return {
     pdfPages: (file) => readPdfPages(file),
@@ -33,7 +33,7 @@ export function defaultReadingDepsV2(fetcher?: typeof fetch, accessCode: () => P
     // Tesseract.js only: all its files are served by this app (see ocr.ts). PaddleOCR.js would fetch
     // its models from another company's server; it stays in the developer benchmark.
     engines: () => (engines ??= Promise.resolve([createTesseractEngineV2()])),
-    cloud: async (image, page) => extractInCloud(image, fetcher, page, await accessCode()),
+    cloud: async (image, page) => extractInCloud(image, fetcher, page),
   };
 }
 

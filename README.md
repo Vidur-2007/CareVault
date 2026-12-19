@@ -30,7 +30,7 @@ Collect a record → read it on the device → you check what matters
 - **Possible conflicts.** Places where two sources disagree: the same medicine recorded twice with different strengths, two doctors writing the same medicine differently, two values for one test on one day, or one report filed twice. Both sources are shown; you decide.
 - **Second-opinion package.** A printable summary for another doctor, with your question, the essentials, medicines, results, every prescription, and the reports you choose (their originals download one by one).
 - **Glossary.** Abbreviations seen on prescriptions and reports (TDS, HbA1c, mg/dL…) in plain words, on each record and as a searchable page. Results are also compared with the patient's own earlier results (average, range and usual spread), described without judging.
-- **Find things.** Search by test, doctor, place and date, or ask in plain words ("latest lipid profile"). Answers come from fixed rules over your records; there is no language model.
+- **Find things.** Search by test, doctor, place and date, or ask in plain words ("latest lipid profile"). Ask searches the open profile on your device. With permission, Gemini can also answer questions about the records.
 - **Several people.** Each profile is separate: records, routine, passports and share links never cross. Each visit starts on a profile chooser ("Who are you looking after today?"): tap a person to open their records, and "All profiles" in the profile menu leads back. There are no accounts or passwords; the data stays on the device, except in the four cases under Privacy below.
 
 ## The first release story
@@ -73,7 +73,7 @@ They leave the device in exactly four cases, each behind an explicit action and 
 | When | What leaves the device | Safeguards |
 | --- | --- | --- |
 | **Cloud reading of one page** | That one page, only when it was too hard to read on the device | Off by default: you are asked each time. It can be set to "send without asking" in Settings; a notice still shows on every send. The server forwards the page to the reader and stores nothing. Every value read is still checked by you. |
-| **The Ask assistant** | The records of the open profile that match the question (medicines, their change history, prescription lines, checked lab values, allergies and conditions), as short text | Off by default, with its own switch in Settings, separate from cloud reading. Needs the same access code. The server forwards them to the model and stores nothing. The model's words are shown only if they do not read as advice to start, stop or change a medicine; the quotes, links and duplicate-ingredient notes are built on the device from the records themselves. |
+| **The Ask assistant** | For direct document lookups, the question and matching record details such as dates, test names, clinics and doctors. Other questions may include current and uncertain medicines, allergies and selected records. | Choose **Allow and ask** in Ask to use Google Gemini, or **Search this device only**. Consent applies across profiles on this device and is separate from cloud reading. Use **Turn off AI** in Ask to withdraw it. CareVault's server forwards the request without saving it. The model's words are shown only if they do not read as advice to start, stop or change a medicine; the quotes, links and duplicate-ingredient notes are built on the device from the records themselves. |
 | **Gmail import** | Read-only requests from this browser to Google's Gmail API, returning the report PDFs you choose | Read-only access for this session only. The token stays in the browser's memory. Nothing passes through CareVault's server. |
 | **Sharing for a visit** | One passport snapshot and the reports you tick (to start with, those chosen for the planned visit, or the last 12 months when no visit is planned or none are chosen for it): the values read from them and checked, and their prescription lines. All **encrypted on the device first** (AES-GCM). Original photos and PDFs never leave the phone. | The key is only in the link after `#`, which browsers never send to a server. The server stores ciphertext it cannot read, at most 200 KB per link; the size is shown before the link is made. Links last 1, 3 or 7 days and can be turned off. |
 
@@ -103,13 +103,15 @@ npm run dev:server   # the API on http://localhost:8787
 npm run dev          # the app; /api is proxied to the server
 ```
 
-The app works without any keys. Cloud reading, the Ask assistant, sharing and Gmail import need their settings in `.env` (`GEMINI_API_KEY`, `GEMINI_MODEL`, `EXTRACT_ACCESS_CODE`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `VITE_GOOGLE_CLIENT_ID`). Without them those features say they are not set up, and everything else keeps working. On your own machine, `SHARE_STORE=local` makes share links work without Supabase: they are kept in `.carevault-local/shares.json`, which git ignores. Never commit a real `.env`.
+The app works without any keys. Cloud reading, the Ask assistant, sharing and Gmail import need their settings in `.env` (`GEMINI_API_KEY`, `GEMINI_MODEL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `VITE_GOOGLE_CLIENT_ID`). Without them those features say they are not set up, and everything else keeps working. On your own machine, `SHARE_STORE=local` makes share links work without Supabase: they are kept in `.carevault-local/shares.json`, which git ignores. Never commit a real `.env`.
+
+For local use, set `GEMINI_API_KEY` and `GEMINI_MODEL` on the server and leave `EXTRACT_ACCESS_CODE` empty. Use the app on localhost with the API on the same origin or through the local Vite proxy. The server checks the loopback connection and browser request headers. This mode assumes a trusted computer. Keep local development servers private.
 
 **Production build:** `npm run build`, then `npm start` serves the app and the API on `PORT` (default 8787).
 
 **Before putting it on the internet:**
 
-- `EXTRACT_ACCESS_CODE` (12 characters or more) is required for cloud reading and the Ask assistant (`POST /api/ask`, same Gemini key and model): each call costs money, so the server refuses anyone without the code. Each person enters it once in Settings, under Cloud reading.
+- For hosted AI, set a random `EXTRACT_ACCESS_CODE` of at least 12 characters on the server and the authenticated reverse proxy. Keep the upstream private. The proxy must strip any incoming `x-access-code` and add the secret only on authorized requests to `POST /api/ask` and `POST /api/extract`. Never expose it to browsers or set it in a `VITE_` variable. Deployments that previously used patient-entered codes need this proxy configuration before upgrading.
 - The assistant shares the cloud-reading limits: `EXTRACT_PER_HOUR` and `EXTRACT_PER_DAY` count questions and pages together.
 - `TRUSTED_PROXIES` is the number of proxies in front of the server (usually 1 on a hosting platform). Left out, the `x-forwarded-for` header is ignored and the limits count the address that connects.
 - `EXTRACT_PER_HOUR` (per caller, default 30) and `EXTRACT_PER_DAY` (everyone together, default 300) bound the cost of cloud reading.

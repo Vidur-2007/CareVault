@@ -7,6 +7,7 @@ import { cx } from '../lib/cx';
 export interface FoldProps {
   id: string;
   title: string;
+  icon?: ReactNode;
   /** Shown beside the title even when closed: '2', or a pill. */
   badge?: ReactNode;
   open?: boolean;
@@ -14,11 +15,12 @@ export interface FoldProps {
   className?: string;
 }
 
-export function Fold({ id, title, badge, open, children, className }: FoldProps) {
+export function Fold({ id, title, icon, badge, open, children, className }: FoldProps) {
   return (
-    <details id={id} open={open} aria-labelledby={`${id}-title`} className={cx('group scroll-mt-24 border-b border-line', className)}>
-      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 py-3 [&::-webkit-details-marker]:hidden">
-        <h2 id={`${id}-title`} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 font-sans text-card-sm font-semibold text-ink">
+    <details id={id} open={open} aria-labelledby={`${id}-title`} className={cx('group scroll-mt-24 border-b border-line last:border-b-0', className)}>
+      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 py-4 hover:[&_h2]:text-teal [&::-webkit-details-marker]:hidden">
+        {icon}
+        <h2 id={`${id}-title`} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 font-sans text-card-sm font-semibold text-ink">
           {title}
           {badge}
         </h2>

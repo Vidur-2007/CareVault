@@ -26,6 +26,8 @@ export function useFocusTrap(container: RefObject<HTMLElement | null>, active: b
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        // Escape first dismisses a popup owned by the focused field.
+        if (e.target instanceof Element && e.target.matches('[role="combobox"][aria-expanded="true"]')) return;
         e.stopPropagation();
         escapeRef.current();
         return;

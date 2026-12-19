@@ -52,26 +52,26 @@ export function ProfileSwitcher({ profiles, current, onSelect, compact = false }
         aria-controls={menuId}
         aria-label={`Profile: ${current.name}, ${subtitle(current)}. Profile menu`}
         onClick={() => setOpen((o) => !o)}
-        className="flex min-h-12 items-center gap-3 rounded-full border border-line bg-surface py-1.5 pl-1.5 pr-4 text-left hover:bg-surface-muted"
+        className="flex min-h-11 items-center gap-2 rounded-button p-1 text-left transition-colors hover:bg-surface-muted md:gap-2.5"
       >
-        <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-blue-tint text-[13px] font-bold text-blue-ink">
+        <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-teal-tint text-[13px] font-bold text-teal-ink">
           {initials(current.name)}
         </span>
         {compact ? (
-          <span aria-hidden className="font-semibold text-ink">
+          <span aria-hidden className="max-w-[16vw] truncate text-secondary font-semibold text-ink md:max-w-20">
             {current.relation}
           </span>
         ) : (
-          <span aria-hidden className="flex items-baseline gap-2">
-            <span className="font-semibold text-ink">{current.name}</span>
-            <span className="text-secondary text-ink-3">{subtitle(current)}</span>
+          <span aria-hidden className="flex max-w-[128px] flex-col xl:max-w-44">
+            <span className="truncate text-secondary font-semibold text-ink">{current.name}</span>
+            <span className="truncate text-min text-ink-3">{subtitle(current)}</span>
           </span>
         )}
-        {!compact && <ChevronDown aria-hidden className={cx('size-4 text-ink-3 transition-transform', open && 'rotate-180')} />}
+        <ChevronDown aria-hidden className={cx('size-4 text-ink-3 transition-transform', open && 'rotate-180')} />
       </button>
 
       {open && (
-        <div id={menuId} className="absolute right-0 top-full z-40 mt-2 w-72 rounded-panel border border-line bg-surface p-2 shadow-overlay">
+        <div id={menuId} className="absolute right-0 top-full z-40 mt-2 max-h-[65dvh] w-72 max-w-[calc(100vw-2.5rem)] overflow-auto rounded-panel border border-line bg-surface p-2 shadow-overlay">
           <p className="px-3 pb-1 pt-2 text-secondary font-semibold text-ink-3">Switch profile</p>
           <ul>
             {profiles.map((p) => (

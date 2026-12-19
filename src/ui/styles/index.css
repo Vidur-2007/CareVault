@@ -1,72 +1,76 @@
 @import "tailwindcss";
 
-/* Design tokens from docs/specs/02-ui.spec.md section 3. */
+/* Shared palette for screen and print. Contrast tests read these tokens directly. */
 @theme {
   --color-*: initial;
   --color-white: #ffffff;
   --color-transparent: transparent;
   --color-current: currentColor;
 
-  --color-ground: #f2f6f6;
+  --color-paper: #fcfbf6;
+  --color-ground: #f6f8f5;
   --color-surface: #ffffff;
-  --color-surface-muted: #f7fafa;
-  --color-line: #dce5e6;
-  --color-line-strong: #9fb3b4;
-  --color-ink: #12302f;
-  --color-ink-2: #33504f;
-  --color-ink-3: #5b7372;
-  --color-teal: #0b6e6e;
-  --color-teal-dark: #0f3b3a;
-  --color-teal-tint: #ddf1ee;
-  --color-teal-ink: #0b5553;
-  --color-blue-tint: #e4effb;
-  --color-blue-ink: #174a7c;
-  --color-amber-tint: #fff3dc;
-  --color-amber-ink: #7a4a00;
-  --color-red-tint: #fde8e1;
-  --color-red-ink: #8a2c0d;
+  --color-surface-muted: #f5f8f6;
+  --color-line: #dce5df;
+  --color-line-strong: #a4b7ae;
+  --color-ink: #142f29;
+  --color-ink-2: #354f48;
+  --color-ink-3: #566d66;
+  --color-teal: #086c56;
+  --color-teal-dark: #103e35;
+  --color-teal-tint: #def2e9;
+  --color-teal-ink: #064f40;
+  --color-blue-tint: #eaf1fb;
+  --color-blue-ink: #294f7c;
+  --color-violet-tint: #f0ebfa;
+  --color-violet-ink: #52337d;
+  --color-amber-tint: #fff3df;
+  --color-amber-ink: #894914;
+  --color-red-tint: #ffebe6;
+  --color-red-ink: #9c3528;
   --color-red-line: #e9b8a6;
-  --color-grey-tint: #ebeff0;
-  --color-grey-ink: #33504f;
+  --color-grey-tint: #edf2ef;
+  --color-grey-ink: #354f48;
 
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: Georgia, "Times New Roman", serif;
   --font-heading: "Manrope", "Inter", ui-sans-serif, system-ui, sans-serif;
 
-  --text-page: 44px;
+  --text-page: 40px;
   --text-page--line-height: 1.15;
   --text-page-sm: 28px;
   --text-page-sm--line-height: 1.2;
-  --text-section: 26px;
+  --text-section: 24px;
   --text-section--line-height: 1.2;
   --text-section-sm: 22px;
   --text-section-sm--line-height: 1.25;
-  --text-card: 22px;
+  --text-card: 20px;
   --text-card--line-height: 1.3;
-  --text-card-sm: 19px;
+  --text-card-sm: 18px;
   --text-card-sm--line-height: 1.3;
-  --text-body: 17px;
+  --text-body: 16px;
   --text-body--line-height: 1.5;
   --text-body-sm: 16px;
   --text-body-sm--line-height: 1.5;
-  --text-secondary: 15px;
+  --text-secondary: 14px;
   --text-secondary--line-height: 1.45;
-  --text-pill: 14px;
+  --text-pill: 13px;
   --text-pill--line-height: 1.3;
   --text-min: 13px;
   --text-min--line-height: 1.4;
 
-  --radius-card: 24px;
-  --radius-card-sm: 20px;
-  --radius-panel: 16px;
-  --radius-button: 12px;
-  --radius-cta: 16px;
+  --radius-card: 18px;
+  --radius-card-sm: 15px;
+  --radius-panel: 12px;
+  --radius-button: 10px;
+  --radius-cta: 12px;
 
-  --shadow-card: 0 2px 10px rgba(18, 48, 47, 0.05);
-  --shadow-cta: 0 8px 20px rgba(11, 110, 110, 0.22);
+  --shadow-card: 0 1px 2px #143d2d08, 0 4px 14px #143d2d05;
+  --shadow-cta: 0 2px 4px #123e2f18, inset 0 1px #ffffff20;
   --shadow-overlay: 0 18px 48px rgba(18, 48, 47, 0.18);
 
-  --container-content: 1240px;
-  --breakpoint-wide: 900px;
+  --container-content: 1160px;
+  --breakpoint-wide: 56.25rem;
 
   --animate-skeleton: skeleton-pulse 1.6s ease-in-out infinite;
 
@@ -87,7 +91,11 @@
     min-height: 100dvh;
   }
 
-  /* Page and section titles: Manrope 700. Card titles: Inter 600 (UI spec section 3, Type). */
+  h1 { letter-spacing: -0.04em; }
+  h2 { letter-spacing: -0.025em; }
+  h3, h4 { letter-spacing: -0.015em; }
+  h1, h2, h3, h4, p, dd { overflow-wrap: anywhere; }
+
   h1, h2 {
     @apply font-heading font-bold text-ink;
   }
@@ -96,10 +104,13 @@
     @apply font-sans font-semibold text-ink;
   }
 
+  button:enabled, summary { cursor: pointer; }
+  input, select, textarea { min-width: 0; }
+
   :focus-visible {
     outline: 3px solid var(--color-teal);
     outline-offset: 2px;
-    border-radius: 4px;
+    scroll-margin-block: 6rem;
   }
 
   ::selection {
@@ -112,8 +123,14 @@
   }
 }
 
+@layer components {
+  .section-title {
+    @apply font-display text-[36px] leading-[1.15] font-normal md:text-[46px];
+  }
+}
+
 @layer utilities {
-  /* Content is at most 1240 px wide; the gutter (20 phone / 40 desktop) sits outside it. */
+  /* Content is at most 1160 px wide; the gutter (20 phone / 40 desktop) sits outside it. */
   .page-gutter {
     @apply mx-auto w-full px-5 md:px-10;
     max-width: calc(var(--container-content) + 80px);

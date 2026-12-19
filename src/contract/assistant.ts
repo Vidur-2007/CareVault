@@ -29,7 +29,7 @@ export interface AskData {
 }
 
 const MAX_TEXT = 1_400;
-const MAX_CHUNKS = 60;
+export const MAX_CHUNKS = 60;
 const clip = (text: string) => (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}…` : text);
 const STATUS: Record<RoutineMedicine['status'], string> = {
   taking: 'reported as taken', uncertain: 'current use not confirmed', not_started: 'prescribed, not started', stopped: 'stopped',
@@ -41,6 +41,15 @@ const KIND: Record<DocumentRecord['kind'], string> = {
 
 const ingredientsOf = (m: Pick<RoutineMedicine, 'ingredients'>) =>
   m.ingredients.length === 0 ? 'not known' : m.ingredients.map((i) => (i.strength > 0 ? `${i.name} ${i.strength} ${i.unit}` : i.name)).join(', ');
+
+// A request to retrieve documents can use the device's exact search filters, including
+// doctor specialties and dates. Leave open-ended questions to the broader record search.
+export function isRecordLookup(question: string): boolean {
+  const text = question.trim().toLowerCase().replace(/\s+/g, ' ').replace(/^(?:show me |find |list )?(?:my |the )?/, '');
+  if (/\b(?:and|why|when|how|what|which|compare|explain|changes?|dose|instructions?)\b/.test(text)) return false;
+  return /^(?:all )?prescriptions? (?:from|by) .+/.test(text)
+    || /^(?:latest|last|first|newest|oldest|most recent) .*(?:report|profile|prescription|scan|test|result)s?[?.]?$/.test(text);
+}
 
 /** Every record of the person as a short text, with a stable short id. */
 export function buildChunks(data: AskData): AskChunk[] {
@@ -63,9 +72,10 @@ export function buildChunks(data: AskData): AskChunk[] {
 
   data.documents.forEach((d, i) => {
     const lines = data.lines.filter((l) => l.documentId === d.id).sort((a, b) => a.lineIndex - b.lineIndex);
+    const prescriber = data.prescribers.find((p) => p.id === d.prescriberId);
     const parts = [
       `${KIND[d.kind]} "${d.title}", dated ${d.clinicalDate ?? 'not known'}.`,
-      doctor(d.prescriberId) ? `Doctor: ${doctor(d.prescriberId)}.` : '',
+      prescriber ? `Doctor: ${[prescriber.name, prescriber.specialty].filter(Boolean).join(', ')}.` : '',
       d.facility ? `Place: ${d.facility}.` : '',
       d.testNames.length ? `Tests: ${d.testNames.join(', ')}.` : '',
       lines.length ? `Medicines on it: ${lines.map((l) => `${l.productName} (${ingredientsOf(l)}): "${l.instruction || 'no instruction'}"${l.verified ? '' : ' (not yet checked against the paper)'}`).join('; ')}.` : '',

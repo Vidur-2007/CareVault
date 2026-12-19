@@ -46,7 +46,7 @@ import { compositionUnknown } from './rules/composition';
 import { documentsText, normalizeQuestion, parseQuestion, questionsAnswer, routineAnswer, HINT } from './rules/ask';
 import { keptQuestions, planDecisions, rebuildWith } from './rules/decide';
 import { buildPassport, planSnapshot } from './rules/passport';
-import { assembleAnswer, buildChunks, pickChunks } from '../../contract/assistant';
+import { assembleAnswer, buildChunks, isRecordLookup, MAX_CHUNKS, pickChunks } from '../../contract/assistant';
 import { askInServer } from './ask/client';
 
 import { newestFirst, searchRecords } from './rules/search';
@@ -175,7 +175,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   const newId = options.newId ?? (() => crypto.randomUUID());
   const fetcher: typeof fetch = options.fetch ?? ((...args) => fetch(...args));
   const nowIso = () => clock().toISOString();
-  const reading = options.reading ?? defaultReadingDepsV2(fetcher, async () => (await repos.settings.get<string>(CLOUD_CODE_KEY)) || null);
+  const reading = options.reading ?? defaultReadingDepsV2(fetcher);
   const gmailTokens: TokenSource =
     options.gmailToken ?? createTokenSource({ clientId: (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_GOOGLE_CLIENT_ID });
 
@@ -1060,6 +1060,23 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         if ((await repos.settings.get<boolean>(ASSISTANT_KEY)) !== true) {
           throw new ServiceError('cloud_consent_required', 'Turn on the assistant first. It sends records to the server to answer.');
         }
+        // Reuse the same search as the device. "Cardiologist" may never occur in a
+        // prescription's text, while the prescriber's specialty identifies it exactly.
+        if (isRecordLookup(text)) {
+          const results = await services.records.ask(profileId, text);
+          if (results.kind === 'documents') {
+            const documents = results.documents.map((hit) => hit.document);
+            if (!documents.length) throw new ServiceError('not_found', results.text);
+            const data = {
+              documents, prescribers: await repos.prescribers.byProfile(profileId),
+              routine: [], events: [], lines: [], labs: [], health: [],
+            };
+            // For document retrieval the model only needs the matched record metadata.
+            const sent = buildChunks(data).slice(0, MAX_CHUNKS);
+            const reply = await askInServer(text, sent, fetcher);
+            return assembleAnswer({ question: text, reply, sent, data, duplicates: [] });
+          }
+        }
         const documents = await ownDocuments(profileId);
         const own = new Set(documents.map((d) => d.id));
         const routine = await repos.routine.byProfile(profileId);
@@ -1074,7 +1091,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         };
         const sent = pickChunks(text, buildChunks(data));
         if (sent.length === 0) throw new ServiceError('not_found', 'There are no records to answer from yet.');
-        const reply = await askInServer(text, sent, fetcher, (await repos.settings.get<string>(CLOUD_CODE_KEY)) || null);
+        const reply = await askInServer(text, sent, fetcher);
         return assembleAnswer({ question: text, reply, sent, data, duplicates: duplicateIngredientGroups(routine) });
       }),
 

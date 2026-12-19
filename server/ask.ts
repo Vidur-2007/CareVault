@@ -1,7 +1,7 @@
 // POST /api/ask: a question and a few of one person's records in, a short answer out, written by
 // the Gemini API. Only the device chooses which records to send, and only after the user agreed.
 // Nothing is stored and request bodies are never logged.
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { requireAiAccess, type AiAccess } from './aiAccess.ts';
 import { GoogleGenAI } from '@google/genai';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -21,7 +21,10 @@ export const ASK_INSTRUCTION = [
   'Never diagnose, never judge whether a treatment is right, and never add facts from medical knowledge.',
   'If two medicines in the records share an active ingredient, you may say so, quoting both.',
   'If the records do not answer the question, say that the records do not say.',
-  'Write at most 90 words, in plain language, without headings or lists.',
+  'Use short sentences and plain language. Write at most 60 words, with no headings or formatting.',
+  'For a general list of current medicines, give a short summary. Distinguish reported medicines from uncertain ones.',
+  'Include the record ID for every relevant medicine in usedRecordIds. The app shows the exact instructions and sources below your summary, so omit dosing details for this general question.',
+  'When asked to find records, name the doctor when known and give the dates in plain language, like 28 October 2026. Cite the matching document IDs. Leave out medicine instructions unless asked.',
   'usedRecordIds: the ids of the records your answer relies on.',
 ].join(' ');
 
@@ -53,12 +56,21 @@ export function askPrompt(question: string, records: AskRecord[]): string {
 }
 
 export function createGeminiAnswerer(apiKey: string, model: string): Answerer {
-  const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: ASK_TIMEOUT_MS } });
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      timeout: ASK_TIMEOUT_MS,
+      // One retry for a temporary provider failure. Never retry authentication or quota errors.
+      retryOptions: { attempts: 2, initialDelay: 0.5, maxDelay: 1, httpStatusCodes: [500, 502, 503, 504] },
+    },
+  });
   return async (question, records) => {
     const response = await ai.models.generateContent({
       model,
       contents: [{ role: 'user', parts: [{ text: askPrompt(question, records) }] }],
       config: {
+        // Both attempts share the same deadline.
+        abortSignal: AbortSignal.timeout(ASK_TIMEOUT_MS),
         systemInstruction: ASK_INSTRUCTION,
         responseMimeType: 'application/json',
         responseJsonSchema: ASK_SCHEMA,
@@ -80,20 +92,16 @@ const requestBody = z.object({
 });
 
 const answer = z.object({
-  answer: z.string().max(2_000),
+  answer: z.string().trim().min(1).max(2_000),
   usedRecordIds: z.array(z.string()).max(MAX_RECORDS),
 });
 
-export interface AskRouteOptions {
+export interface AskRouteOptions extends AiAccess {
   answerer: Answerer | null;
-  /** The same code as cloud reading: x-access-code. Without one, every request is refused. */
-  accessCode: string | null;
   /** Null when this caller may ask one more question, otherwise the seconds to wait. */
   budget?: (c: Context) => number | null;
   timeoutMs?: number;
 }
-
-const digest = (value: string) => createHash('sha256').update(value).digest();
 
 class TimedOut extends Error {}
 
@@ -106,16 +114,9 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-export function askRoutes({ answerer, accessCode, budget = () => null, timeoutMs = ASK_TIMEOUT_MS }: AskRouteOptions): Hono {
+export function askRoutes({ answerer, accessCode, localAi, budget = () => null, timeoutMs = ASK_TIMEOUT_MS }: AskRouteOptions): Hono {
   const app = new Hono();
-
-  app.use('*', async (c, next) => {
-    if (!answerer || !accessCode) return c.json({ error: 'The assistant is not set up on this server.' }, 503);
-    if (!timingSafeEqual(digest(c.req.header('x-access-code') ?? ''), digest(accessCode))) {
-      return c.json({ error: 'The assistant needs the access code of this server.' }, 401);
-    }
-    await next();
-  });
+  app.use('*', requireAiAccess({ accessCode, localAi }, Boolean(answerer)));
 
   app.post(
     '/',

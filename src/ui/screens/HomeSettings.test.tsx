@@ -10,11 +10,12 @@ import { App } from '../app/App';
 import { routes } from '../app/routes';
 import { isIosTab } from '../lib/device';
 import { formatDate, formatWeekdayDate } from '../lib/format';
+import { medicinesOn } from '../lib/medicinesOn';
 import { deviceToday } from '../lib/today';
 import { markGmailConnected } from '../lib/gmailSession';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
 import v1MockBackup from '../mock/v2/fixtures/v1-mock-backup.json';
-import { attentionAction, backupDue, historyDate, HOME_KINDS, homeItems, medicinesOn } from './home/homeText';
+import { attentionAction, backupDue, historyDate, HOME_KINDS, homeItems } from './home/homeText';
 
 const make = () => createMockServicesV2({ delayMs: 0, fail: () => null });
 
@@ -101,10 +102,10 @@ describe('Home', () => {
     const afterBreakfast = within(byTime).getByText('After breakfast').closest('div')!;
     expect(afterBreakfast).toHaveTextContent('Amlodipine 10 mg');
     expect(within(afterBreakfast).getByRole('link', { name: /Amlodipine 10 mg/ })).toHaveAttribute('href', `/passport/medicines/${IDS.medicines.amlodipine10}`);
-    // The two packs have no confirmed times: a small "Time not set" group.
-    const unset = within(today).getByRole('group', { name: 'Time not set' });
-    expect(within(unset).getByRole('link', { name: /Dolo 650/ })).toHaveAttribute('href', `/passport/medicines/${IDS.medicines.dolo650}#when`);
-    expect(within(unset).getByRole('link', { name: /Crocin Advance 500/ })).toBeInTheDocument();
+    const dolo = within(afterBreakfast).getByRole('link', { name: /Dolo 650/ });
+    expect(dolo).toHaveAttribute('href', `/passport/medicines/${IDS.medicines.dolo650}`);
+    expect(dolo).toHaveTextContent('Suggested time');
+    expect(within(today).queryByRole('group', { name: 'Time not set' })).toBeNull();
     // Not confirmed, so not given today.
     expect(today).not.toHaveTextContent('Atorvastatin');
     expect(today).not.toHaveTextContent(/Blood group|Allergies/);
@@ -282,16 +283,16 @@ describe('Home', () => {
     expect(attentionAction(fake('legacy_routine_review', 'y'), { relation: 'Myself' }).label).toBe('Choose the medicines I still take');
     expect(attentionAction(fake('possible_duplicate_ingredient', 'z'), { relation: 'Myself' })).toEqual({ label: 'Review the products', dialog: 'duplicates' });
 
-    const med = (id: string, schedule: RoutineMedicine['schedule']) => ({ id, productName: id, schedule }) as RoutineMedicine;
+    const med = (id: string, schedule: RoutineMedicine['schedule']) => ({ id, productName: id, schedule, instruction: '', dosesPerDay: null }) as RoutineMedicine;
     const daily = med('daily', { slots: ['after_breakfast', 'bedtime'], days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], asNeeded: false, confirmed: true });
     const mondays = med('mondays', { slots: ['after_breakfast'], days: ['mon'], asNeeded: false, confirmed: true });
     const sos = med('sos', { slots: [], days: [], asNeeded: true, confirmed: true });
     const guess = med('guess', { slots: ['bedtime'], days: ['mon'], asNeeded: false, confirmed: false });
     const none = med('none', null);
     const monday = medicinesOn([daily, mondays, sos, guess, none], '2026-12-14');
-    expect(monday.slots.map((x) => [x.slot, x.medicines.map((m) => m.id)])).toEqual([['after_breakfast', ['daily', 'mondays']], ['bedtime', ['daily']]]);
+    expect(monday.slots.map((x) => [x.slot, x.medicines.map((m) => m.id)])).toEqual([['after_breakfast', ['daily', 'mondays']], ['bedtime', ['daily', 'guess']]]);
     expect(monday.asNeeded.map((m) => m.id)).toEqual(['sos']);
-    expect(monday.unset.map((m) => m.id)).toEqual(['guess', 'none']);
+    expect(monday.unset.map((m) => m.id)).toEqual(['none']);
     expect(medicinesOn([daily, mondays], '2026-12-15').slots.map((x) => x.medicines.map((m) => m.id))).toEqual([['daily'], ['daily']]);
     expect(historyDate({ clinicalDate: null }, formatDate)).toBe('Date not known');
     expect(historyDate({ clinicalDate: '2026-11-13' }, formatDate)).toBe('13 Nov 2026');
@@ -349,7 +350,7 @@ describe('Settings', () => {
     expect(await screen.findByRole('region', { name: 'Doctors of Lakshmi Iyer' })).toBeInTheDocument();
   });
 
-  it('cloud reading, the assistant with its own switch, Gmail for this session, backup, and sample data', async () => {
+  it('cloud reading, Gmail for this session, backup, and sample data', async () => {
     const s = make();
     const connect = vi.spyOn(s.gmail, 'connect');
     const load = vi.spyOn(s.profiles, 'loadSampleProfile');
@@ -362,13 +363,8 @@ describe('Settings', () => {
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
     expect((await s.settings.get()).cloudReadingAllowed).toBe(true);
 
-    // Agreeing to cloud reading does not let Ask send records: that has its own switch.
-    const assistant = screen.getByRole('switch', { name: /Let Ask send records to the AI model/ });
-    expect(assistant).toHaveAttribute('aria-checked', 'false');
+    // Sending a document for reading never authorizes chat.
     expect((await s.settings.get()).assistantAllowed).toBe(false);
-    await userEvent.click(assistant);
-    await waitFor(() => expect(assistant).toHaveAttribute('aria-checked', 'true'));
-    expect((await s.settings.get()).assistantAllowed).toBe(true);
     expect(screen.getByRole('region', { name: 'About CareVault' })).toHaveTextContent('the Ask assistant');
 
     await userEvent.click(screen.getByRole('button', { name: 'Connect Gmail for this session' }));
@@ -440,15 +436,12 @@ describe('Settings', () => {
     expect(await s.profiles.list()).toEqual([]);
   });
 
-  it('saves and removes the cloud reading access code', async () => {
-    const s = make();
-    renderAt('/settings', s);
-    const cloud = await screen.findByRole('region', { name: 'Cloud reading' });
-    await userEvent.type(await within(cloud).findByLabelText('Access code'), 'a-long-test-code');
-    await userEvent.click(within(cloud).getByRole('button', { name: 'Save the code' }));
-    await waitFor(async () => expect((await s.settings.get()).cloudCodeSaved).toBe(true));
-    await userEvent.click(await within(cloud).findByRole('button', { name: 'Remove the code' }));
-    await waitFor(async () => expect((await s.settings.get()).cloudCodeSaved).toBe(false));
+  it('keeps technical access codes and assistant setup out of Settings', async () => {
+    renderAt('/settings', make());
+    await screen.findByRole('switch', { name: /Send hard-to-read pages/ });
+    expect(screen.queryByLabelText('Access code')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save the code' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: /Ask/ })).toBeNull();
   });
 
   it('helpers: the iPhone advice shows in a browser tab only', () => {

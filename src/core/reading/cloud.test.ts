@@ -78,7 +78,7 @@ describe('cloud client', () => {
     expect(await code(async () => Response.json({ error: 'x' }, { status: 503 }))).toBe('not_configured');
     const message = async (status: number) => extractInCloud(image, (async () => Response.json({ error: 'x' }, { status })) as unknown as typeof fetch).catch((e: ServiceError) => e.message);
     expect(await message(503)).toBe('Cloud reading is not set up on this server yet.');
-    expect(await message(401)).toContain('needs an access code');
+    expect(await message(401)).toContain('type the details');
     expect(await message(429)).toContain('too many requests just now');
     expect(await message(500)).toBe('The cloud reader ran into a problem on the server. Please try again in a minute.');
     // The dev proxy's own 502 (no JSON): the API server is not running.
@@ -91,9 +91,6 @@ describe('cloud client', () => {
     const untyped = ok(good);
     await extractInCloud(new Blob(['x']), untyped as unknown as typeof fetch);
     expect(((untyped.mock.calls[0] as unknown as [string, RequestInit])[1].headers as Record<string, string>)['x-access-code']).toBeUndefined();
-    const withCode = ok(good);
-    await extractInCloud(new Blob(['x']), withCode as unknown as typeof fetch, undefined, 'a-long-test-code');
-    expect((withCode.mock.calls[0] as unknown as [string, RequestInit])[1].headers).toMatchObject({ 'x-access-code': 'a-long-test-code' });
     expect(JSON.parse((untyped.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).mimeType).toBe('image/jpeg');
   });
 });

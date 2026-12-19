@@ -30,7 +30,7 @@ export function SegmentedControl<V extends string>({ label, options, value, onCh
   };
 
   return (
-    <div role="radiogroup" aria-label={label} className={cx('inline-flex rounded-button bg-grey-tint p-1', className)}>
+    <div role="radiogroup" aria-label={label} className={cx('inline-flex rounded-button border border-line bg-grey-tint p-1', className)}>
       {options.map((o, i) => {
         const selected = o.value === value;
         return (
@@ -46,8 +46,8 @@ export function SegmentedControl<V extends string>({ label, options, value, onCh
             onClick={() => onChange(o.value)}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={cx(
-              'inline-flex min-h-11 items-center gap-2 rounded-[9px] px-4 text-secondary font-semibold transition-colors',
-              selected ? 'bg-surface text-teal-ink shadow-card' : 'text-ink-2 hover:text-ink',
+              'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[7px] px-3 text-secondary font-semibold transition-colors',
+              selected ? 'bg-surface text-teal-ink shadow-sm' : 'text-ink-2 hover:text-ink',
             )}
           >
             {o.icon}

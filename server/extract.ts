@@ -1,6 +1,6 @@
 // POST /api/extract: one image in, structured fields out, read by the Gemini API.
 // Nothing is stored and request bodies are never logged.
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { requireAiAccess, type AiAccess } from './aiAccess.ts';
 import { GoogleGenAI } from '@google/genai';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -129,16 +129,12 @@ const answer = z.object({
   lines: z.array(z.unknown()),
 });
 
-export interface ExtractRouteOptions {
+export interface ExtractRouteOptions extends AiAccess {
   extractor: Extractor | null;
-  /** The code a caller must send in x-access-code. Without one, every request is refused. */
-  accessCode: string | null;
   /** Null when this caller may read one more page, otherwise the seconds to wait. */
   budget?: (c: Context) => number | null;
   timeoutMs?: number;
 }
-
-const digest = (value: string) => createHash('sha256').update(value).digest();
 
 class TimedOut extends Error {}
 
@@ -151,17 +147,9 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-export function extractRoutes({ extractor, accessCode, budget = () => null, timeoutMs = EXTRACT_TIMEOUT_MS }: ExtractRouteOptions): Hono {
+export function extractRoutes({ extractor, accessCode, localAi, budget = () => null, timeoutMs = EXTRACT_TIMEOUT_MS }: ExtractRouteOptions): Hono {
   const app = new Hono();
-
-  // Checked before the body is read: each page costs money, so only people with the code can send one.
-  app.use('*', async (c, next) => {
-    if (!extractor || !accessCode) return c.json({ error: 'Cloud reading is not set up on this server.' }, 503);
-    if (!timingSafeEqual(digest(c.req.header('x-access-code') ?? ''), digest(accessCode))) {
-      return c.json({ error: 'Cloud reading needs the access code of this server.' }, 401);
-    }
-    await next();
-  });
+  app.use('*', requireAiAccess({ accessCode, localAi }, Boolean(extractor)));
 
   app.post(
     '/',

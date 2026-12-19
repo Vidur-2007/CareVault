@@ -155,12 +155,12 @@ describe('add a record: the demo prescription and Check the values', () => {
 
     expect(await h1('Save the prescription')).toBeInTheDocument();
     expect(screen.getByText('Aspirin 75 mg')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Save prescription' }));
-    expect(await screen.findByText('Prescription saved. Nothing on the medicine list changed. Say now which of these medicines are really taken?')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save as current prescription' }));
+    expect(await screen.findByText('Prescription saved. 1 new medicine added to the current routine. Which earlier medicines should stay on the list?')).toBeInTheDocument();
 
     const id = router.state.location.pathname === '/records/add'
       ? (await services.documents.list(IDS.ramesh)).find((d) => d.clinicalDate === '2026-11-13')!.id : '';
-    expect(screen.getByRole('link', { name: 'Review changes' })).toHaveAttribute('href', `/records/${id}/review`);
+    expect(screen.getByRole('link', { name: 'Choose medicines to keep' })).toHaveAttribute('href', `/records/${id}/review`);
     const fields = await services.documents.fields(id);
     expect(fields.find((f) => f.lineIndex === 3 && f.field === 'strength')).toMatchObject({ status: 'user_corrected', value: '75', raw: '7? mg' });
     const lines = await services.prescriptions.lines(id);
@@ -168,8 +168,15 @@ describe('add a record: the demo prescription and Check the values', () => {
       ['Amlodipine 10 mg', true], ['Telmisartan 80 mg', true], ['Rosuvastatin 10 mg', true], ['Aspirin 75 mg', true],
     ]);
     expect((await services.documents.get(id)).state).toBe('filed');
-    // Saving never changed the routine.
-    expect((await services.routine.list(IDS.ramesh)).some((m) => m.productName.startsWith('Aspirin'))).toBe(false);
+    const routine = await services.routine.list(IDS.ramesh);
+    expect(routine.filter((m) => m.productName === 'Aspirin 75 mg')).toMatchObject([
+      { status: 'taking', sourceDocumentId: id, source: 'from_prescription' },
+    ]);
+    expect(routine.find((m) => m.id === IDS.medicines.telmisartan40)?.status).toBe('taking');
+    expect(routine.some((m) => m.productName === 'Telmisartan 80 mg')).toBe(false);
+    const review = await services.routine.proposalFor(id);
+    expect(review?.rows.find((r) => r.line?.productName === 'Aspirin 75 mg')?.decision).toBe('started');
+    expect(review?.rows.find((r) => r.kind === 'not_mentioned')?.decision).toBeNull();
 
     // "Not now" puts the review off; it stays reopenable from the record page.
     const dismiss = vi.spyOn(services.routine, 'dismiss');
@@ -190,11 +197,12 @@ describe('add a record: the demo prescription and Check the values', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save the checks and continue' }));
     expect(await h1('Save the prescription')).toBeInTheDocument();
     expect(screen.getByText('Aspirin 7? mg')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Save prescription' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save as current prescription' }));
     await screen.findByText(/Prescription saved/);
     const doc = (await services.documents.list(IDS.ramesh)).find((d) => d.clinicalDate === '2026-11-13')!;
     expect((await services.documents.fields(doc.id)).find((f) => f.lineIndex === 3 && f.field === 'strength')?.status).toBe('unknown');
     expect((await services.prescriptions.lines(doc.id)).find((l) => l.lineIndex === 3)?.verified).toBe(false);
+    expect((await services.routine.list(IDS.ramesh)).some((m) => m.productName.startsWith('Aspirin'))).toBe(false);
   });
 
   it('each medicine on the prescription gets its times: suggested from the paper, set here, and saved with the line', async () => {
@@ -221,7 +229,7 @@ describe('add a record: the demo prescription and Check the values', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Use these times' }));
     expect(screen.getByText('Before breakfast and bedtime, every day')).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Save prescription' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save as current prescription' }));
     await screen.findByText(/Prescription saved/);
     const doc = (await services.documents.list(IDS.ramesh)).find((d) => d.clinicalDate === '2026-11-13')!;
     const lines = await services.prescriptions.lines(doc.id);
