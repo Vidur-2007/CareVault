@@ -102,6 +102,26 @@ describe('parseLabLines', () => {
     ]);
   });
 
+  it('reads thousands commas, Indian grouping, and the units cumm, Pg, /HPF and mL/min/1.73m2', () => {
+    expect(rows('Total Leukocyte Count 12,000 cumm 4,000 - 11,000\nPlatelet count 1,50,000 /cumm 1,50,000 - 4,10,000')).toEqual([
+      ['Total Leukocyte Count', 12000, 'cumm', '4,000 - 11,000'],
+      ['Platelet count', 150000, '/cumm', '1,50,000 - 4,10,000'],
+    ]);
+    expect(rows('Mean Cell Haemoglobin, MCH 27.5 Pg 27 - 32\nPus cells 02 /HPF\nGFR Estimated 105 mL/min/1.73m2 >59')).toEqual([
+      ['Mean Cell Haemoglobin, MCH', 27.5, 'Pg', '27 - 32'],
+      ['Pus cells', 2, '/HPF', null],
+      ['GFR Estimated', 105, 'mL/min/1.73m2', '>59'],
+    ]);
+    expect(rows('P.D.W. 14 fL 9.6 - 15.2\nR.B.C. 01 /HPF')).toEqual([['P.D.W.', 14, 'fL', '9.6 - 15.2'], ['R.B.C.', 1, '/HPF', null]]);
+    expect(rows('Vitamin B12; Cyanocobalamin 711.00 pg/mL 211.00 - 911.00')).toEqual([['Vitamin B12; Cyanocobalamin', 711, 'pg/mL', '211.00 - 911.00']]);
+  });
+
+  it('does not save a value printed with > or < as a plain number, and does not read a decimal comma', () => {
+    // There is no field for "greater than"; saving 8 for ">8.00" would change what the report says.
+    expect(parseLabLines('T3, Total >8.00 ng/mL 0.60 - 1.81\nTSH <0.01 μIU/mL 0.35 - 5.50')).toEqual([]);
+    expect(parseLabLines('Haemoglobin 12,5 g/dL 12 - 15')).toEqual([]);
+  });
+
   it('skips a note under a table that happens to hold a number and a percent sign', () => {
     expect(parseLabLines('minimum between 6-10 pm . The variation is of the order of 50% . hence time of the day has')).toEqual([]);
     expect(parseLabLines('The test is repeated when the value is between 5 % and 6 %')).toEqual([]);
