@@ -100,6 +100,9 @@ describe('mock services v2: the sample case `expected` values', () => {
     expect(first.documents.map((h) => h.document.id)).toEqual([D.menon]);
     expect(first.text).toContain('earliest in CareVault');
     expect((await s.records.ask(IDS.ramesh, 'reports from September 2026')).documents.map((h) => h.document.id)).toEqual([D.ecg]);
+    // Values of a named test, as the core gives them (contract/askLabs.ts).
+    expect((await s.records.ask(IDS.ramesh, 'What was my last HbA1c?')).labs).toMatchObject({ unchecked: 1, results: [{ value: 7.3, takenOn: '2026-06-05' }] });
+    expect((await s.records.ask(IDS.ramesh, 'Latest LDL')).text).toBe('Latest checked LDL cholesterol: 112 mg/dL on 12 Nov 2026.');
     expect((await s.records.ask(IDS.ramesh, 'last 2 prescriptions')).documents).toHaveLength(2);
     expect((await s.records.ask(IDS.ramesh, 'what medicines is he on')).medicines).toHaveLength(6);
     const unknown = await s.records.ask(IDS.ramesh, 'is my blood pressure fine');

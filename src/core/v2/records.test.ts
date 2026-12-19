@@ -139,6 +139,27 @@ describe('ask', () => {
     expect(await ask("Show Lakshmi's TSH")).toMatchObject({ kind: 'clarify', documents: [], otherProfile: { id: IDS.lakshmi, name: 'Lakshmi Iyer' } });
   });
 
+  it('gives checked values of a named test with their dates and reports, never an unchecked value (R05–R08)', async () => {
+    const ask = (q: string) => services.records.ask(IDS.ramesh, q);
+    const last = await ask('What was my last HbA1c?');
+    expect(last.labs).toMatchObject({ analyte: 'HbA1c', unchecked: 1, results: [{ value: 7.3, unit: '%', takenOn: '2026-06-05', documentId: null }] });
+    expect(last.text).toMatch(/^Latest checked HbA1c: 7\.3% on 5 Jun 2026\. One more result was read from a report and not checked yet/);
+    expect(JSON.stringify(last)).not.toContain('7.1');
+    expect((await ask('Last three HbA1c results')).labs!.results.map((r) => r.takenOn)).toEqual(['2026-06-05', '2026-02-10', '2025-10-14']);
+    // The reports themselves: typed-in results are not reports.
+    expect((await ask('last three HbA1c reports')).labs).toBeUndefined();
+    // The value first, then the report it is on.
+    const ldl = await ask('Latest LDL');
+    expect(ldl).toMatchObject({
+      understood: true, kind: 'documents',
+      labs: { results: [{ value: 112, unit: 'mg/dL', takenOn: '2026-11-12', documentId: D.lipidProfile, documentTitle: 'Lipid profile' }] },
+    });
+    expect(ldl.text.split('\n')[0]).toBe('Latest checked LDL cholesterol: 112 mg/dL on 12 Nov 2026.');
+    expect(ids(ldl.documents)).toEqual([D.lipidProfile]);
+    // Only this person's results.
+    expect((await services.records.ask(IDS.lakshmi, 'Latest LDL')).labs).toBeUndefined();
+  });
+
   it('"first prescription with Metformin" is the earliest in CareVault, found from its lines', async () => {
     const answer = await services.records.ask(IDS.ramesh, 'first prescription with Metformin');
     expect(ids(answer.documents)).toEqual([D.menon]);

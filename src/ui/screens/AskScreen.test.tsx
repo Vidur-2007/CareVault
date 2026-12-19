@@ -415,6 +415,22 @@ describe('Ask: which one did you mean?', () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
+  it('shows checked values with their date and report, and only counts a value not checked yet', async () => {
+    renderAsk(make(), q('What was my last HbA1c?'));
+    const values = await screen.findByRole('list', { name: 'HbA1c results' });
+    expect(answer()).toHaveTextContent('Latest checked HbA1c: 7.3% on 5 Jun 2026. One more result was read from a report and not checked yet, so its value is not shown.');
+    expect(within(values).getAllByRole('listitem')).toHaveLength(1);
+    expect(values).toHaveTextContent('HbA1c 7.3%');
+    expect(values).toHaveTextContent('Typed in, no report attached');
+    expect(answer()).not.toHaveTextContent('7.1');
+  });
+
+  it('links a value to the report it was read from', async () => {
+    renderAsk(make(), q('Latest LDL'));
+    const values = await screen.findByRole('list', { name: 'LDL cholesterol results' });
+    expect(within(values).getByRole('link', { name: /LDL cholesterol 112 mg\/dL.*From Lipid profile/ })).toHaveAttribute('href', `/records/${D.lipidProfile}`);
+  });
+
   it('never searches another profile from this one', async () => {
     renderAsk(make(), q("Show Lakshmi's TSH"));
     expect(await within(await screen.findByRole('region', { name: 'Answer' })).findByText(/This looks like a question about Lakshmi Iyer/)).toBeInTheDocument();
