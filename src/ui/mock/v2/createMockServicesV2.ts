@@ -14,6 +14,7 @@
 // - "Today" is todayFor(profileId, device date): the sample profiles stay on 14 Nov 2026.
 // Reading scenarios are chosen by file name: see ./reading.ts.
 import { buildSharedReports, MAX_SHARE_CHARS, sealedChars, sharePayload, tooLargeMessage } from '../../../contract/visitShare';
+import { holdsMedicines } from '../../../contract/documentKinds';
 import type { CareVaultServices } from '../../../contract/services';
 import { SAMPLE_DOCUMENT_FILES, SAMPLE_TODAY } from '../../../contract/fixtures/sampleCase';
 import { todayFor } from '../../../contract/today';
@@ -235,7 +236,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
   /** The chosen reports of a profile, as they go into a link (contract/visitShare.ts). */
   const reportsFor = async (profileId: T.ID, ids: readonly T.ID[]) => {
     const documents = await services.documents.list(profileId);
-    const prescriptions = documents.filter((d) => d.kind === 'prescription' && ids.includes(d.id));
+    const prescriptions = documents.filter((d) => holdsMedicines(d.kind) && ids.includes(d.id));
     const lines = (await Promise.all(prescriptions.map((d) => services.prescriptions.lines(d.id)))).flat();
     return buildSharedReports({
       documents, lines, labs: await services.labs.list(profileId), prescribers: await services.profiles.prescribers(profileId),
@@ -400,7 +401,8 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         assertOwned(d);
         const input = clone(lines).sort((a, b) => a.lineIndex - b.lineIndex);
         const linesKey = JSON.stringify({ prescriberId, input: input.map((l) => ({ ...l, warnings: [] })) });
-        Object.assign(d, { kind: 'prescription' as const, prescriberId });
+        // A discharge summary keeps its kind: its medicines on discharge are saved like a prescription's.
+        Object.assign(d, { kind: holdsMedicines(d.kind) ? d.kind : ('prescription' as const), prescriberId });
 
         const existing = proposalsOf(documentId).at(-1);
         if (existing && existing.linesKey === linesKey) {

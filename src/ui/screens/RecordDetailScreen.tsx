@@ -2,6 +2,7 @@
 // match, pages read), edit, star, file and delete, Check the values, and for prescriptions
 // "Review changes to the current medicine list", which reopens a skipped or put-off review.
 import { ArrowLeft, CircleCheck, Pencil, Star, Trash2 } from 'lucide-react';
+import { holdsMedicines } from '../../contract/documentKinds';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { DocumentRecord, Profile } from '../../contract/types';
@@ -58,9 +59,12 @@ export function RecordDetailScreen() {
   const mine = doc.data && doc.data.profileId === profile!.id ? doc.data : null;
   const file = useOriginal(id, mine !== null);
   const isPrescription = mine?.kind === 'prescription';
-  const lines = useServiceQuery((s) => s.prescriptions.lines(id), [id, isPrescription], { enabled: isPrescription });
+  const isDischarge = mine?.kind === 'discharge_summary';
+  // A discharge summary's medicines on discharge are saved and reviewed like a prescription's.
+  const hasMedicines = mine ? holdsMedicines(mine.kind) : false;
+  const lines = useServiceQuery((s) => s.prescriptions.lines(id), [id, hasMedicines], { enabled: hasMedicines });
   const allDocs = useServiceQuery((s) => s.documents.list(profile!.id), [profile!.id, isPrescription], { enabled: isPrescription });
-  const review = useServiceQuery((s) => s.routine.proposalFor(id), [id, isPrescription], { enabled: isPrescription });
+  const review = useServiceQuery((s) => s.routine.proposalFor(id), [id, hasMedicines], { enabled: hasMedicines });
   const fields = useServiceQuery((s) => s.documents.fields(id), [id], { enabled: mine !== null });
   const toCheck = (fields.data ?? []).filter(isWaiting);
   const flagged = toCheck.filter((e) => e.status === 'needs_verification' && needsOwnAnswer(e)).length;
@@ -239,9 +243,9 @@ export function RecordDetailScreen() {
 
           {hasResults && <LabResultsSection doc={d} today={today} />}
 
-          {isPrescription && (
+          {(isPrescription || (isDischarge && (lines.data ?? []).length > 0)) && (
             <section aria-labelledby="rx-lines-title">
-              <SectionHeader id="rx-lines-title" level={2} title="Medicines on this prescription" />
+              <SectionHeader id="rx-lines-title" level={2} title={isDischarge ? 'Medicines on discharge' : 'Medicines on this prescription'} />
               {lines.loading ? (
                 <SkeletonList count={2} lines={1} label="Loading the medicines" />
               ) : lines.error ? (
@@ -264,7 +268,7 @@ export function RecordDetailScreen() {
             </section>
           )}
 
-          {isPrescription && !pending && !review.loading && !review.error && (lines.data ?? []).length > 0 && (
+          {hasMedicines && !pending && !review.loading && !review.error && (lines.data ?? []).length > 0 && (
             <section aria-labelledby="rx-review-title" className="rounded-panel bg-surface px-4 py-4">
               <h2 id="rx-review-title" className="font-sans text-card-sm font-semibold">Changes to the current medicine list</h2>
               {review.data ? (

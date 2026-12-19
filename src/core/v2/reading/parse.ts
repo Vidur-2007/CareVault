@@ -299,6 +299,36 @@ function dateFacts(text: string): { iso: string | null; raw: string | null; uncl
   return { iso: null, raw: odd ? odd.match(DATE_LIKE)![0] : null, unclear: odd !== undefined };
 }
 
+// The heading of the medicines a patient goes home with: "Medicines on discharge", "Discharge
+// medication", "Advice on discharge", "Treatment at discharge". The list runs to the next heading.
+const DISCHARGE_MEDICINES = /^\s*(?:(?:medicines?|medications?|drugs?|treatment|advice|prescription|rx)\s+(?:on|at|after)\s+discharge|discharge\s+(?:medicines?|medications?|drugs?|prescription|advice|treatment|rx))\b\s*[:.-]?\s*/i;
+const HEADING = /^\s*[A-Za-z][A-Za-z /&-]{2,40}:/;
+
+/** The medicine lines under a discharge summary's "Medicines on discharge" heading, page by page. */
+function dischargeLines(pages: ParsedPage[]): ParsedLine[] {
+  const lines: ParsedLine[] = [];
+  let inList = false;
+  for (const p of pages) {
+    for (const raw of p.text.split(/\r?\n/)) {
+      const heading = raw.match(DISCHARGE_MEDICINES);
+      if (heading) {
+        inList = true;
+        // "Medicines on discharge: Tab. Telma 40 1-0-0" has the first medicine on the heading line.
+        const rest = raw.slice(heading[0].length);
+        const first = rest.trim() ? prescriptionLine(p.page, rest) : null;
+        if (first) lines.push(first);
+        continue;
+      }
+      if (!inList || !raw.trim()) continue;
+      const line = prescriptionLine(p.page, raw);
+      if (line) lines.push(line);
+      // Another heading, or text that is not a medicine, ends the list.
+      else if (HEADING.test(raw) || lines.length > 0) inList = false;
+    }
+  }
+  return lines;
+}
+
 export function parsePages(pages: ParsedPage[]): ParsedDocument {
   const cleaned = pages.map((p) => ({ page: p.page, text: cleanOcrText(p.text) }));
   const text = cleaned.map((p) => p.text).join('\n');
@@ -306,6 +336,8 @@ export function parsePages(pages: ParsedPage[]): ParsedDocument {
   let lines: ParsedLine[] = [];
   if (kind === 'prescription') {
     lines = cleaned.flatMap((p) => p.text.split(/\r?\n/).map((l) => prescriptionLine(p.page, l)).filter((l): l is ParsedLine => l !== null));
+  } else if (kind === 'discharge_summary') {
+    lines = dischargeLines(cleaned);
   } else if (kind === 'other') {
     const line = packLine(cleaned);
     lines = line ? [line] : [];

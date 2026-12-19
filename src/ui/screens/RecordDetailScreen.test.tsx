@@ -97,6 +97,29 @@ describe('record detail: metadata and actions', () => {
     expect(within(section).getAllByText('Checked')).toHaveLength(3);
   });
 
+  it('lists the medicines on discharge of a discharge summary, and only when some were saved', async () => {
+    const services = createMockServicesV2({ delayMs: 0, fail: () => null });
+    const add = async () => (await services.documents.add(IDS.ramesh, new File([placeholderPdf(['Discharge Summary'])], 'discharge.pdf', { type: 'application/pdf' }), { source: 'upload' })).record;
+    const withMedicines = await add();
+    await services.documents.update(withMedicines.id, { kind: 'discharge_summary', title: 'Discharge summary', prescriberId: IDS.prescribers.rao, clinicalDate: '2026-11-10' });
+    await services.prescriptions.save(withMedicines.id, IDS.prescribers.rao, [
+      { lineIndex: 0, productName: 'Glycomet 500', ingredients: [{ name: 'metformin', strength: 500, unit: 'mg' }], form: 'tablet', dosesPerDay: 2, instruction: '1 tablet, twice a day', warnings: [] },
+    ]);
+    renderAt(`/records/${withMedicines.id}`, services);
+    const section = (await screen.findByRole('heading', { level: 2, name: 'Medicines on discharge' })).closest('section')!;
+    expect(await within(section).findByText('Glycomet 500')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Compare with/ })).toBeNull();
+  });
+
+  it('shows no medicines section for a discharge summary without saved medicines', async () => {
+    const services = createMockServicesV2({ delayMs: 0, fail: () => null });
+    const { record } = await services.documents.add(IDS.ramesh, new File([placeholderPdf(['Discharge Summary'])], 'discharge.pdf', { type: 'application/pdf' }), { source: 'upload' });
+    await services.documents.update(record.id, { kind: 'discharge_summary', title: 'Discharge summary', clinicalDate: '2026-11-10' });
+    renderAt(`/records/${record.id}`, services);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Discharge summary' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /^Medicines on/ })).toBeNull();
+  });
+
   it("never shows another profile's record", async () => {
     localStorage.setItem('cv.profileId', IDS.lakshmi);
     renderAt(`/records/${D.lipidProfile}`);

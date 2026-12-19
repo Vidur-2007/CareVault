@@ -442,3 +442,42 @@ describe('Check the values page', () => {
     expect(await screen.findByRole('heading', { name: /Retake the photo of pack/ })).toBeInTheDocument();
   });
 });
+
+describe('add a record: a discharge summary with medicines on discharge', () => {
+  it('asks for the doctor, then saves the medicines like a prescription and keeps the kind', async () => {
+    const services = createMockServicesV2({ delayMs: 0, fail: () => null });
+    const original = services.reading.read.bind(services.reading);
+    vi.spyOn(services.reading, 'read').mockImplementation(async (id, opts) => ({
+      ...(await original(id, opts)),
+      kind: 'discharge_summary',
+      title: 'Discharge summary',
+      clinicalDate: '2026-11-10',
+      prescriberName: 'Dr. Anita Varghese',
+      fields: [],
+      lines: [
+        { lineIndex: 0, productName: 'Glycomet 500', ingredients: [{ name: 'metformin', strength: 500, unit: 'mg' }], form: 'tablet', dosesPerDay: 2, instruction: '1 tablet, twice a day, after food', warnings: [] },
+        { lineIndex: 1, productName: 'Atorva 10', ingredients: [], form: 'tablet', dosesPerDay: 1, instruction: '1 tablet, night', warnings: [] },
+      ],
+    }));
+    const { router } = renderAdd({ services });
+    await choose(pdf('discharge.pdf'));
+    expect(await h1('The details')).toBeInTheDocument();
+    expect(screen.getByLabelText('Type of record')).toHaveValue('discharge_summary');
+    expect(screen.getByLabelText('Doctor')).toHaveValue('');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText(/Medicines were read from this discharge summary\. Please choose the doctor named on it/)).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText('Doctor'), IDS.prescribers.rao);
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await h1('Save the medicines on discharge')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Medicines on discharge' })).toBeInTheDocument();
+    expect(screen.getByText('Glycomet 500')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save as current medicines' }));
+    expect(await screen.findByText(/Medicines on discharge saved\./)).toBeInTheDocument();
+
+    const doc = (await services.documents.list(IDS.ramesh)).find((d) => d.clinicalDate === '2026-11-10' && d.kind === 'discharge_summary');
+    expect(doc).toMatchObject({ prescriberId: IDS.prescribers.rao, state: 'filed' });
+    expect((await services.prescriptions.lines(doc!.id)).map((l) => l.productName)).toEqual(['Glycomet 500', 'Atorva 10']);
+    expect(router.state.location.pathname).toBe('/records/add');
+  });
+});

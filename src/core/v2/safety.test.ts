@@ -404,3 +404,36 @@ describe('N8 deleting, and N10 limits', () => {
     expect(spoofed.record.mimeType).toBe('application/pdf');
   });
 });
+
+describe('discharge summary: the medicines on discharge are saved like a prescription', () => {
+  const summary = [
+    'Lake View Hospital', 'Discharge Summary', 'Patient: Ramesh Iyer, 71 M Admitted: 18/11/2026', 'Discharged: 24/11/2026',
+    'Medicines on discharge:', 'Tab. Glycomet 500 1-0-1 after food', 'Tab. Atorva 10 0-0-1 at bedtime',
+    'Follow-up: Review after 2 weeks', 'Consultant: Dr. Anita Varghese, DM (Cardiology)',
+  ].join('\n');
+
+  it('reads them, saves them on the discharge summary, and offers them for the medicine list', async () => {
+    const d = device([summary]);
+    const p = await d.s.profiles.create(person);
+    const { record } = await d.s.documents.add(p.id, pdf(), { source: 'upload' });
+    const candidate = await d.s.reading.read(record.id, { allowCloud: false });
+    expect(candidate).toMatchObject({ kind: 'discharge_summary', prescriberName: 'Dr. Anita Varghese', clinicalDate: '2026-11-24' });
+    expect(candidate.lines.map((l) => l.productName)).toEqual(['Glycomet 500', 'Atorva 10']);
+
+    const doctor = await d.s.profiles.addPrescriber(p.id, { name: 'Dr. Anita Varghese', specialty: 'Cardiology' });
+    await d.s.documents.update(record.id, { kind: 'discharge_summary', prescriberId: doctor.id, clinicalDate: '2026-11-24' });
+    await d.s.documents.fileRecord(record.id);
+    const snap = await d.s.passport.snapshot(p.id, 'share');
+    const before = await d.s.sharing.measure(snap.id, [record.id]);
+    expect(before.reports).toBe(1);
+    await d.s.documents.reviewFields(record.id, confirmAll(candidate.fields));
+    const { lines, proposal } = await d.s.prescriptions.save(record.id, doctor.id, candidate.lines);
+
+    expect((await d.s.documents.get(record.id)).kind).toBe('discharge_summary');
+    expect(lines.map((l) => [l.productName, l.verified])).toEqual([['Glycomet 500', true], ['Atorva 10', true]]);
+    expect(proposal!.rows.filter((r) => r.line).map((r) => [r.line!.productName, r.kind])).toEqual([['Glycomet 500', 'new'], ['Atorva 10', 'new']]);
+    expect(await d.s.prescriptions.lines(record.id)).toHaveLength(2);
+    // A visit share of the summary now carries its medicines too.
+    expect((await d.s.sharing.measure(snap.id, [record.id])).chars).toBeGreaterThan(before.chars);
+  });
+});
