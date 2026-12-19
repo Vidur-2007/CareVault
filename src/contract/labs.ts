@@ -61,6 +61,19 @@ const UNIT = '%|per minute|bpm|mmHg|fL|pg|[A-Za-zμµ0-9^.]*[A-Za-zμµ]\\/[A-Za
 /** Lines that hold a heading or a detail, never a result. */
 const NOT_A_RESULT = /:|^(test|measurement|investigation)\b|\b(phone|page|road|street|date)\b/i;
 
+// A high/low flag printed next to the value: 'H', 'L', 'HH', 'LL', 'High', 'Low', with or without
+// asterisks ('L**'), a bare '*', or an arrow. The flag is dropped so the line reads like any other;
+// the raw line keeps it, and the range printed on the report still says whether it is outside.
+const FLAG = '(?:(?:HH|LL|H|L|High|Low)\\*{0,3}|\\*{1,3}|↑|↓)';
+const FLAG_BEFORE_VALUE = new RegExp(`\\s${FLAG}\\s+(?=[<>]?\\d)`);
+const FLAG_AFTER_VALUE = new RegExp(`(\\d)(?:\\s*\\*{1,3}|\\s+${FLAG})(?=\\s)`);
+const FLAG_AFTER_UNIT = new RegExp(`^${FLAG}(?:\\s+|$)`);
+
+/** A sentence, not a test name: a note under a table ('… the order of 50% …'). */
+function isSentence(name: string): boolean {
+  return name.split(/\s+/).length > 8 || /\s\.\s|\.\s+[a-z]/.test(name) || /\b(?:the|is|are|was|were|between)\b/i.test(name);
+}
+
 export interface ReadLabLine extends LabResultInput {
   raw: string;
 }
@@ -76,10 +89,11 @@ export function parseLabLines(text: string): ReadLabLine[] {
   for (const rawLine of text.split(/\r?\n/)) {
     const raw = rawLine.replace(/\s*\|\s*/g, ' ').replace(/\s+/g, ' ').trim();
     if (!raw || NOT_A_RESULT.test(raw)) continue;
-    const m = line.exec(raw);
+    const m = line.exec(raw.replace(FLAG_BEFORE_VALUE, ' ').replace(FLAG_AFTER_VALUE, '$1'));
     if (!m) continue;
     const [, name, value, unit, rest] = m;
-    const referenceText = rest.trim() || null;
+    if (isSentence(name)) continue;
+    const referenceText = rest.replace(FLAG_AFTER_UNIT, '').trim() || null;
     out.push({ analyte: analyteNameOf(name), value: Number(value), unit: unit.trim(), referenceText, raw });
   }
   return out;
