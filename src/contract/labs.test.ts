@@ -61,6 +61,51 @@ describe('parseLabLines', () => {
     expect(ecg[0].raw).toBe('Heart rate 72 per minute');
     expect(parseLabLines(PRESCRIPTION)).toEqual([]);
   });
+
+  // The results a carer most needs are the flagged ones. Each style below is printed by Indian labs.
+  const rows = (text: string) => parseLabLines(text).map((r) => [r.analyte, r.value, r.unit, r.referenceText]);
+
+  it('reads a result with a high or low flag after the value, in a flag column, with a star or with an arrow', () => {
+    expect(rows('Haemoglobin 10.2 L g/dL 12.0 - 15.0\nHbA1c 8.1 H % 4.0 - 5.6')).toEqual([
+      ['Haemoglobin', 10.2, 'g/dL', '12.0 - 15.0'],
+      ['HbA1c', 8.1, '%', '4.0 - 5.6'],
+    ]);
+    expect(rows('Red cell count 1.8 L M/mcL 4.7-6.1\nHaemoglobin 6.5 L** g/dL 14.0-18.0')).toEqual([
+      ['Red cell count', 1.8, 'M/mcL', '4.7-6.1'],
+      ['Haemoglobin', 6.5, 'g/dL', '14.0-18.0'],
+    ]);
+    expect(rows('Sodium 131* mmol/L 136 - 145\nTSH 6.8 ↑ μIU/mL 0.27 - 4.2\nVitamin B12 182 ↓ pg/mL 211 - 911')).toEqual([
+      ['Sodium', 131, 'mmol/L', '136 - 145'],
+      ['TSH', 6.8, 'μIU/mL', '0.27 - 4.2'],
+      ['Vitamin B12', 182, 'pg/mL', '211 - 911'],
+    ]);
+    expect(rows('Potassium 5.9 mmol/L High 3.5 - 5.1')).toEqual([['Potassium', 5.9, 'mmol/L', '3.5 - 5.1']]);
+  });
+
+  it('reads a result with the flag before the value under the test name, not as a new test', () => {
+    expect(rows('HAEMOGLOBIN H 16 g/dl 12 - 15\nLymphocyte H 45 % 20 - 40\nSerum Creatinine L 0.5 mg/dl 0.6 - 1.1')).toEqual([
+      ['Haemoglobin', 16, 'g/dl', '12 - 15'],
+      ['Lymphocyte', 45, '%', '20 - 40'],
+      ['Creatinine', 0.5, 'mg/dl', '0.6 - 1.1'],
+    ]);
+  });
+
+  it('keeps the printed line, flag and all, as the raw text', () => {
+    expect(parseLabLines('Haemoglobin 10.2 L g/dL 12.0 - 15.0')[0].raw).toBe('Haemoglobin 10.2 L g/dL 12.0 - 15.0');
+  });
+
+  it('does not take a unit or a name for a flag', () => {
+    expect(rows('Chloride 109 mEq/L 101 - 109\nVitamin D 32 ng/mL 30 - 100\nFree T3 3.1 pg/mL 2.3 - 4.2')).toEqual([
+      ['Chloride', 109, 'mEq/L', '101 - 109'],
+      ['Vitamin D', 32, 'ng/mL', '30 - 100'],
+      ['Free T3', 3.1, 'pg/mL', '2.3 - 4.2'],
+    ]);
+  });
+
+  it('skips a note under a table that happens to hold a number and a percent sign', () => {
+    expect(parseLabLines('minimum between 6-10 pm . The variation is of the order of 50% . hence time of the day has')).toEqual([]);
+    expect(parseLabLines('The test is repeated when the value is between 5 % and 6 %')).toEqual([]);
+  });
 });
 
 describe('names and ranges', () => {
