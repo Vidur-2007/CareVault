@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ExtractionCandidate } from '../../../contract/types';
 import type { PdfLoader } from '../../reading/pdfText';
 import { linesFromPaddle, linesFromTesseract, type OcrEngineV2, type OcrPage } from './ocr';
-import { findIngredients, findStrengths, parsePages, recognisedSomething, titleCase, WARNING_FROM_REFERENCE, WARNING_NO_FREQUENCY } from './parse';
+import { findIngredients, findStrengths, parsePages, recognisedSomething, titleCase, WARNING_COMPOSITION, WARNING_FROM_REFERENCE, WARNING_NO_FREQUENCY } from './parse';
 import { readPdfPages, textItemsToLines } from './pdf';
 import { MAX_OCR_PAGES, needsCloud, parsedFromCloud, readFile, type ReadingDepsV2 } from './read';
 
@@ -128,6 +128,32 @@ describe('parse v2', () => {
     expect(titleCase('ZYLORIC 100 MG I.P.')).toBe('Zyloric 100 mg IP');
     expect(recognisedSomething(parsePages([{ page: 1, text: PACK }]).lines)).toBe(true);
     expect(recognisedSomething(parsePages([{ page: 1, text: 'Rx\nTab. Unknownol 5 mg' }]).lines)).toBe(false);
+  });
+});
+
+describe('discharge summary medicines', () => {
+  const summary = (list: string) => [
+    'Lake View Hospital', 'Discharge Summary', 'Patient: Joseph Mathew, 58 M Admitted: 18/11/2026', 'Discharged: 24/11/2026',
+    'Course in hospital: Inj. Pantop 40 mg IV OD given for 3 days.', list, 'Consultant: Dr. Anita Varghese, DM (Cardiology)',
+  ].join('\n');
+
+  it('reads the medicines under "Medicines on discharge" and stops at the next heading', () => {
+    const doc = parsePages([{ page: 1, text: summary('Medicines on discharge:\nTab. Telma 40 1-0-0 after breakfast\nTab. Glycomet 500 1-0-1 after food\nTab. Atorva 10 0-0-1 at bedtime\nFollow-up: Review in OPD after 2 weeks') }]);
+    expect(doc.kind).toBe('discharge_summary');
+    expect(doc.clinicalDate).toBe('2026-11-24');
+    expect(doc.prescriberName).toBe('Dr. Anita Varghese');
+    expect(doc.lines.map((l) => [l.productName, l.dosesPerDay])).toEqual([['Telma 40', 1], ['Glycomet 500', 2], ['Atorva 10', 1]]);
+    expect(doc.lines[1].ingredients).toMatchObject([{ name: 'metformin', strength: 500, unit: 'mg', fromReference: true }]);
+    expect(doc.lines[2]).toMatchObject({ ingredients: [], warnings: [WARNING_COMPOSITION] });
+  });
+
+  it('takes a first medicine on the heading line, and other headings', () => {
+    expect(parsePages([{ page: 1, text: summary('Discharge medication: Tab. Telma 40 1-0-0\nTab. Ecosprin 75 0-1-0') }]).lines.map((l) => l.productName)).toEqual(['Telma 40', 'Ecosprin 75']);
+    expect(parsePages([{ page: 1, text: summary('ADVICE ON DISCHARGE\n\n1. Tab. Glycomet 500 1-0-1') }]).lines.map((l) => l.productName)).toEqual(['Glycomet 500']);
+  });
+
+  it('reads no medicines from the course in hospital, or when there is no discharge list', () => {
+    expect(parsePages([{ page: 1, text: summary('Condition at discharge: stable') }]).lines).toEqual([]);
   });
 });
 

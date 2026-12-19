@@ -2,6 +2,7 @@
 // Each write loads what it needs, decides with pure rules, and stores the result in one
 // transaction; subscribers hear once per write. Every method of contract v2 is built.
 import type { CareVaultServices } from '../../contract/services';
+import { holdsMedicines } from '../../contract/documentKinds';
 import { SAMPLE_DOCUMENT_FILES } from '../../contract/fixtures/sampleCase';
 import {
   ServiceError,
@@ -436,7 +437,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   /** The chosen reports of a profile, as they go into a link (contract/visitShare.ts). */
   const reportsFor = async (profileId: string, ids: readonly string[]) => {
     const documents = await services.documents.list(profileId);
-    const prescriptions = documents.filter((d) => d.kind === 'prescription' && ids.includes(d.id));
+    const prescriptions = documents.filter((d) => holdsMedicines(d.kind) && ids.includes(d.id));
     const lines = (await Promise.all(prescriptions.map((d) => services.prescriptions.lines(d.id)))).flat();
     return buildSharedReports({
       documents, lines, labs: await services.labs.list(profileId), prescribers: await services.profiles.prescribers(profileId),

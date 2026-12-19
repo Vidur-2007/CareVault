@@ -1,3 +1,4 @@
+import { holdsMedicines } from '../../../contract/documentKinds';
 import type { CareVaultServices } from '../../../contract/services';
 import type { DocumentRecord, ExtractedLine, RoutineProposal, RowDecision } from '../../../contract/types';
 
@@ -8,7 +9,7 @@ export function prescriptionVisit(record: DocumentRecord, documents: readonly Do
   if (record.state === 'filed') return 'historical';
   if (!record.clinicalDate) return 'undated';
   const dates = documents.flatMap((d) =>
-    d.id !== record.id && d.profileId === record.profileId && d.kind === 'prescription' &&
+    d.id !== record.id && d.profileId === record.profileId && holdsMedicines(d.kind) &&
     d.prescriberId === record.prescriberId && d.state === 'filed' && d.clinicalDate ? [d.clinicalDate] : []);
   const latest = dates.sort().at(-1);
   if (!latest) return 'first';
@@ -45,7 +46,8 @@ export async function savePrescription(
   const saved = await services.prescriptions.save(document.id, document.prescriberId!, lines);
   const record = await services.documents.fileRecord(document.id);
   let proposal = saved.proposal;
-  let message = 'Prescription saved. The current medicine list is unchanged.';
+  const what = document.kind === 'discharge_summary' ? 'Medicines on discharge saved.' : 'Prescription saved.';
+  let message = `${what} The current medicine list is unchanged.`;
   if (!current || visit === 'historical' || !proposal) return { record, message };
 
   const additions = currentAdditions(proposal);
@@ -54,9 +56,9 @@ export async function savePrescription(
       const result = await services.routine.decide(proposal.id, additions, proposal.routineRevision);
       proposal = result.proposal;
       const count = additions.length === 1 ? '1 new medicine' : `${additions.length} new medicines`;
-      message = `Prescription saved. ${count} added to the current routine.`;
+      message = `${what} ${count} added to the current routine.`;
     } catch (err) {
-      return { record, message: `Prescription saved. Could not update the routine. ${toServiceError(err).message}` };
+      return { record, message: `${what} Could not update the routine. ${toServiceError(err).message}` };
     }
   }
 

@@ -57,6 +57,8 @@ export function DetailsStep({ record, candidate: found, notice, resumed = false,
   const [doctorError, setDoctorError] = useState<string | null>(null);
   const [addingDoctor, setAddingDoctor] = useState(false);
 
+  // The medicines on discharge are saved like a prescription's, which needs the doctor.
+  const dischargeMedicines = values.kind === 'discharge_summary' && (found?.lines.length ?? 0) > 0;
   const askOwner = isOwnerQuestion(candidate?.patientMatch ?? record.patientMatch);
   const nameRead = candidate?.patientNameRead ?? record.patientNameRead;
   // Answered before (the details were left and opened again): not asked twice.
@@ -95,6 +97,7 @@ export function DetailsStep({ record, candidate: found, notice, resumed = false,
     const entered = { ...values, prescriberId };
     const found: DetailsErrors & { patient?: string } = validateDetails(entered, today);
     if (values.kind === 'prescription' && !prescriberId) found.prescriberId = 'Please choose the doctor who wrote this prescription, or add them.';
+    if (dischargeMedicines && !prescriberId) found.prescriberId = 'Medicines were read from this discharge summary. Please choose the doctor named on it, or add them, so the medicines can be saved.';
     if (askOwner && !ownerSettled) found.patient = `Please say whose record this is first.`;
     setErrors(found);
     const first = ORDER.find((k) => found[k]);
@@ -170,7 +173,7 @@ export function DetailsStep({ record, candidate: found, notice, resumed = false,
           <Field
             id={fieldId('prescriberId')}
             as="select"
-            label={values.kind === 'prescription' ? 'Doctor' : 'Doctor (optional)'}
+            label={values.kind === 'prescription' || dischargeMedicines ? 'Doctor' : 'Doctor (optional)'}
             value={values.prescriberId}
             onChange={set('prescriberId')}
             error={errors.prescriberId}

@@ -9,6 +9,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import type {
   DocumentRecord, DuplicateInfo, ExtractedLine, ExtractionCandidate, FieldEvidence, MedicineSchedule, RoutineProposal,
 } from '../../contract/types';
+import { holdsMedicines } from '../../contract/documentKinds';
 import { describeSchedule, proposeSchedule } from '../../contract/schedule';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
@@ -188,7 +189,7 @@ export function AddRecordScreen() {
 
   function afterFor(record: DocumentRecord): After {
     const lines = candidate?.lines ?? [];
-    if (record.kind === 'prescription' && lines.length > 0) return 'prescription';
+    if (holdsMedicines(record.kind) && lines.length > 0) return 'prescription';
     if (isPack(record.kind, lines)) return 'pack';
     return 'file';
   }
@@ -364,12 +365,13 @@ export function AddRecordScreen() {
       );
       break;
     case 'prescription': {
-      title = 'Save the prescription';
+      title = step.record.kind === 'discharge_summary' ? 'Save the medicines on discharge' : 'Save the prescription';
       const visit = prescriptionVisit(step.record, history.data ?? []);
       body = history.error ? (
         <ErrorPanel title="Could not check previous prescriptions" message={history.error.message} onRetry={history.reload} />
       ) : (
         <PrescriptionEnding
+          discharge={step.record.kind === 'discharge_summary'}
           lines={step.lines}
           unchecked={step.unchecked}
           visit={visit}
@@ -486,7 +488,9 @@ export function AddRecordScreen() {
   );
 }
 
-function PrescriptionEnding({ lines, unchecked, visit, busy, onSave }: {
+function PrescriptionEnding({ discharge = false, lines, unchecked, visit, busy, onSave }: {
+  /** The medicines on discharge of a discharge summary, saved like a prescription's. */
+  discharge?: boolean;
   lines: ExtractedLine[];
   unchecked: ReadonlySet<number>;
   visit: ReturnType<typeof prescriptionVisit>;
@@ -494,6 +498,7 @@ function PrescriptionEnding({ lines, unchecked, visit, busy, onSave }: {
   onSave: (lines: ExtractedLine[], current: boolean) => void;
 }) {
   const historical = visit === 'historical';
+  const doc = discharge ? 'discharge summary' : 'prescription';
   const [times, setTimes] = useState<Record<number, MedicineSchedule | null>>(() =>
     Object.fromEntries(lines.map((l) => [l.lineIndex, l.schedule ?? proposeSchedule(l.instruction, l.dosesPerDay)])));
   const save = (current: boolean) => onSave(lines.map((l) => ({ ...l, schedule: times[l.lineIndex] ?? null })), current);
@@ -516,10 +521,10 @@ function PrescriptionEnding({ lines, unchecked, visit, busy, onSave }: {
   };
   return (
     <section aria-labelledby="rx-title" className="max-w-3xl">
-      <h2 id="rx-title" className="font-sans text-card-sm font-semibold">Medicines on this prescription</h2>
+      <h2 id="rx-title" className="font-sans text-card-sm font-semibold">{discharge ? 'Medicines on discharge' : 'Medicines on this prescription'}</h2>
       <p className="mt-1 text-ink-2">
         {historical
-          ? 'This prescription is older or already filed. Saving it leaves the current routine unchanged.'
+          ? `This ${doc} is older or already filed. Saving it leaves the current routine unchanged.`
           : 'Saving as current adds checked new medicines as taken. You can edit the suggested times here or in the calendar.'}
       </p>
       <ul className="mt-4 flex flex-col divide-y divide-line border-y border-line">
@@ -567,7 +572,9 @@ function PrescriptionEnding({ lines, unchecked, visit, busy, onSave }: {
           disabled={editing !== null}
           onClick={() => save(!historical)}
         >
-          {historical ? 'Save prescription' : 'Save as current prescription'}
+          {discharge
+            ? historical ? 'Save the medicines' : 'Save as current medicines'
+            : historical ? 'Save prescription' : 'Save as current prescription'}
         </Button>
         {!historical && (
           <Button
