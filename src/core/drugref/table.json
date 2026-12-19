@@ -1215,6 +1215,137 @@
       ],
       "source": "alkem",
       "evidence": "manufacturer"
+    },
+    {
+      "productName": "Glycomet 500",
+      "aliases": [
+        "Glycomet 500 mg"
+      ],
+      "form": "tablet",
+      "ingredients": [
+        {
+          "name": "metformin",
+          "strength": 500,
+          "unit": "mg"
+        }
+      ],
+      "source": "usv",
+      "evidence": "secondary"
+    },
+    {
+      "productName": "Glycomet 850",
+      "aliases": [
+        "Glycomet 850 mg"
+      ],
+      "form": "tablet",
+      "ingredients": [
+        {
+          "name": "metformin",
+          "strength": 850,
+          "unit": "mg"
+        }
+      ],
+      "source": "usv",
+      "evidence": "secondary"
+    },
+    {
+      "productName": "Glycomet 1 g",
+      "aliases": [
+        "Glycomet 1 gm",
+        "Glycomet 1gm",
+        "Glycomet 1000",
+        "Glycomet 1000 mg"
+      ],
+      "form": "tablet",
+      "ingredients": [
+        {
+          "name": "metformin",
+          "strength": 1000,
+          "unit": "mg"
+        }
+      ],
+      "source": "usv",
+      "evidence": "secondary"
+    },
+    {
+      "productName": "Ecosprin 75",
+      "aliases": [
+        "Ecosprin 75 mg"
+      ],
+      "form": "tablet",
+      "ingredients": [
+        {
+          "name": "aspirin",
+          "strength": 75,
+          "unit": "mg"
+        }
+      ],
+      "source": "usv",
+      "evidence": "secondary"
+    },
+    {
+      "productName": "Ecosprin 150",
+      "aliases": [
+        "Ecosprin 150 mg"
+      ],
+      "form": "tablet",
+      "ingredients": [
+        {
+          "name": "aspirin",
+          "strength": 150,
+          "unit": "mg"
+        }
+      ],
+      "source": "usv",
+      "evidence": "secondary"
+    },
+    {
+      "productName": "Thyronorm 25",
+      "aliases": [
+        "Thyronorm 25 mcg"
+      ],
+      "form": "tablet",
+      "ingredients": [
+        {
+          "name": "levothyroxine",
+          "strength": 25,
+          "unit": "mcg"
+        }
+      ],
+      "source": "abbott",
+      "evidence": "secondary"
+    },
+    {
+      "productName": "Thyronorm 50",
+      "aliases": [
+        "Thyronorm 50 mcg"
+      ],
+      "form": "tablet",
+      "ingredients": [
+        {
+          "name": "levothyroxine",
+          "strength": 50,
+          "unit": "mcg"
+        }
+      ],
+      "source": "abbott",
+      "evidence": "secondary"
+    },
+    {
+      "productName": "Thyronorm 100",
+      "aliases": [
+        "Thyronorm 100 mcg"
+      ],
+      "form": "tablet",
+      "ingredients": [
+        {
+          "name": "levothyroxine",
+          "strength": 100,
+          "unit": "mcg"
+        }
+      ],
+      "source": "abbott",
+      "evidence": "secondary"
     }
   ]
 }
