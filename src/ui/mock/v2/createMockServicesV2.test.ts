@@ -103,6 +103,8 @@ describe('mock services v2: the sample case `expected` values', () => {
     // Values of a named test, as the core gives them (contract/askLabs.ts).
     expect((await s.records.ask(IDS.ramesh, 'What was my last HbA1c?')).labs).toMatchObject({ unchecked: 1, results: [{ value: 7.3, takenOn: '2026-06-05' }] });
     expect((await s.records.ask(IDS.ramesh, 'Latest LDL')).text).toBe('Latest checked LDL cholesterol: 112 mg/dL on 12 Nov 2026.');
+    expect((await s.records.ask(IDS.ramesh, 'What is HbA1c?')).library!.cards.map((c) => c.id)).toEqual(['hba1c']);
+    expect((await s.records.ask(IDS.ramesh, 'What is HbA1x?')).choices![0].question).toBe('What is HbA1c?');
     expect((await s.records.ask(IDS.ramesh, 'last 2 prescriptions')).documents).toHaveLength(2);
     expect((await s.records.ask(IDS.ramesh, 'what medicines is he on')).medicines).toHaveLength(6);
     const unknown = await s.records.ask(IDS.ramesh, 'is my blood pressure fine');

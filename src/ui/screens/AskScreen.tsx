@@ -8,7 +8,7 @@
 // interrupts everything, and a request for the doctor's judgement becomes a question for the visit.
 // Neither is ever sent to the AI. The question asked just before, within a minute and in this tab
 // only, is read together with the new one for the emergency check; it is never stored.
-import { AlertTriangle, ArrowRight, ArrowUpRight, ChevronRight, FileText, FlaskConical, MessageCircleQuestion, Pill as PillIcon, Search, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ArrowUpRight, BookOpen, ChevronRight, FileText, FlaskConical, MessageCircleQuestion, Pill as PillIcon, Search, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode, RefObject } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -136,7 +136,9 @@ export function AskScreen() {
   // "Which one did you mean?" is answered on this device: a question asked back is never guessed
   // by the AI, so the AI waits for the search here to say whether it is one.
   const clarify = answer.data?.kind === 'clarify';
-  const showReply = assistantOn && !!question && !emergency && !forDoctor && !answer.loading && !clarify;
+  // A general question is answered from the library on this device; the AI never sees it.
+  const libraryOnly = answer.data?.kind === 'library';
+  const showReply = assistantOn && !!question && !emergency && !forDoctor && !answer.loading && !clarify && !libraryOnly;
   const lookup = isRecordLookup(question) && answer.data?.kind === 'documents' ? answer.data : undefined;
   const [deviceOnly, setDeviceOnly] = useState(false);
   const resultStart = useRef<HTMLParagraphElement>(null);
@@ -190,7 +192,7 @@ export function AskScreen() {
           <QuestionForm inputRef={input} text={showReply && draft === sent ? '' : draft} onEdit={edit} another={showReply} onAsk={ask} />
           {legacy && !asked && draft === legacy && <p className="text-secondary text-ink-3">Press Ask to search for this question. Nothing was searched yet.</p>}
           {!question && suggestions}
-          {question && settings.data && !assistantOn && !emergency && !forDoctor && !clarify && (
+          {question && settings.data && !assistantOn && !emergency && !forDoctor && !clarify && !libraryOnly && !answer.loading && (
             deviceOnly ? (
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
                 <p className="text-ink-2">Searching this device only</p>
@@ -377,6 +379,39 @@ function RecordReply({ lookup, state }: { lookup: AskAnswer; state: AssistantSta
       )}
       {state.status === 'loading' && hits.length > 0 && <p role="status" className="mt-3 text-secondary text-ink-3">Preparing a summary…</p>}
     </div>
+  );
+}
+
+// What a test is, from the bundled library, each card with its source. A link opens the exact
+// page in a new tab with no referrer, so nothing about the question or the person goes with it.
+function LibraryCards({ cards, separate }: { cards: NonNullable<AskAnswer['library']>['cards']; separate: boolean }) {
+  return (
+    <section aria-label="General information" className={separate ? 'border-t border-line pt-4' : undefined}>
+      {separate && <h2 className="font-sans font-semibold text-ink-2">About the test, in general</h2>}
+      <div className="mt-2 flex flex-col gap-3">
+        {cards.map((c) => (
+          <article key={c.id} aria-labelledby={`card-${c.id}`} className="rounded-panel border border-line bg-surface px-4 py-3">
+            <h3 id={`card-${c.id}`} className="flex items-center gap-2 font-semibold text-ink">
+              <BookOpen aria-hidden className="size-5 shrink-0 text-ink-3" />
+              {c.title}
+            </h3>
+            {c.summary.map((p) => <p key={p} className="mt-2 text-ink">{p}</p>)}
+            <p className="mt-3 text-secondary text-ink-3">
+              Source:{' '}
+              {c.sources.map((src, i) => (
+                <span key={src.url}>
+                  {i > 0 && ', '}
+                  <a href={src.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="font-semibold text-teal-ink underline underline-offset-2">
+                    {src.name}{c.sources.length > 1 ? ` (${i + 1})` : ''}
+                  </a>
+                </span>
+              ))}
+              . {c.reviewed ? 'Checked by a clinician.' : 'Written for CareVault from this source, not yet checked by a clinician.'} General information, not medical advice.
+            </p>
+          </article>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -596,6 +631,7 @@ function Answer({ answer: a, prescribers, chips, onAsk }: { answer: AskAnswer; p
       </div>
 
       {a.labs && <LabValues values={a.labs} />}
+      {a.library && a.library.cards.length > 0 && <LibraryCards cards={a.library.cards} separate={a.kind !== 'library'} />}
 
       {a.kind === 'documents' && a.documents.length > 0 && (
         <ul aria-label="Records found" className="flex flex-col gap-2">

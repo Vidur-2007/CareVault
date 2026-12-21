@@ -553,7 +553,8 @@ export interface RecordHit {
 export interface AskAnswer {
   understood: boolean;
   /** 'clarify': the question is asked back with choices (contract/askClarify.ts), nothing is searched. */
-  kind: 'documents' | 'questions' | 'routine' | 'not_understood' | 'clarify';
+  /** 'library': a general question answered from the bundled library (contract/askLibrary.ts); no record is read. */
+  kind: 'documents' | 'questions' | 'routine' | 'not_understood' | 'clarify' | 'library';
   interpretedAs: string;            // 'Latest lab report with test "Lipid profile"'
   query: RecordQuery | null;
   documents: RecordHit[];
@@ -566,6 +567,19 @@ export interface AskAnswer {
   otherProfile?: { id: ID; name: string };
   /** The values of a test the question names (contract/askLabs.ts). */
   labs?: AskLabValues;
+  /** General information about the tests the question names, from the bundled library. */
+  library?: { cards: LibraryCard[] };
+}
+
+/** What a test is, in plain words, from a named public source. Never about a person's own result. */
+export interface LibraryCard {
+  id: string;
+  title: string;
+  summary: string[];
+  sources: { name: string; url: string }[];
+  writtenOn: ISODate;
+  /** False until a clinician has checked the card; the screen says so. */
+  reviewed: boolean;
 }
 
 /** Checked results of one test, each with its date and report; results not checked are only counted. */

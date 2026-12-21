@@ -160,6 +160,25 @@ describe('ask', () => {
     expect((await services.records.ask(IDS.lakshmi, 'Latest LDL')).labs).toBeUndefined();
   });
 
+  it('answers a general question from the library, without the records (G01, G06, G08, G11)', async () => {
+    const ask = (q: string, profile: string = IDS.ramesh) => services.records.ask(profile, q);
+    const general = await ask('What is HbA1c?');
+    expect(general).toMatchObject({ kind: 'library', understood: true, documents: [], query: null });
+    expect(general.labs).toBeUndefined();
+    expect(general.library!.cards.map((c) => c.id)).toEqual(['hba1c']);
+    expect((await ask('What is TSH?', IDS.lakshmi)).library!.cards.map((c) => c.id)).toEqual(['tsh']);
+    // A question about the records with a general part: both, in separate parts.
+    const mixed = await ask('My last HbA1c and what the test measures');
+    expect(mixed.labs!.results.map((r) => r.value)).toEqual([7.3]);
+    expect(mixed.library!.cards.map((c) => c.id)).toEqual(['hba1c']);
+    // A misspelt test is asked back; the choice keeps the month.
+    const typo = await ask('Show my HbA1x report from June');
+    expect(typo).toMatchObject({ kind: 'clarify', choices: [{ question: 'Show my HbA1c report from June' }] });
+    expect((await ask(typo.choices![0].question)).query).toMatchObject({ testName: 'HbA1c', from: '2026-06-01', to: '2026-06-30' });
+    // A medicine in the records is a records question.
+    expect((await ask('What is amlodipine for?')).kind).not.toBe('library');
+  });
+
   it('"first prescription with Metformin" is the earliest in CareVault, found from its lines', async () => {
     const answer = await services.records.ask(IDS.ramesh, 'first prescription with Metformin');
     expect(ids(answer.documents)).toEqual([D.menon]);
