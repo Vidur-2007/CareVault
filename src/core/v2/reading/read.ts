@@ -8,6 +8,7 @@ import { extractInCloud, type CloudCandidate } from '../../reading/cloud';
 import { normalizeIngredientName } from '../../rules/normalize';
 import type { OcrLineInfo } from '../rules/verify';
 import { readAsBrand } from '../rules/composition';
+import { enhanceImageBlob } from './enhance';
 import { createTesseractEngineV2, type OcrEngineV2, type OcrPage } from './ocr';
 import { findStrengths, parsePages, recognisedSomething, type ParsedDocument, type ParsedLine } from './parse';
 import { readPdfPages, renderPdfPage, type PdfPages } from './pdf';
@@ -23,6 +24,11 @@ export interface ReadingDepsV2 {
   engines(): Promise<OcrEngineV2[]>;
   /** One image to the cloud reader, with its page when it came from a PDF. Only called with consent. */
   cloud(image: Blob, page?: number): Promise<CloudCandidate>;
+  /**
+   * A cleaner copy of a photo for a second read (enhance.ts): straightened, evened out, enlarged.
+   * On this device only. Absent or null: the first read is the only one.
+   */
+  enhance?(image: Blob): Promise<Blob | null>;
 }
 
 export function defaultReadingDepsV2(fetcher?: typeof fetch): ReadingDepsV2 {
@@ -34,6 +40,7 @@ export function defaultReadingDepsV2(fetcher?: typeof fetch): ReadingDepsV2 {
     // its models from another company's server; it stays in the developer benchmark.
     engines: () => (engines ??= Promise.resolve([createTesseractEngineV2()])),
     cloud: async (image, page) => extractInCloud(image, fetcher, page),
+    enhance: (image) => enhanceImageBlob(image).catch(() => null),
   };
 }
 
@@ -178,10 +185,26 @@ export async function readFile(file: Blob, opts: { allowCloud: boolean }, deps: 
       parsed = parsePages(pages);
     }
   } else {
-    const result = await recognize(file, await deps.engines());
+    const engines = await deps.engines();
+    let result = await recognize(file, engines);
+    parsed = parsePages([{ page: 1, text: result.text }]);
+    // A second read of a cleaned-up copy (enhance.ts). The better read is kept: the one the gate
+    // accepts, or when both or neither are, the one read with more confidence. Nothing leaves the device.
+    if (deps.enhance) {
+      const cleaner = await deps.enhance(file).catch(() => null);
+      const second = cleaner ? await recognize(cleaner, engines) : null;
+      if (second) {
+        const secondParsed = parsePages([{ page: 1, text: second.text }]);
+        const firstOk = !needsCloud(parsed, result.confidence);
+        const secondOk = !needsCloud(secondParsed, second.confidence);
+        if ((secondOk && !firstOk) || (secondOk === firstOk && second.confidence > result.confidence)) {
+          result = second;
+          parsed = secondParsed;
+        }
+      }
+    }
     confidence = result.confidence;
     ocrLines = result.lines.map((l) => ({ ...l, page: 1 }));
-    parsed = parsePages([{ page: 1, text: result.text }]);
   }
 
   if (source === 'pdf_text' || !needsCloud(parsed, confidence)) {

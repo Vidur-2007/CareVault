@@ -281,6 +281,36 @@ describe('readFile', () => {
     warn.mockRestore();
   });
 
+  it('a photo gets a second read of a cleaned-up copy, on the device, and the better read is kept', async () => {
+    const cleaner = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 2])], { type: 'image/png' });
+    const byImage = (first: OcrPage, second: OcrPage): OcrEngineV2 => ({
+      name: 'tesseract',
+      recognize: vi.fn(async (image: Blob) => (image === cleaner ? second : first)),
+      dispose: async () => undefined,
+    });
+    // The second read is accepted: it is used.
+    const better = byImage(ocrPage('smudge xx', 0.3), ocrPage(PACK, 0.9));
+    const enhance = vi.fn(async () => cleaner);
+    const d = deps({ engines: async () => [better], enhance });
+    const result = await readFile(photo, { allowCloud: false }, d);
+    expect(enhance).toHaveBeenCalledWith(photo);
+    expect(result).toMatchObject({ engine: 'on_device', confidence: 0.9 });
+    expect(result.parsed.lines[0].productName).toBe('Dolo 650');
+    expect(d.cloud).not.toHaveBeenCalled();
+    // Neither read is good enough: still refused without consent, and nothing is sent.
+    const worse = deps({ engines: async () => [byImage(ocrPage('smudge xx', 0.3), ocrPage('xx', 0.2))], enhance: async () => cleaner });
+    await expect(readFile(photo, { allowCloud: false }, worse)).rejects.toMatchObject({ code: 'cloud_consent_required' });
+    expect(worse.cloud).not.toHaveBeenCalled();
+    // Both good: the more confident read is kept, and a good first read is never swapped for a worse one.
+    const both = await readFile(photo, { allowCloud: false }, deps({ engines: async () => [byImage(ocrPage(PACK, 0.8), ocrPage(PACK, 0.95))], enhance: async () => cleaner }));
+    expect(both.confidence).toBe(0.95);
+    const kept = await readFile(photo, { allowCloud: false }, deps({ engines: async () => [byImage(ocrPage(PACK, 0.9), ocrPage('xx', 0.99))], enhance: async () => cleaner }));
+    expect(kept).toMatchObject({ confidence: 0.9 });
+    expect(kept.parsed.lines[0].productName).toBe('Dolo 650');
+    // A browser that cannot enhance reads once.
+    await expect(readFile(photo, { allowCloud: false }, deps({ engines: async () => [byImage(ocrPage('smudge xx', 0.3), ocrPage(PACK))], enhance: async () => null }))).rejects.toMatchObject({ code: 'cloud_consent_required' });
+  });
+
   it('with consent the cloud reads the first image, and its answer is parsed', async () => {
     const d = deps({ engines: async () => [engine('tesseract', ocrPage('unreadable', 0.2))] });
     const result = await readFile(photo, { allowCloud: true }, d);
