@@ -2,7 +2,8 @@
 //  - records.ask reads the question with fixed rules and searches the records on this device;
 //  - records.askAssistant, once the family agrees, sends the matching records of this profile to the
 //    server's AI model. It quotes the prescriptions and links them; it never advises.
-// One question at a time, kept in the address (?q=) so Back returns to it; there is no chat history.
+// One question at a time, held only in this screen: never in the address, the browser's history or
+// storage. It is gone when Ask is left, the profile changes, or the tab is away for over a minute.
 // Before either answer, two checks run on the device (contract/askSafety.ts): a possible emergency
 // interrupts everything, and a request for the doctor's judgement becomes a question for the visit.
 // Neither is ever sent to the AI. The question asked just before, within a minute and in this tab
@@ -10,7 +11,7 @@
 import { AlertTriangle, ArrowRight, ArrowUpRight, ChevronRight, FileText, FlaskConical, MessageCircleQuestion, Pill as PillIcon, Search, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode, RefObject } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { isRecordLookup } from '../../contract/assistant';
 import { labResultText } from '../../contract/askLabs';
 import { needsDoctor, urgentTopic } from '../../contract/askSafety';
@@ -32,32 +33,105 @@ import { ASK_FOOTER, ASSISTANT_SENDING, examples, kindLabel, lookingFor, NOT_UND
 /** How long the question asked before still counts for the emergency check. */
 export const FOLLOW_UP_MS = 60_000;
 
+/** The question on screen, and the one asked just before it when it was a follow-up. */
+interface Asked {
+  id: number;
+  text: string;
+  previous: string | null;
+}
+
+// A new profile starts a new conversation: the shell remounts the screen on a profile switch.
 export function AskScreen() {
   useDocumentTitle('Ask');
   const { profile, prescribers } = useProfile();
   const pid = profile!.id;
   const [params, setParams] = useSearchParams();
-  const question = (params.get('q') ?? '').trim();
+  // An old link with the question in the address (?q=): the question is put in the box, never
+  // sent by itself, and taken out of the address so it is not kept in the browser's history.
+  const [legacy] = useState(() => (params.get('q') ?? '').trim().slice(0, 500));
+  useEffect(() => {
+    if (params.has('q')) setParams({}, { replace: true });
+  }, [params, setParams]);
+  const [draft, setDraft] = useState(legacy);
+  const [asked, setAsked] = useState<Asked | null>(null);
+  // Emergency help stays on screen when the conversation expires; the question itself does not.
+  const [keptEmergency, setKeptEmergency] = useState<ReturnType<typeof urgentTopic>>(null);
+  const question = asked?.text ?? '';
   const answer = useServiceQuery((s) => s.records.ask(pid, question), [pid, question], { enabled: question !== '' });
   const settings = useServiceQuery((s) => s.settings.get(), []);
   const chips = examples(profile!);
-  // The question asked before this one, kept in memory for a minute so a short follow-up ("All of
-  // them") is read with it. Only for this profile, and gone when Ask is left.
-  const asked = useRef<{ text: string; at: number; pid: string } | null>(null);
-  const [previous, setPrevious] = useState<string | null>(null);
-  const ask = (text: string) => {
-    const now = Date.now();
-    const last = asked.current;
-    setPrevious(last && last.pid === pid && now - last.at <= FOLLOW_UP_MS && last.text !== text.trim() ? last.text : null);
-    asked.current = text.trim() ? { text: text.trim(), at: now, pid } : null;
-    setParams(text.trim() ? { q: text.trim() } : {}, { replace: true });
-  };
-  const assistantOn = settings.data?.assistantAllowed ?? false;
-  const location = useLocation();
 
-  const topic = question ? urgentTopic(question, previous) : null;
-  const [notNow, setNotNow] = useState<string | null>(null);
-  const emergency = topic !== null && notNow !== location.key;
+  // The conversation lasts a minute from the last edit or question. Reading, scrolling or a reply
+  // arriving does not extend it. After that the next action starts afresh: only an unsent draft
+  // stays. Nothing here is stored, put in the address or sent anywhere.
+  const lastActive = useRef(0);
+  const hiddenAt = useRef<number | null>(null);
+  // The text last sent. While it is still in the box under the AI's reply, the box shows empty.
+  const [sent, setSent] = useState<string | null>(null);
+  const topic = question ? urgentTopic(question, asked?.previous ?? null) : null;
+  const [notNow, setNotNow] = useState<number | null>(null);
+  const emergencyTopic = asked ? (topic !== null && notNow !== asked.id ? topic : null) : keptEmergency;
+  const emergency = emergencyTopic !== null;
+
+  /** Ends the conversation when it has been idle too long. True when it did. */
+  const expireIfIdle = (now: number) => {
+    if (!asked || now - lastActive.current <= FOLLOW_UP_MS) return false;
+    end(false);
+    return true;
+  };
+  const end = (dropDraft: boolean) => {
+    setKeptEmergency(emergencyTopic);
+    setAsked(null);
+    setNotNow(null);
+    if (dropDraft || draft === sent) setDraft('');
+    setSent(null);
+  };
+  const edit = (text: string) => {
+    const now = Date.now();
+    expireIfIdle(now);
+    lastActive.current = now;
+    setDraft(text);
+  };
+  const ask = (raw: string) => {
+    const text = raw.trim();
+    if (!text) return;
+    const now = Date.now();
+    const expired = expireIfIdle(now);
+    const previous = !expired && asked && asked.text !== text ? asked.text : null;
+    lastActive.current = now;
+    setKeptEmergency(null);
+    setAsked({ id: (asked?.id ?? 0) + 1, text, previous });
+    setSent(text);
+    setDraft(text);
+  };
+  // A tab left in the background for over a minute comes back empty, draft included, and a reply
+  // that arrives late is dropped with the conversation it belonged to. Emergency help stays.
+  const emergencyNow = useRef(emergencyTopic);
+  useEffect(() => {
+    emergencyNow.current = emergencyTopic;
+  });
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt.current = Date.now();
+        return;
+      }
+      const away = hiddenAt.current;
+      hiddenAt.current = null;
+      if (away !== null && Date.now() - away > FOLLOW_UP_MS) {
+        setKeptEmergency(emergencyNow.current);
+        setAsked(null);
+        setNotNow(null);
+        setDraft('');
+        setSent(null);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  const assistantOn = settings.data?.assistantAllowed ?? false;
+  const turn = asked?.id ?? 0;
   const forDoctor = !emergency && question !== '' && needsDoctor(question);
   // "Which one did you mean?" is answered on this device: a question asked back is never guessed
   // by the AI, so the AI waits for the search here to say whether it is one.
@@ -76,7 +150,7 @@ export function AskScreen() {
     if (target.getBoundingClientRect().top < 80 || target.getBoundingClientRect().bottom > window.innerHeight - 90) {
       target.scrollIntoView?.({ block: 'start' });
     }
-  }, [location.key, showReply, deviceOnly, settings.loading]);
+  }, [turn, showReply, deviceOnly, settings.loading]);
   const disable = useServiceAction((s) => s.settings.setAssistantAllowed(false), { success: 'AI is off. Questions stay on this device.' });
   const localResults = (
     <section className="empty:hidden" aria-label={showReply ? 'Records found' : 'Answer'} aria-live="polite" aria-busy={answer.loading}>
@@ -113,7 +187,8 @@ export function AskScreen() {
         </header>
 
         <div className="flex flex-col gap-5 rounded-card border border-line bg-surface p-5 shadow-card md:p-6">
-          <QuestionForm inputRef={input} key={`${location.key}:${assistantOn}`} initial={showReply ? '' : question} another={showReply} onAsk={ask} />
+          <QuestionForm inputRef={input} text={showReply && draft === sent ? '' : draft} onEdit={edit} another={showReply} onAsk={ask} />
+          {legacy && !asked && draft === legacy && <p className="text-secondary text-ink-3">Press Ask to search for this question. Nothing was searched yet.</p>}
           {!question && suggestions}
           {question && settings.data && !assistantOn && !emergency && !forDoctor && !clarify && (
             deviceOnly ? (
@@ -126,16 +201,19 @@ export function AskScreen() {
         </div>
 
         {emergency ? (
-          <EmergencyPanel topic={topic} profile={profile!} onNotNow={() => setNotNow(location.key)} />
+          <EmergencyPanel topic={emergencyTopic} profile={profile!} onNotNow={() => {
+            if (asked) setNotNow(asked.id);
+            setKeptEmergency(null);
+          }} />
         ) : forDoctor ? (
           <>
-            <DoctorHandoff key={`${pid}:${location.key}`} profileId={pid} question={question} prescribers={prescribers} />
+            <DoctorHandoff key={turn} profileId={pid} question={question} prescribers={prescribers} />
             {answer.data?.understood && localResults}
           </>
         ) : showReply ? (
           <>
             <p ref={resultStart} tabIndex={-1} className="max-w-[92%] scroll-mt-24 self-end rounded-card rounded-br-sm bg-teal px-5 py-3 text-[18px] text-white outline-none [overflow-wrap:anywhere]">{question}</p>
-            <AssistantPart key={`${pid}:${location.key}`} profileId={pid} question={question} lookup={lookup} hasResults={!!answer.data?.understood}>
+            <AssistantPart key={turn} profileId={pid} question={question} lookup={lookup} hasResults={!!answer.data?.understood}>
               {localResults}
             </AssistantPart>
             <Button variant="secondary" onClick={() => {
@@ -404,13 +482,13 @@ function AssistantReply({ answer: a, medicines }: { answer: AssistantAnswer; med
   );
 }
 
-function QuestionForm({ inputRef, initial, another, onAsk }: {
+function QuestionForm({ inputRef, text, onEdit, another, onAsk }: {
   inputRef: RefObject<HTMLInputElement | null>;
-  initial: string;
+  text: string;
+  onEdit: (text: string) => void;
   another: boolean;
   onAsk: (text: string) => void;
 }) {
-  const [text, setText] = useState(initial);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     onAsk(text);
@@ -425,7 +503,7 @@ function QuestionForm({ inputRef, initial, another, onAsk }: {
             ref={inputRef}
             type="search"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => onEdit(e.target.value)}
             placeholder="Type your question here"
             maxLength={500}
             autoComplete="off"

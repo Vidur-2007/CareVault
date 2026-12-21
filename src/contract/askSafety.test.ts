@@ -83,8 +83,14 @@ describe('a request for the doctor\'s judgement', () => {
     'What medicines does he take?', 'What was my last HbA1c?', 'Is Atorvastatin listed as current?', 'Is Pantoprazole still on the list?',
     'What is HbA1c?', 'What does TSH stand for?', 'Can I change the doctor on this record?', 'Can you show my prescriptions?',
     'Which prescription first mentioned Amlodipine?', 'What did the heart doctor prescribe in June?', 'Sugar test',
-    'Can I see the latest report?', 'Any allergies?',
+    'Can I see the latest report?', 'Any allergies?', 'What does HbA1c mean?', 'What does HDL on my report mean?',
   ])('is not one for an ordinary question: "%s"', (question) => {
     expect(needsDoctor(question)).toBe(false);
+  });
+
+  it.each([
+    'What does my dad Ramesh’s HbA1c of 7.3% mean?', 'What does my HbA1c mean?', 'What does an LDL of 112 mean?', 'What does his report mean?',
+  ])('sends what a person’s own value means to the doctor (W01): "%s"', (question) => {
+    expect(needsDoctor(question)).toBe(true);
   });
 });
