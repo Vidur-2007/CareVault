@@ -619,6 +619,8 @@ export interface AssistantAnswer {
   documents: { documentId: ID; title: string; clinicalDate: ISODate | null }[];
   duplicates: { ingredient: string; products: string[] }[];
   closing: string;                  // always: ask the prescriber or a pharmacist
+  /** How many records the device sent with the question (contract/assistant.ts pickChunks). */
+  recordsSent?: number;
 }
 
 // ---------- Gmail ----------

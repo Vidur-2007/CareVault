@@ -12,6 +12,7 @@ import { AlertTriangle, ArrowRight, ArrowUpRight, BookOpen, ChevronRight, FileTe
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode, RefObject } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { askSteps, assistantSteps, guardrailSteps } from '../../contract/agentTrace';
 import { isRecordLookup } from '../../contract/assistant';
 import { labResultText } from '../../contract/askLabs';
 import { needsDoctor, urgentTopic } from '../../contract/askSafety';
@@ -28,6 +29,7 @@ import { useServiceQuery } from '../hooks/useServiceQuery';
 import { formatDate } from '../lib/format';
 import { howTaken, statusPill } from './passport/passportText';
 import { DoctorHandoff, EmergencyPanel } from './ask/AskSafetyPanels';
+import { HowFound } from './ask/HowFound';
 import { ASK_FOOTER, ASSISTANT_SENDING, examples, kindLabel, lookingFor, NOT_UNDERSTOOD, resultMeta } from './ask/askText';
 
 /** How long the question asked before still counts for the emergency check. */
@@ -161,7 +163,10 @@ export function AskScreen() {
       ) : answer.error ? (
         <ErrorPanel title="The question could not be answered" message={answer.error.message} onRetry={answer.reload} />
       ) : answer.data ? (
-        <Answer answer={answer.data} prescribers={prescribers} chips={chips} onAsk={ask} />
+        <div className="flex flex-col gap-4">
+          <Answer answer={answer.data} prescribers={prescribers} chips={chips} onAsk={ask} />
+          {!showReply && <HowFound steps={[...guardrailSteps(forDoctor), ...askSteps(answer.data)]} />}
+        </div>
       ) : null}
     </section>
   );
@@ -251,7 +256,7 @@ function AssistantOffer({ offerRef, onDecline }: { offerRef: RefObject<HTMLEleme
 
 // ---------- the assistant ----------
 
-type AssistantState = { status: 'loading' } | { status: 'done'; answer: AssistantAnswer } | { status: 'error'; error: ServiceError };
+type AssistantState = { status: 'loading' } | { status: 'done'; answer: AssistantAnswer; ms: number } | { status: 'error'; error: ServiceError };
 
 /** One call per question: the answer is not refreshed when other data changes, so nothing is sent twice. */
 function AssistantPart({ profileId, question, lookup, hasResults, children }: {
@@ -272,8 +277,9 @@ function AssistantPart({ profileId, question, lookup, hasResults, children }: {
     // Strict Mode replays effects on mount. Only the still-mounted effect may send records.
     queueMicrotask(() => {
       if (!live) return;
+      const started = performance.now();
       void whileSending(ASSISTANT_SENDING, () => services.records.askAssistant(profileId, question)).then(
-        (answer) => live && setState({ status: 'done', answer }),
+        (answer) => live && setState({ status: 'done', answer, ms: performance.now() - started }),
         (err: unknown) => live && setState({ status: 'error', error: toServiceError(err) }),
       );
     });
@@ -316,6 +322,7 @@ function AssistantPart({ profileId, question, lookup, hasResults, children }: {
         ) : (
           <AssistantReply answer={state.answer} medicines={routine.data ?? []} />
         )}
+        {state.status === 'done' && <div className="mt-4"><HowFound steps={[...guardrailSteps(false), ...assistantSteps(state.answer, state.ms)]} /></div>}
         {useDevice && state.error.code !== 'not_found' && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-secondary text-ink-3">
             <span>From this device · AI couldn’t reply</span>
