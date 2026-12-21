@@ -21,6 +21,7 @@ import { todayFor } from '../../../contract/today';
 import { cleanSchedule, describeSchedule } from '../../../contract/schedule';
 import { assembleAnswer, buildChunks, medicinesNamed, pickChunks } from '../../../contract/assistant';
 import { withLabValues } from '../../../contract/askLabs';
+import { generalAnswer, withLibrary } from '../../../contract/askLibrary';
 import { applyLabDecision, labFromInput, labOrder, mergeReadResults, parseLabLines } from '../../../contract/labs';
 import { mockLabText } from './labText';
 import * as T from '../../../contract/types';
@@ -613,12 +614,29 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
 
     records: {
       search: (profileId, query) => read('records', () => searchRecords(ctx, profileId, query)),
-      ask: (profileId, question) => read('records', () => withLabValues(
-        ask(ctx, profileId, question),
-        question,
-        withReportDates(state.labResults.filter((r) => r.profileId === profileId)),
-        new Map(state.documents.filter((d) => d.profileId === profileId).map((d) => [d.id, d.title])),
-      )),
+      ask: (profileId, question) => read('records', () => {
+        const profile = state.profiles.find((p) => p.id === profileId);
+        const ownDocs = new Set(state.documents.filter((d) => d.profileId === profileId).map((d) => d.id));
+        const libraryCtx = {
+          today: ctx.today(profileId),
+          firstName: profile?.name.split(' ')[0],
+          medicineNames: [
+            ...state.routine.filter((m) => m.profileId === profileId),
+            ...state.lines.filter((l) => ownDocs.has(l.documentId)),
+          ].map((m) => m.productName),
+        };
+        const asked = ask(ctx, profileId, question);
+        // A question asked back comes first; then a general question is answered from the library alone.
+        if (asked.kind === 'clarify') return asked;
+        const general = generalAnswer(question, libraryCtx);
+        if (general) return general;
+        return withLibrary(withLabValues(
+          asked,
+          question,
+          withReportDates(state.labResults.filter((r) => r.profileId === profileId)),
+          new Map(state.documents.filter((d) => ownDocs.has(d.id)).map((d) => [d.id, d.title])),
+        ), question, libraryCtx);
+      }),
       // No model in the mock: a fixed answer quoting the medicines the question names.
       askAssistant: (profileId, question) => read('records', () => {
         getProfile(ctx, profileId);

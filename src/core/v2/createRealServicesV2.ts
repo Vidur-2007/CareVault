@@ -4,6 +4,7 @@
 import type { CareVaultServices } from '../../contract/services';
 import { clarifyQuestion, withSearchWords } from '../../contract/askClarify';
 import { withLabValues } from '../../contract/askLabs';
+import { generalAnswer, withLibrary } from '../../contract/askLibrary';
 import { holdsMedicines } from '../../contract/documentKinds';
 import { SAMPLE_DOCUMENT_FILES } from '../../contract/fixtures/sampleCase';
 import {
@@ -1117,8 +1118,16 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         if (clarification) {
           return { ...empty, understood: true, kind: 'clarify' as const, interpretedAs: '', text: clarification.text, choices: clarification.choices, ...(clarification.otherProfile ? { otherProfile: clarification.otherProfile } : {}) };
         }
-        const parsed = parseQuestion(withSearchWords(asked), {
+        // A general question about a test is answered from the bundled library, before any record is read.
+        const libraryCtx = {
           today: todayFor(profileId, deviceToday()),
+          firstName: profile.name.split(' ')[0],
+          medicineNames: [...routine, ...lines].map((m) => m.productName),
+        };
+        const general = generalAnswer(asked, libraryCtx);
+        if (general) return general;
+        const parsed = parseQuestion(withSearchWords(asked), {
+          today: libraryCtx.today,
           prescribers,
           facilities: documents.map((d) => d.facility).filter((f): f is string => !!f),
           medicineNames: [...routine, ...lines].flatMap((m) => [m.productName, ...m.ingredients.map((i) => i.name)]),
@@ -1126,12 +1135,12 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
 
         // The values of a test the question names, from this person's own results only.
         const own = new Set(documents.map((d) => d.id));
-        const withValues = async (answer: Parameters<typeof withLabValues>[0]) => withLabValues(
+        const withValues = async (answer: Parameters<typeof withLabValues>[0]) => withLibrary(withLabValues(
           answer,
           asked,
           await withReportDates((await repos.labResults.byProfile(profileId)).filter((r) => r.documentId === null || own.has(r.documentId))),
           new Map(documents.map((d) => [d.id, d.title])),
-        );
+        ), asked, libraryCtx);
         if (parsed.kind === 'not_understood') {
           return withValues({ ...empty, understood: false, kind: 'not_understood' as const, interpretedAs: '', text: `That question is not one CareVault understands. ${HINT}` });
         }

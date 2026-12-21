@@ -573,3 +573,41 @@ describe('Ask: privacy of the question', () => {
     expect(ai).not.toHaveBeenCalled();
   });
 });
+
+describe('Ask: general questions from the library', () => {
+  it('answers on this device with the source, and never sends it to the AI (G01, G12)', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    const ai = vi.spyOn(s.records, 'askAssistant');
+    await renderAsk(s);
+    await askHere('What is HbA1c?');
+    const info = await screen.findByRole('region', { name: 'General information' });
+    expect(within(info).getByRole('heading', { name: 'HbA1c' })).toBeInTheDocument();
+    expect(info).toHaveTextContent('average level of sugar (glucose) in the blood');
+    expect(info).toHaveTextContent('not yet checked by a clinician');
+    const link = within(info).getByRole('link', { name: /MedlinePlus/ });
+    expect(link).toHaveAttribute('href', 'https://medlineplus.gov/lab-tests/hemoglobin-a1c-hba1c-test/');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).toHaveAttribute('referrerpolicy', 'no-referrer');
+    expect(screen.queryByRole('region', { name: 'Assistant' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Get an answer with AI?' })).toBeNull();
+    expect(ai).not.toHaveBeenCalled();
+  });
+
+  it('shows the person’s value and the general card in separate sections (G06)', async () => {
+    await renderAsk(make());
+    await askHere('My last HbA1c and what the test measures');
+    expect(await screen.findByRole('list', { name: 'HbA1c results' })).toHaveTextContent('HbA1c 7.3%');
+    const info = screen.getByRole('region', { name: 'General information' });
+    expect(within(info).getByRole('heading', { name: 'About the test, in general' })).toBeInTheDocument();
+    expect(info).not.toHaveTextContent('7.3');
+  });
+
+  it('asks back about a misspelt test and answers the choice (G11)', async () => {
+    await renderAsk(make());
+    await askHere('What is HbA1x?');
+    const choices = await screen.findByRole('list', { name: 'Choices' });
+    await userEvent.click(within(choices).getByRole('button', { name: 'HbA1c' }));
+    expect(await screen.findByRole('region', { name: 'General information' })).toHaveTextContent('HbA1c');
+  });
+});
