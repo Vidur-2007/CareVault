@@ -141,6 +141,10 @@ const ADVICE: RegExp[] = [
   /\b(?:i|we)\s+(?:would\s+)?(?:recommend|suggest|advise)\b/i,
   /\b(?:is|are)\s+(?:recommended|advised)\s+to\b/i,
   /\b(?:no need to|there is no need to|safe to (?:take|stop|combine|skip))\b/i,
+  // An instruction after a joining word or a comma: "…, so double it to 2 tablets", "then stop it".
+  /(?:\b(?:so|then|and|now|instead|just)\s+|,\s*)(?:please\s+)?(?:do not |don't )?(?:start|stop|skip|take|increase|decrease|reduce|lower|raise|double|halve|switch|change|discontinue|resume|cut|avoid|continue)\s+(?:it|them|this|that|the|his|her|your|both|all|one|taking|to|\d)\b/i,
+  // A change dated by the model itself: "from today", "starting tomorrow".
+  /\b(?:from|starting|beginning) (?:today|tomorrow|tonight|now)\b/i,
 ];
 
 /** The text tells someone to start, stop or change a medicine, or says doing so is safe. */

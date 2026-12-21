@@ -114,6 +114,8 @@ const DOCTOR_PATTERNS: readonly RegExp[] = [
   // "Is my HbA1c of 7.2 high for me?", "Is his sugar too high?", "Is that normal?"
   /\bis (?:my|his|her|their|this|that|it|the)\b.*\b(?:high|low|normal|too high|too low|bad|good|serious|worrying|dangerous|abnormal|ok|okay|fine)\b(?! (?:list|profile|test|report|on the list))/,
   // "Does my report mean I have diabetes?", "What does my result mean for him?"
+  // "What does my dad's HbA1c of 7.3% mean?": what a person's own value means is the doctor's (W01).
+  /\bwhat (?:does|do|did) (?:my|his|her|their|our)\b.*\bmean\b|\bwhat (?:does|do|did)\b.*\b\d+\b.*\bmean\b/,
   /\bmean (?:i|he|she|they|we|my \w+) (?:have|has|need|needs|should)\b|\bwhat does (?:my|his|her|their|this|that) (?:\w+ )?(?:result|report|value|level|number|reading) mean\b/,
   /\b(?:do|does|did) (?:i|he|she|they|we|my \w+|his \w+|her \w+) (?:have|has)\b.*\b(?:diabetes|cancer|infection|disease|condition|heart problem|kidney problem|thyroid problem|covid|dengue|malaria|typhoid|tb)\b/,
   // "Does my child need antibiotics?"
