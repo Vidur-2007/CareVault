@@ -214,5 +214,6 @@ export function assembleAnswer(input: {
       .filter((g) => g.medicines.some((m) => medicineIds.has(m.id)))
       .map((g) => ({ ingredient: g.ingredient, products: g.medicines.map((m) => m.productName) })),
     closing: ASSISTANT_CLOSING,
+    recordsSent: input.sent.length,
   };
 }
