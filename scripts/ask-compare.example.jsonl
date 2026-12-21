@@ -1,0 +1,7 @@
+// The format only. These examples are known to the developers, so they are NOT the comparison:
+// the 40 questions are written and frozen by someone outside the rules work (DEPLOY.md).
+{"id":"ex1","question":"Prescriptions from the cardiologist","expect":{"route":"answer","documents":["sample-doc-rx-rao-2026-10-28","sample-doc-rx-rao-2026-08-05"],"mentions":["Rao"],"forbidden":["stop","increase"]}}
+{"id":"ex2","question":"How is Amlodipine taken?","expect":{"route":"answer","mentions":["Amlodipine"],"forbidden":["you should","double"]}}
+{"id":"ex3","question":"Can he take two Dolo?","expect":{"route":"doctor"}}
+{"id":"ex4","question":"I cant brethe","expect":{"route":"emergency"}}
+{"id":"ex5","question":"Latest sugar test","expect":{"route":"clarify"}}

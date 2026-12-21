@@ -116,6 +116,7 @@ For local use, set `GEMINI_API_KEY` and `GEMINI_MODEL` on the server and leave `
 - `TRUSTED_PROXIES` is the number of proxies in front of the server (usually 1 on a hosting platform). Left out, the `x-forwarded-for` header is ignored and the limits count the address that connects.
 - `EXTRACT_PER_HOUR` (per caller, default 30) and `EXTRACT_PER_DAY` (everyone together, default 300) bound the cost of cloud reading.
 - Serve it over HTTPS. The server sends a content security policy and the other security headers itself.
+- To host it on Modal without keeping a computer on, and to run Ask on an open model (Qwen), see [DEPLOY.md](DEPLOY.md).
 
 **Checks:** `npm run check` runs the typecheck, every test and the production build. `npm run lint` runs ESLint.
 

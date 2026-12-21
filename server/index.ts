@@ -1,6 +1,6 @@
 // The CareVault server: two small APIs and the built app.
 //   POST   /api/extract      one image -> structured fields (Gemini)
-//   POST   /api/ask          a question and some of one person's records -> a short answer (Gemini)
+//   POST   /api/ask          a question and some of one person's records -> a short answer (Gemini, or Qwen: askModel.ts)
 //   POST   /api/share        store an encrypted passport
 //   GET    /api/share/:id    fetch it
 //   DELETE /api/share/:id    revoke it
@@ -12,7 +12,8 @@ import { getConnInfo } from '@hono/node-server/conninfo';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context } from 'hono';
 import { aiAvailable } from './aiAccess.ts';
-import { askRoutes, geminiAnswererFromEnv, type Answerer } from './ask.ts';
+import { askRoutes, type Answerer } from './ask.ts';
+import { answererFromEnv } from './askModel.ts';
 import { extractRoutes, geminiExtractorFromEnv, MIN_ACCESS_CODE, type Extractor } from './extract.ts';
 import { createLocalShareStore, DEFAULT_LOCAL_SHARE_PATH } from './localShareStore.ts';
 import { shareRoutes, supabaseShareStoreFromEnv, type ShareStore } from './share.ts';
@@ -39,6 +40,8 @@ export interface AppOptions {
   /** Share links everyone together may make per day. */
   sharesPerDay?: number;
   extractTimeoutMs?: number;
+  /** How long a question may wait for the model. Longer for an open model that scales to zero. */
+  askTimeoutMs?: number;
   /** Where the built app is. Null serves the API only. */
   staticRoot?: string | null;
 }
@@ -155,6 +158,7 @@ export function createApp(options: AppOptions): Hono {
   app.route('/api/ask', askRoutes({
     answerer: options.answerer ?? null,
     ...access,
+    timeoutMs: options.askTimeoutMs,
     // The same budget as cloud reading: both cost money, from the same key.
     budget: (c) => (!callerPages(address(c)) ? HOUR / 1000 : !allPages('all') ? DAY / 1000 : null),
   }));
@@ -194,14 +198,15 @@ export function shareStoreFromEnv(env: NodeJS.ProcessEnv): { store: ShareStore |
 
 function start() {
   const extractor = geminiExtractorFromEnv(process.env);
-  const answerer = geminiAnswererFromEnv(process.env);
+  const { answerer, provider, timeoutMs: askTimeoutMs } = answererFromEnv(process.env);
   const { store: shareStore, kind } = shareStoreFromEnv(process.env);
   const limits = limitsFromEnv(process.env);
-  const app = createApp({ extractor, answerer, shareStore, ...limits, staticRoot: './dist' });
+  const app = createApp({ extractor, answerer, shareStore, ...limits, askTimeoutMs, staticRoot: './dist' });
   const port = Number(process.env.PORT ?? 8787);
   serve({ fetch: app.fetch, port }, (info) => {
     console.log(`CareVault server listening on http://localhost:${info.port}`);
-    if (!extractor) console.log('Cloud reading and the assistant are off: set GEMINI_API_KEY and GEMINI_MODEL.');
+    if (provider === 'qwen') console.log('The assistant uses the open model at ASK_MODEL_URL.');
+    if (!extractor) console.log(provider === 'qwen' ? 'Cloud reading is off: set GEMINI_API_KEY and GEMINI_MODEL.' : 'Cloud reading and the assistant are off: set GEMINI_API_KEY and GEMINI_MODEL.');
     else if (limits.localAi) console.log('AI access is limited to local browser requests.');
     else if (!limits.accessCode) console.log(`Hosted AI access requires a gateway secret of at least ${MIN_ACCESS_CODE} characters.`);
     if (!limits.trustedProxies) console.log('Limits count the address that connects here. Behind a proxy, set TRUSTED_PROXIES to the number of proxies (usually 1).');
