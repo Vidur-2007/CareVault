@@ -315,7 +315,9 @@ describe('drug reference evidence levels', () => {
     expect(levels['Dolo 650']).toBe('project');
     expect([levels['Telma 40'], levels['Telma H'], levels['Okacet 10']]).toEqual(['secondary', 'secondary', 'secondary']);
     expect(levels['Combiflam']).toBe('manufacturer');
-    expect(table.products.filter((p) => p.evidence === 'manufacturer')).toHaveLength(59);
+    expect(table.products.filter((p) => p.evidence === 'manufacturer')).toHaveLength(790);
+    // The generics of the National List of Essential Medicines name their own composition; the list is not a maker's.
+    expect(table.products.filter((p) => p.source === 'nlem').every((p) => p.evidence === 'secondary')).toBe(true);
   });
 });
 
