@@ -28,6 +28,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { keepRecords } from '../lib/device';
 import { formatDate } from '../lib/format';
 import { pronounsFor, verb } from '../lib/pronouns';
+import { ENGLISH_READER } from '../lib/readerText';
 import { isSampleProfile } from '../lib/today';
 import { lineReviewed } from '../../contract/review';
 import { carryDecisions, isPack, linesWithChecks, needsCheck } from './records/checkText';
@@ -271,6 +272,7 @@ export function AddRecordScreen() {
             <CircleCheck aria-hidden className="mr-2 inline size-5" />
             Saved. {step.cloud ? 'Reading it with the cloud reader…' : 'Reading it on this device…'}
           </p>
+          {!step.cloud && step.record.mimeType.startsWith('image/') && <p className="mt-1 text-secondary text-ink-3">{ENGLISH_READER.reading}</p>}
           <ReadingProgress
             what={step.record.mimeType.startsWith('image/') ? 'photo' : 'document'}
             fileName={step.record.title}
