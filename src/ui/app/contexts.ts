@@ -2,6 +2,7 @@
 import { createContext } from 'react';
 import type { CareVaultServices } from '../../contract/services';
 import type { ISODate, Prescriber, Profile } from '../../contract/types';
+import type { LockConfig, LockOptions } from '../lib/appLock';
 
 export const ServicesContext = createContext<CareVaultServices | null>(null);
 
@@ -43,3 +44,23 @@ export interface CloudNoticeContextValue {
   run: <R>(message: string, fn: () => Promise<R>) => Promise<R>;
 }
 export const CloudNoticeContext = createContext<CloudNoticeContextValue | null>(null);
+
+export interface AppLockContextValue {
+  /** The lock as set on this device, or null when there is none. */
+  config: LockConfig | null;
+  locked: boolean;
+  /** When the lock was last reset, ISO time, or null. */
+  resetAt: string | null;
+  lock: () => void;
+  /** 'wait': too many wrong tries; seconds says how long until the next one. */
+  unlock: (passphrase: string) => Promise<{ ok: true } | { ok: false; seconds: number }>;
+  secondsToWait: () => number;
+  enable: (passphrase: string, options: LockOptions) => Promise<void>;
+  update: (options: Partial<LockOptions>) => void;
+  /** Turning the lock off or changing it needs the passphrase. */
+  disable: (passphrase: string) => Promise<boolean>;
+  change: (current: string, next: string) => Promise<boolean>;
+  /** "Forgot the passphrase?": removes the lock, keeps every record, and remembers when. */
+  reset: () => void;
+}
+export const AppLockContext = createContext<AppLockContextValue | null>(null);

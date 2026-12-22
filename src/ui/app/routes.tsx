@@ -4,6 +4,7 @@ import type { RouteObject } from 'react-router';
 import { ScreenFallback } from '../components/ScreenFallback';
 import { Placeholder } from '../screens/Placeholder';
 import { AppShell } from './AppShell';
+import { LockGate } from './LockGate';
 
 /** Each screen is its own chunk. */
 function screen<M>(load: () => Promise<M>, pick: (module: M) => ComponentType) {
@@ -36,35 +37,41 @@ const placeholder = (r: PlannedRoute): RouteObject => ({ path: r.path, element: 
 
 export const routes: RouteObject[] = [
   {
-    element: <AppShell />,
+    // The app lock covers every screen of the records; a shared passport (/share) is the reader's.
+    element: <LockGate />,
     children: [
-      { path: '/', element: screen(() => import('../screens/HomeScreen'), (m) => m.HomeScreen) },
-      { path: '/settings', element: screen(() => import('../screens/SettingsScreen'), (m) => m.SettingsScreen) },
-      { path: '/records', element: screen(() => import('../screens/RecordsScreen'), (m) => m.RecordsScreen) },
-      { path: '/records/add', element: screen(() => import('../screens/AddRecordScreen'), (m) => m.AddRecordScreen) },
-      { path: '/records/:id/verify', element: screen(() => import('../screens/VerifyScreen'), (m) => m.VerifyScreen) },
-      { path: '/records/:id/review', element: screen(() => import('../screens/ReviewChangesScreen'), (m) => m.ReviewChangesScreen) },
-      { path: '/passport', element: screen(() => import('../screens/PassportScreen'), (m) => m.PassportScreen) },
-      { path: '/passport/medicines/:id', element: screen(() => import('../screens/MedicineDetailScreen'), (m) => m.MedicineDetailScreen) },
-      { path: '/ask', element: screen(() => import('../screens/AskScreen'), (m) => m.AskScreen) },
-      { path: '/passport/journey', element: screen(() => import('../screens/JourneyScreen'), (m) => m.JourneyScreen) },
-      { path: '/passport/conflicts', element: screen(() => import('../screens/ConflictsScreen'), (m) => m.ConflictsScreen) },
-      { path: '/passport/second-opinion', element: screen(() => import('../screens/SecondOpinionScreen'), (m) => m.SecondOpinionScreen) },
-      { path: '/records/glossary', element: screen(() => import('../screens/GlossaryScreen'), (m) => m.GlossaryScreen) },
-      { path: '/records/:id/compare', element: screen(() => import('../screens/ComparePrescriptionsScreen'), (m) => m.ComparePrescriptionsScreen) },
-      { path: '/passport/results', element: screen(() => import('../screens/ResultsScreen'), (m) => m.ResultsScreen) },
-      { path: '/passport/visit-brief', element: screen(() => import('../screens/VisitBriefScreen'), (m) => m.VisitBriefScreen) },
-      { path: '/passport/emergency', element: screen(() => import('../screens/EmergencyCardScreen'), (m) => m.EmergencyCardScreen) },
-      { path: '/passport/snapshots/:id', element: screen(() => import('../screens/SnapshotScreen'), (m) => m.SnapshotScreen) },
-      { path: '/passport/print/:snapshotId', element: screen(() => import('../screens/PrintScreen'), (m) => m.PrintScreen) },
-      { path: '/records/:id', element: screen(() => import('../screens/RecordDetailScreen'), (m) => m.RecordDetailScreen) },
-      ...PLANNED_ROUTES.filter((r) => !r.bare).map(placeholder),
-      { path: '*', element: screen(() => import('../screens/NotFoundScreen'), (m) => m.NotFoundScreen) },
+      {
+        element: <AppShell />,
+        children: [
+          { path: '/', element: screen(() => import('../screens/HomeScreen'), (m) => m.HomeScreen) },
+          { path: '/settings', element: screen(() => import('../screens/SettingsScreen'), (m) => m.SettingsScreen) },
+          { path: '/records', element: screen(() => import('../screens/RecordsScreen'), (m) => m.RecordsScreen) },
+          { path: '/records/add', element: screen(() => import('../screens/AddRecordScreen'), (m) => m.AddRecordScreen) },
+          { path: '/records/:id/verify', element: screen(() => import('../screens/VerifyScreen'), (m) => m.VerifyScreen) },
+          { path: '/records/:id/review', element: screen(() => import('../screens/ReviewChangesScreen'), (m) => m.ReviewChangesScreen) },
+          { path: '/passport', element: screen(() => import('../screens/PassportScreen'), (m) => m.PassportScreen) },
+          { path: '/passport/medicines/:id', element: screen(() => import('../screens/MedicineDetailScreen'), (m) => m.MedicineDetailScreen) },
+          { path: '/ask', element: screen(() => import('../screens/AskScreen'), (m) => m.AskScreen) },
+          { path: '/passport/journey', element: screen(() => import('../screens/JourneyScreen'), (m) => m.JourneyScreen) },
+          { path: '/passport/conflicts', element: screen(() => import('../screens/ConflictsScreen'), (m) => m.ConflictsScreen) },
+          { path: '/passport/second-opinion', element: screen(() => import('../screens/SecondOpinionScreen'), (m) => m.SecondOpinionScreen) },
+          { path: '/records/glossary', element: screen(() => import('../screens/GlossaryScreen'), (m) => m.GlossaryScreen) },
+          { path: '/records/:id/compare', element: screen(() => import('../screens/ComparePrescriptionsScreen'), (m) => m.ComparePrescriptionsScreen) },
+          { path: '/passport/results', element: screen(() => import('../screens/ResultsScreen'), (m) => m.ResultsScreen) },
+          { path: '/passport/visit-brief', element: screen(() => import('../screens/VisitBriefScreen'), (m) => m.VisitBriefScreen) },
+          { path: '/passport/emergency', element: screen(() => import('../screens/EmergencyCardScreen'), (m) => m.EmergencyCardScreen) },
+          { path: '/passport/snapshots/:id', element: screen(() => import('../screens/SnapshotScreen'), (m) => m.SnapshotScreen) },
+          { path: '/passport/print/:snapshotId', element: screen(() => import('../screens/PrintScreen'), (m) => m.PrintScreen) },
+          { path: '/records/:id', element: screen(() => import('../screens/RecordDetailScreen'), (m) => m.RecordDetailScreen) },
+          ...PLANNED_ROUTES.filter((r) => !r.bare).map(placeholder),
+          { path: '*', element: screen(() => import('../screens/NotFoundScreen'), (m) => m.NotFoundScreen) },
     ],
   },
   // Without the navigation:
   { path: '/welcome', element: screen(() => import('../screens/WelcomeScreen'), (m) => m.WelcomeScreen) },
   { path: '/profiles', element: screen(() => import('../screens/ProfilesScreen'), (m) => m.ProfilesScreen) },
+    ],
+  },
   { path: '/share/:id', element: screen(() => import('../screens/ShareScreen'), (m) => m.ShareScreen) },
   ...PLANNED_ROUTES.filter((r) => r.bare).map(placeholder),
   // Private: not linked from navigation. Kept for design review.

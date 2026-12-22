@@ -91,6 +91,12 @@ The names and places are put back into the answer on the device, so the screen r
 
 Backups are one file encrypted with your passphrase, and can be restored on a new phone from the Welcome screen. Settings also shows whether the browser keeps the records, and deletes one person or everything (turning off their share links first). Backups made with earlier versions can still be restored.
 
+### App lock
+
+Settings › App lock sets a passphrase (at least 6 characters). The app then opens locked, and locks itself after 1, 5, 15 or 30 minutes without use, or after 30 seconds, 1 or 5 minutes in the background. Only a salted PBKDF2-SHA-256 hash of the passphrase is kept in this browser. After 5 wrong tries each next try waits, from 30 seconds up to 5 minutes. While locked, the screen can show the emergency card of the person last opened (name, age, blood group, allergies, emergency contact); this can be turned off. A shared passport link (`/share/...`) is never behind the lock.
+
+Nobody is locked out of their own records: "Forgot the passphrase?" on the lock screen is plainly a **reset of the lock**. It removes the passphrase and keeps every record, and Settings then says when the lock was reset. The lock keeps the app closed on the device; it does not encrypt the records (backups are encrypted separately).
+
 ### Repository checks
 
 Every push and pull request runs, besides the tests:
