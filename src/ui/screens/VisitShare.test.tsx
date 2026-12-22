@@ -55,11 +55,11 @@ describe('choosing the reports', () => {
     expect(within(dialog).getByText(new RegExp(`^${defaults.length} reports? chosen`))).toBeInTheDocument();
 
     // Remove the first chosen report: one fewer, and the size goes down.
-    const before = await s.sharing.measure((await s.passport.snapshots(IDS.ramesh))[0].id, defaults);
+    const before = await s.sharing.measure((await s.passport.snapshot(IDS.ramesh, 'share')).id, defaults);
     const first = all.find((d) => d.id === defaults[0])!;
     await userEvent.click(within(group).getByRole('checkbox', { name: first.title }));
     await within(dialog).findByText(new RegExp(`^${defaults.length - 1} reports? chosen`));
-    const after = await s.sharing.measure((await s.passport.snapshots(IDS.ramesh))[0].id, defaults.slice(1));
+    const after = await s.sharing.measure((await s.passport.snapshot(IDS.ramesh, 'share')).id, defaults.slice(1));
     expect(after.chars).toBeLessThan(before.chars);
     await within(dialog).findByText(new RegExp(sizeText(after.chars)));
 

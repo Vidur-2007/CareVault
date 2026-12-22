@@ -326,6 +326,7 @@ export type AttentionKind =
   | 'unverified_fields'             // a document has fields needing verification
   | 'unassigned_import'             // a record whose patient name does not settle whose it is
   | 'possible_duplicate_ingredient'
+  | 'allergy_match'                 // a medicine that may be taken falls under a recorded allergy
   | 'legacy_routine_review';        // migrated medicines waiting for the batch review
 
 export interface AttentionItem {

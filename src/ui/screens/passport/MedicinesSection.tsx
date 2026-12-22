@@ -2,7 +2,8 @@
 import { CalendarDays, Clock3, ClockAlert, Plus, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import type { IngredientTotal, Profile, RoutineMedicine } from '../../../contract/types';
+import { ALLERGY_ADVICE, allergyMatches, allergyWarning } from '../../../contract/allergy';
+import type { IngredientTotal, Profile, RoutineMedicine, RoutineMedicineInput } from '../../../contract/types';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
 import { Dialog } from '../../components/Dialog';
@@ -20,10 +21,15 @@ export interface MedicinesSectionProps {
   /** Taken now, in passport order. */
   current: RoutineMedicine[];
   duplicates: IngredientTotal[];
+  /** The allergies on record: a medicine that falls under one is not added without a second look. */
+  allergies?: readonly string[];
 }
 
-export function MedicinesSection({ profile, current, duplicates }: MedicinesSectionProps) {
+export function MedicinesSection({ profile, current, duplicates, allergies = [] }: MedicinesSectionProps) {
   const [adding, setAdding] = useState(false);
+  // A medicine that matches a recorded allergy waits here until the user says to add it anyway.
+  const [held, setHeld] = useState<{ input: RoutineMedicineInput; warnings: string[] } | null>(null);
+  const close = () => { setAdding(false); setHeld(null); };
   const today = deviceToday();
   const [selected, setSelected] = useState(today);
   const { slots, asNeeded, unset, hasSchedule } = medicinesOn(current, selected);
@@ -73,17 +79,41 @@ export function MedicinesSection({ profile, current, duplicates }: MedicinesSect
         )}
       </div>
 
-      <Dialog open={adding} onClose={() => setAdding(false)} title={`Add a medicine ${takes(profile)}`} description="Only the name is required. You can add the rest later." size="lg">
+      <Dialog open={adding} onClose={close} title={`Add a medicine ${takes(profile)}`} description="Only the name is required. You can add the rest later." size="lg">
+        {adding && held && (
+          <div role="alert" aria-labelledby="allergy-held-title" className="flex flex-col gap-4">
+            <h3 id="allergy-held-title" className="flex items-center gap-2 font-sans text-card-sm font-semibold text-red-ink">
+              <TriangleAlert aria-hidden className="size-5" />
+              This medicine may not be safe with a recorded allergy
+            </h3>
+            <ul className="flex flex-col gap-2">{held.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+            <p className="text-ink-2">{ALLERGY_ADVICE} It is not on the schedule yet.</p>
+            <div className="flex flex-wrap gap-3">
+              <Button variant="secondary" onClick={() => setHeld(null)}>Go back</Button>
+              <Button variant="danger" loading={add.pending} onClick={async () => { if (await add.run(held.input)) close(); }}>
+                Add it anyway
+              </Button>
+            </div>
+          </div>
+        )}
+        {/* Kept while a warning shows, so "Go back" returns to what was typed. */}
         {adding && (
-          <MedicineForm
-            initial={EMPTY_MEDICINE}
-            submitLabel="Add the medicine"
-            pending={add.pending}
-            onCancel={() => setAdding(false)}
-            onSubmit={async (input) => {
-              if (await add.run(input)) setAdding(false);
-            }}
-          />
+          <div hidden={held !== null}>
+            <MedicineForm
+              initial={EMPTY_MEDICINE}
+              submitLabel="Add the medicine"
+              pending={add.pending}
+              onCancel={close}
+              onSubmit={async (input) => {
+                const warnings = allergyMatches(input, allergies).map((m) => allergyWarning(input.productName, m));
+                if (warnings.length > 0) {
+                  setHeld({ input, warnings });
+                  return;
+                }
+                if (await add.run(input)) close();
+              }}
+            />
+          </div>
         )}
       </Dialog>
     </section>

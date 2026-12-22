@@ -108,7 +108,7 @@ export function HomeScreen() {
             <ul aria-label="Needs attention" className="divide-y divide-line px-5 md:px-6">
               {items.map((item) => {
                 const action = attentionAction(item, p);
-                const alert = item.kind === 'possible_duplicate_ingredient';
+                const alert = item.kind === 'possible_duplicate_ingredient' || item.kind === 'allergy_match';
                 return (
                   <Line key={item.id} text={item.title} alert={alert}>
                     {'to' in action ? (

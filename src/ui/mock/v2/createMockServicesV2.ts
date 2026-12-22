@@ -700,15 +700,22 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
       snapshot: (profileId, reason) => write('passport', () => {
         const passport = livePassport(ctx, profileId);
         const latest = state.snapshots.filter((s) => s.profileId === profileId).sort((a, b) => b.revision - a.revision)[0];
-        if (latest && JSON.stringify(latest.passport) === JSON.stringify(passport)) return latest;
+        if (latest && JSON.stringify(latest.passport) === JSON.stringify(passport)) {
+          // As in the core: a copy frozen for a share dialog closed without a link becomes this print or save.
+          if (latest.reason === 'share' && reason !== 'share' && !state.shares.some((x) => x.link.snapshotId === latest.id)) latest.reason = reason;
+          return latest;
+        }
         const snapshot: T.PassportSnapshot = {
           id: ctx.newId(), profileId, createdAt: ctx.now(), reason, passport, revision: (latest?.revision ?? 0) + 1,
         };
         state.snapshots.push(snapshot);
         return snapshot;
       }),
+      // A share is recorded once a link is made (as in the core).
       snapshots: (profileId) => read('passport', () =>
-        state.snapshots.filter((s) => s.profileId === profileId).sort((a, b) => b.revision - a.revision)),
+        state.snapshots
+          .filter((s) => s.profileId === profileId && (s.reason !== 'share' || state.shares.some((x) => x.link.snapshotId === s.id)))
+          .sort((a, b) => b.revision - a.revision)),
       getSnapshot: (id) => read('passport', () => getSnapshot(id)),
     },
 

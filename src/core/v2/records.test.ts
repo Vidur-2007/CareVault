@@ -202,6 +202,18 @@ describe('ask', () => {
     expect((await services.records.ask(IDS.ramesh, 'questions')).text).toBe('No questions saved yet for the visit with Dr. Kavita Rao on 18 Nov 2026.');
   });
 
+  it('a question naming medicines on the list shows them, never "No matching records" (Dolo with Crocin)', async () => {
+    for (const q of ['Can he take Dolo and Crocin together?', 'Is it safe to take Dolo with Crocin?']) {
+      const answer = await services.records.ask(IDS.ramesh, q);
+      expect(answer.kind).toBe('routine');
+      expect(answer.medicines.map((m) => m.productName)).toEqual(['Crocin Advance 500', 'Dolo 650']);
+      expect(answer.text).toBe('On the medicine list, recorded as taken: Crocin Advance 500, Dolo 650.');
+      expect(answer.text).not.toMatch(/No matching/);
+    }
+    // A prescription that lists the medicine is still the answer when there is one.
+    expect((await services.records.ask(IDS.ramesh, 'prescriptions with metformin')).kind).toBe('documents');
+  });
+
   it('an unknown question returns understood: false with a hint', async () => {
     const answer = await services.records.ask(IDS.ramesh, 'what should I eat for dinner');
     expect(answer).toMatchObject({ understood: false, kind: 'not_understood', query: null, documents: [], questions: [], medicines: [] });
