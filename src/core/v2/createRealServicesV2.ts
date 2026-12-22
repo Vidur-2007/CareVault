@@ -50,6 +50,7 @@ import { compositionUnknown } from './rules/composition';
 import { documentsText, normalizeQuestion, parseQuestion, questionsAnswer, routineAnswer, HINT } from './rules/ask';
 import { keptQuestions, planDecisions, rebuildWith } from './rules/decide';
 import { buildPassport, planSnapshot } from './rules/passport';
+import { ACTIVITY_KEY, activityEntry, addActivity, readActivity, type ActivityInput } from '../../contract/activity';
 import { assembleAnswer, buildChunks, isRecordLookup, MAX_CHUNKS, namedMedicinesAnswer, pickChunks, type AskChunk } from '../../contract/assistant';
 import { askInServer } from './ask/client';
 import { deidentify } from './ask/deidentify';
@@ -209,6 +210,28 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     notifier.notify();
   };
   const nowIso = () => clock().toISOString();
+  // The privacy activity log (contract/activity.ts). Writing it never stops the work it records.
+  const logActivity = async (input: ActivityInput) => {
+    try {
+      await repos.transaction(async () => {
+        await repos.settings.set(ACTIVITY_KEY, addActivity(await repos.settings.get(ACTIVITY_KEY), activityEntry(input, newId(), nowIso())));
+      });
+    } catch {
+      // The log is a record for the user; a failed write leaves it one entry short.
+    }
+  };
+  /** Runs a request that sends something off the device, and logs it whether or not it succeeds. */
+  const sending = async <R,>(input: Omit<ActivityInput, 'ok'>, run: () => Promise<R>, after?: (result: R) => Partial<ActivityInput>): Promise<R> => {
+    let result: R;
+    try {
+      result = await run();
+    } catch (error) {
+      await logActivity({ ...input, ok: false });
+      throw error;
+    }
+    await logActivity({ ...input, ...after?.(result), ok: true });
+    return result;
+  };
   const reading = options.reading ?? defaultReadingDepsV2(fetcher);
   const gmailTokens: TokenSource =
     options.gmailToken ?? createTokenSource({ clientId: (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_GOOGLE_CLIENT_ID });
@@ -518,6 +541,9 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         await need(repos.profiles.get(id), 'profile');
         if (!opts?.leaveLinks) await turnOffLinks(await repos.shares.byProfile(id));
         await repos.clearProfile(id);
+        // Deleting a person deletes their lines in the activity log too.
+        const log = readActivity(await repos.settings.get(ACTIVITY_KEY));
+        if (log.some((e) => e.profileId === id)) await repos.settings.set(ACTIVITY_KEY, log.filter((e) => e.profileId !== id));
       }),
 
       prescribers: guarded(async (profileId) =>
@@ -703,7 +729,10 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       read: guarded(async (documentId, opts): Promise<ExtractionCandidate> => {
         // Reading happens before the transaction: OCR and the network may not run inside one.
         const file = await loadFile(documentId);
-        const result = await readFile(file.blob, { allowCloud: opts.allowCloud === true }, reading);
+        // Each page image sent to the cloud reader is logged, also when the reading then fails.
+        const owner = (await need(repos.documents.get(documentId), 'record')).profileId;
+        const logged = { ...reading, cloud: ((...args: Parameters<typeof reading.cloud>) => sending({ kind: 'cloud_read', profileId: owner, count: 1 }, () => reading.cloud(...args))) as typeof reading.cloud };
+        const result = await readFile(file.blob, { allowCloud: opts.allowCloud === true }, logged);
 
         const patientNameRead = readPatientName(result.parsed.text);
         const classification = classify(result.parsed.text);
@@ -1110,7 +1139,9 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
             facilities: documents.map((d) => d.facility ?? '').filter(Boolean),
             prescribers: prescribers.map((p) => p.name),
           });
-          const reply = await askInServer(guard.question, guard.records, fetcher, featuresChanged);
+          // The model named by the last health check, if any: logging never adds a request.
+          const model = features ? (await features).assistantModel : null;
+          const reply = await sending({ kind: 'ask', profileId, count: guard.records.length, model }, () => askInServer(guard.question, guard.records, fetcher, featuresChanged));
           return { ...reply, answer: guard.restore(reply.answer) };
         };
         // Reuse the same search as the device. "Cardiologist" may never occur in a
@@ -1347,7 +1378,11 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         const chars = sealedChars(payload);
         if (chars > MAX_SHARE_CHARS) throw new ServiceError('unknown', tooLargeMessage(chars));
         // Encrypting and uploading happen before the transaction.
-        const share = await uploadShare(payload, expiresAt, fetcher, once);
+        const share = await sending(
+          { kind: 'share_created', profileId: snapshot.profileId, count: reports?.length ?? 0, expiresAt, once },
+          () => uploadShare(payload, expiresAt, fetcher, once),
+          (made) => ({ expiresAt: made.expiresAt, once: made.once }),
+        );
         const link: ShareLink = {
           id: share.id,
           profileId: snapshot.profileId,
@@ -1380,6 +1415,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           if (!known?.openedAt) return s;
           const updated = { ...s, openedAt: known.openedAt };
           await repos.shares.put(updated);
+          await logActivity({ kind: 'share_opened', profileId, count: 0, expiresAt: s.expiresAt, once: s.once, ok: true });
           return updated;
         }));
         return fresh.map(publicLink).sort(newestLinkFirst);
@@ -1424,7 +1460,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         const existing = await importedRecord(profileId, messageId, attachmentId);
         if (existing) return { record: existing, duplicate: null };
 
-        const { candidate, file } = await downloadAttachment(gmailToken(), messageId, attachmentId, fetcher);
+        const { candidate, file } = await sending({ kind: 'gmail_import', profileId, count: 1 }, () => downloadAttachment(gmailToken(), messageId, attachmentId, fetcher));
         const title = candidate.attachmentName.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim() || candidate.subject;
         const { record, duplicate } = await storeDocument(profileId, file, { source: 'email', title }, { receivedAt: candidate.receivedAt, messageId, attachmentId });
 
@@ -1480,6 +1516,11 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         await callApi(fetcher, '/api/ai-session', { method: 'DELETE' });
         featuresChanged();
       }),
+    },
+
+    activity: {
+      list: guarded(async () => readActivity(await repos.settings.get(ACTIVITY_KEY))),
+      clear: guarded(async () => { await repos.settings.delete(ACTIVITY_KEY); }),
     },
 
     device: {

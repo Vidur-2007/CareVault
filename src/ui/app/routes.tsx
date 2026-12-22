@@ -45,6 +45,7 @@ export const routes: RouteObject[] = [
         children: [
           { path: '/', element: screen(() => import('../screens/HomeScreen'), (m) => m.HomeScreen) },
           { path: '/settings', element: screen(() => import('../screens/SettingsScreen'), (m) => m.SettingsScreen) },
+          { path: '/settings/activity', element: screen(() => import('../screens/PrivacyActivityScreen'), (m) => m.PrivacyActivityScreen) },
           { path: '/records', element: screen(() => import('../screens/RecordsScreen'), (m) => m.RecordsScreen) },
           { path: '/records/add', element: screen(() => import('../screens/AddRecordScreen'), (m) => m.AddRecordScreen) },
           { path: '/records/:id/verify', element: screen(() => import('../screens/VerifyScreen'), (m) => m.VerifyScreen) },

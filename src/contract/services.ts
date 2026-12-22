@@ -2,6 +2,7 @@
 // FROZEN after Phase 0. Copied from docs/specs/00-overview.spec.md, section 8; change only
 // through docs/contract-requests-<side>.md. The v1 contract is in ./legacy until the merge checkpoint.
 
+import type { ActivityEntry } from './activity';
 import type * as T from './types';
 
 export interface CareVaultServices {
@@ -177,6 +178,13 @@ export interface CareVaultServices {
     setCloudReadingAllowed(value: boolean): Promise<void>;
     setAssistantAllowed(value: boolean): Promise<void>;
     setCloudCode(code: string | null): Promise<void>;        // null or empty removes it
+  };
+
+  // The privacy activity log (contract/activity.ts): each time something left this device, newest
+  // first, kept on the device only. No medical values, questions, record text, tokens or keys.
+  activity: {
+    list(): Promise<ActivityEntry[]>;
+    clear(): Promise<void>;
   };
 
   device: {

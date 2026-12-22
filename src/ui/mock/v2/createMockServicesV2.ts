@@ -13,6 +13,7 @@
 //     'assistant'      records.askAssistant rejects with 'network'.
 // - "Today" is todayFor(profileId, device date): the sample profiles stay on 14 Nov 2026.
 // Reading scenarios are chosen by file name: see ./reading.ts.
+import { activityEntry, addActivity, type ActivityEntry, type ActivityInput } from '../../../contract/activity';
 import { buildSharedReports, LINK_USED_MESSAGE, MAX_SHARE_CHARS, sealedChars, sharePayload, tooLargeMessage, validShareHours } from '../../../contract/visitShare';
 import { holdsMedicines } from '../../../contract/documentKinds';
 import type { CareVaultServices } from '../../../contract/services';
@@ -143,6 +144,12 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
   }
 
   let persisted: boolean | null = false;
+  // The privacy activity log, as in the core (contract/activity.ts).
+  let activity: ActivityEntry[] = [];
+  const logActivity = (input: ActivityInput) => {
+    activity = addActivity(activity, activityEntry(input, ctx.newId(), ctx.now()));
+    notify();
+  };
 
   // ---------- lookups ----------
 
@@ -269,6 +276,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         state.lines = state.lines.filter((l) => !documentIds.has(l.documentId));
         for (const doc of documentIds) for (const map of [state.files, state.fileNames, state.savedInput] as Map<T.ID, unknown>[]) map.delete(doc);
         state.profiles = state.profiles.filter((p) => p.id !== id);
+        activity = activity.filter((e) => e.profileId !== id);
         state.prescribers = others(state.prescribers);
         state.documents = others(state.documents);
         state.evidence = others(state.evidence);
@@ -392,7 +400,9 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         if (d.mimeType === 'application/pdf' && (on('locked') || name.includes('locked'))) {
           throw new T.ServiceError('locked_pdf', 'This PDF is password-protected. It is saved; fill in the details by hand.');
         }
-        return readDocument(ctx, d, { allowCloud: opts.allowCloud, cloudForced: on('cloud_consent') && opts.allowCloud });
+        const candidate = readDocument(ctx, d, { allowCloud: opts.allowCloud, cloudForced: on('cloud_consent') && opts.allowCloud });
+        if (candidate.engine === 'cloud') logActivity({ kind: 'cloud_read', profileId: d.profileId, count: 1, ok: true });
+        return candidate;
       }, 2),
     },
 
@@ -643,7 +653,6 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         const text = question.trim().replace(/\s+/g, ' ');
         if (!text) throw new T.ServiceError('unknown', 'Please type a question.');
         if (!state.settings.assistantAllowed) throw new T.ServiceError('cloud_consent_required', 'Turn on the assistant first. It sends records to the server to answer.');
-        if (on('assistant')) throw new T.ServiceError('network', 'The assistant could not be reached. Check the connection and try again.');
         const documents = ownDocuments(ctx, profileId);
         const own = new Set(documents.map((d) => d.id));
         const routine = state.routine.filter((m) => m.profileId === profileId);
@@ -656,6 +665,11 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
           health: state.health.filter((h) => h.profileId === profileId),
         };
         const sent = pickChunks(text, buildChunks(data));
+        if (on('assistant')) {
+          logActivity({ kind: 'ask', profileId, count: sent.length, model: 'gemini', ok: false });
+          throw new T.ServiceError('network', 'The assistant could not be reached. Check the connection and try again.');
+        }
+        logActivity({ kind: 'ask', profileId, count: sent.length, model: 'gemini', ok: true });
         const named = medicinesNamed(text, routine);
         const used = sent.filter((c) => c.medicineId !== null && named.some((m) => m.id === c.medicineId) && c.id.startsWith('m'));
         const answer = named.length === 0
@@ -736,6 +750,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
             once: createOptions?.once === true, openedAt: null,
           };
           state.shares.push({ link, key, ...(reports ? { reports } : {}) });
+          logActivity({ kind: 'share_created', profileId: snapshot.profileId, count: reports?.length ?? 0, expiresAt: link.expiresAt, once: link.once, ok: true });
           return link;
         });
       },
@@ -756,7 +771,10 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         if (Date.parse(share.link.expiresAt) <= Date.now()) throw new T.ServiceError('expired', 'This link has expired.');
         // As on the server: the first opening is recorded, and an open-once link opens only then.
         if (share.link.once && share.link.openedAt) throw new T.ServiceError('expired', LINK_USED_MESSAGE);
-        share.link.openedAt ??= ctx.now();
+        if (!share.link.openedAt) {
+          share.link.openedAt = ctx.now();
+          logActivity({ kind: 'share_opened', profileId: share.link.profileId, count: 0, expiresAt: share.link.expiresAt, once: share.link.once, ok: true });
+        }
         if (share.link.snapshotId === null) {
           if (!share.legacyPassport) throw new T.ServiceError('not_found', 'This link is not valid. Ask for a new one.');
           return {
@@ -785,6 +803,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         if (!state.gmail.connected) throw new T.ServiceError('not_configured', 'Connect Gmail first.');
         const a = GMAIL_ATTACHMENTS.find((x) => x.candidate.messageId === messageId && x.candidate.attachmentId === attachmentId)
           ?? notFound('email attachment');
+        logActivity({ kind: 'gmail_import', profileId, count: 1, ok: true });
         const details = attachmentDetails(a, profile.name);
         const file = placeholderPdf([
           details.title, `Patient: ${details.patientNameRead}`,
@@ -878,6 +897,14 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
       eraseAll: (opts) => write('device', () => {
         if (!opts?.leaveLinks) turnOffLinks(null);
         state = emptyState();
+        activity = [];
+      }),
+    },
+
+    activity: {
+      list: () => read('settings', () => activity),
+      clear: () => write('settings', () => {
+        activity = [];
       }),
     },
 

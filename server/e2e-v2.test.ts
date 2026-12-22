@@ -174,6 +174,23 @@ describe('sharing a snapshot, end to end', () => {
     expect(listed).toMatchObject({ id: link.id, once: true, openedAt: '2026-11-14T10:03:00.000Z' });
   });
 
+  it('the activity log lists the link made and its first opening, without its key or revoke token', async () => {
+    const snapshot = await phone.passport.snapshot(IDS.ramesh, 'share');
+    const link = await phone.sharing.create(snapshot.id, 1, [], { once: true });
+    const { id, key } = linkParts(link.url);
+    await doctor.sharing.open(id, key);
+    await phone.sharing.list(IDS.ramesh);
+    await phone.sharing.list(IDS.ramesh);
+    const log = await phone.activity.list();
+    expect(log.map((e) => [e.kind, e.profileId, e.once, e.ok])).toEqual([['share_opened', IDS.ramesh, true, true], ['share_created', IDS.ramesh, true, true]]);
+    const text = JSON.stringify(log);
+    expect(text).not.toContain(key);
+    expect(text).not.toContain(id);
+    expect(text).not.toContain((await phoneDb.shares.get(link.id))!.revokeToken);
+    // The doctor's device logs nothing: opening a link sends nothing of theirs.
+    expect(await doctor.activity.list()).toEqual([]);
+  });
+
   it('lifetimes from 10 minutes to 7 days only', async () => {
     const snapshot = await phone.passport.snapshot(IDS.ramesh, 'share');
     expect((await phone.sharing.create(snapshot.id, 10 / 60)).expiresAt).toBe('2026-11-14T10:10:00.000Z');
