@@ -36,9 +36,9 @@ services:
         value: https://chaturbandaru--carevault-ask-qwen-serve.us-east.modal.run/v1
       - key: ASK_MODEL_NAME
         value: carevault-ask
-      # The first question after the model has been idle waits for its GPU to start (about 2 minutes).
+      # The first question after the model has been idle waits for its GPU to start (up to about 5 minutes).
       - key: ASK_MODEL_TIMEOUT_MS
-        value: "240000"
+        value: "360000"
       # Secrets: typed in Render's dashboard, never in this file.
       - key: ASK_MODEL_KEY
         sync: false
