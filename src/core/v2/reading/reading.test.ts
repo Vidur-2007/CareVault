@@ -115,7 +115,9 @@ describe('parse v2', () => {
       ['Telma 40', 'tablet', 1, '1 tablet, morning', '1-0-0'],
       ['Amlodipine 10 mg', 'tablet', null, '', '0-0-0'],
     ]);
-    expect(parsePages([{ page: 1, text: 'Paracetamol 500 mg\nstrip of ten' }]).lines[0]).toMatchObject({ form: 'other', productName: 'Paracetamol 500 mg' });
+    expect(parsePages([{ page: 1, text: 'Paracetamol 325 mg\nstrip of ten' }]).lines[0]).toMatchObject({ form: 'other', productName: 'Paracetamol 325 mg' });
+    // A name in the reference brings its form.
+    expect(parsePages([{ page: 1, text: 'Paracetamol 500 mg\nstrip of ten' }]).lines[0]).toMatchObject({ form: 'tablet', productName: 'Paracetamol 500 mg' });
     // A prescription line without 'Tab.' and without a form word is taken as a tablet.
     expect(parsePages([{ page: 1, text: 'Rx\nGlimepiride 1 mg 1-0-0' }]).lines[0]).toMatchObject({ productName: 'Glimepiride 1 mg', form: 'tablet' });
   });

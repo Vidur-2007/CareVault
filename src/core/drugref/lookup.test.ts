@@ -32,9 +32,10 @@ describe('drug reference', () => {
     expect(near!.score).toBeLessThan(1);
     expect(near!.score).toBeGreaterThanOrEqual(0.8);
     expect(lookupProduct('Combifiam')?.entry.productName).toBe('Combiflam');
-    expect(lookupProduct('Rosuvas 40')).toBeNull();
+    expect(lookupProduct('Rosuvas 30')).toBeNull();
     expect(lookupProduct('Rosuvas')).toBeNull();
-    expect(lookupProduct('Aspirin 75')).toBeNull();
+    expect(lookupProduct('Aspirin 81')).toBeNull();
+    expect(lookupProduct('Warfarin 4')).toBeNull();
     expect(lookupProduct('  ')).toBeNull();
   });
 
@@ -42,10 +43,10 @@ describe('drug reference', () => {
     const names = (query: string) => searchProducts(query).map((match) => match.productName);
     expect(names('')).toEqual([]);
     expect(names('650')).toEqual([]);
-    expect(names('Amlodpine')).toEqual(['Amlodipine 5 mg', 'Amlodipine 10 mg']);
+    expect(names('Amlodpine')).toEqual(['Amlodipine 2.5 mg', 'Amlodipine 5 mg', 'Amlodipine 10 mg']);
     expect(names('Amlodpine 10')).toEqual(['Amlodipine 10 mg']);
     expect(names('Rosuvaz 10')).toContain('Rosuvas 10');
-    expect(names('Rosuvas 40')).toEqual([]);
+    expect(names('Rosuvas 30')).toEqual([]);
     expect(names('Dloo')).toContain('Dolo 650');
     expect(names('Pan D')).not.toContain('Pan 40');
     expect(names('Dolo500')).not.toContain('Dolo 650');
@@ -77,7 +78,8 @@ describe('drug reference', () => {
   it('knows ingredients through synonyms and salts', () => {
     expect(isKnownIngredient('Acetaminophen')).toBe(true);
     expect(isKnownIngredient('Amlodipine Besylate IP')).toBe(true);
-    expect(isKnownIngredient('Allopurinol')).toBe(false);
+    expect(isKnownIngredient('Allopurinol')).toBe(true);
+    expect(isKnownIngredient('Tirzepatide')).toBe(false);
   });
 
   it('cross-checks without correcting', () => {
@@ -88,7 +90,8 @@ describe('drug reference', () => {
       'What was read does not match the drug reference for Dolo 650 (paracetamol 650 mg). Please check against the pack.',
     ]);
     expect(crossCheck('Amlodipine 2.5 mg', [{ name: 'amlodipine', strength: 2.5, unit: 'mg' }])).toEqual([]);
-    expect(crossCheck('Zyloric 100', [{ name: 'allopurinol', strength: 100, unit: 'mg' }])).toHaveLength(1);
+    expect(crossCheck('Zyloric 100', [{ name: 'allopurinol', strength: 100, unit: 'mg' }])).toEqual([]);
+    expect(crossCheck('Mounjaro 5', [{ name: 'tirzepatide', strength: 5, unit: 'mg' }])).toHaveLength(1);
     expect(crossCheck('Mystery', [])).toHaveLength(1);
   });
 });

@@ -176,7 +176,7 @@ The documents are synthetic PDFs in `public/sample-docs/`.
 | App | Vite, React, TypeScript, React Router, Tailwind CSS, Motion, lucide-react, installable PWA |
 | Local records | Dexie over IndexedDB |
 | Rules | Pure TypeScript, tested with Vitest: matching, totals, review proposals and the verification gate are deterministic, never model output |
-| Reading on the device | pdf.js for text PDFs, Tesseract.js for photos (its files are served by this app, and kept for offline use after the first photo), a bundled drug reference |
+| Reading on the device | pdf.js for text PDFs, Tesseract.js for photos (its files are served by this app, and kept for offline use after the first photo), a bundled drug reference (894 products and 267 ingredients: Indian brands from their makers' lists and generics from the National List of Essential Medicines 2022; sources in [src/core/drugref/SOURCES.md](src/core/drugref/SOURCES.md)) |
 | Cloud reading | Gemini with JSON-schema output, called only from the server, only with consent |
 | Sharing | Web Crypto AES-GCM, `qrcode`, one Supabase table holding ciphertext |
 | Server | Node with Hono |
