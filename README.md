@@ -79,6 +79,16 @@ They leave the device in exactly four cases, each behind an explicit action and 
 
 Backups are one file encrypted with your passphrase, and can be restored on a new phone from the Welcome screen. Settings also shows whether the browser keeps the records, and deletes one person or everything (turning off their share links first). Backups made with earlier versions can still be restored.
 
+### Repository checks
+
+Every push and pull request runs, besides the tests:
+
+- **Secret scan** with [gitleaks](https://github.com/gitleaks/gitleaks) over the whole git history. A key or token committed by mistake fails CI.
+- **`npm audit`**. A high or critical advisory in a package that ships to users fails CI. Advisories that affect only build and test tools are reported in the log but do not fail it.
+- **Dependabot** ([.github/dependabot.yml](.github/dependabot.yml)) opens weekly update pull requests for npm packages and GitHub Actions.
+
+GitHub's own secret scanning and push protection are on by default for public repositories; a repository admin can confirm them under Settings → Code security.
+
 ## Run it locally
 
 You need Node.js 22.12 or later.
