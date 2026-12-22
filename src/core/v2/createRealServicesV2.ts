@@ -56,8 +56,8 @@ import { deidentify } from './ask/deidentify';
 import { callApi, errorFor } from './http';
 
 import { newestFirst, searchRecords } from './rules/search';
-import { downloadSnapshot, revokeLink, uploadShare } from './share/client';
-import { buildSharedReports, MAX_SHARE_CHARS, sealedChars, sharePayload, tooLargeMessage } from '../../contract/visitShare';
+import { downloadSnapshot, linkStatus, revokeLink, uploadShare } from './share/client';
+import { buildSharedReports, MAX_SHARE_CHARS, sealedChars, sharePayload, tooLargeMessage, validShareHours } from '../../contract/visitShare';
 import { createTokenSource, type TokenSource } from '../gmail/token';
 import { downloadAttachment, findCandidates as findGmailCandidates, MESSAGES as GMAIL_MESSAGES } from './gmail/api';
 import { buildProposal, hasNothingToAsk, sameProposal, toPublic, type StoredProposal } from './rules/proposal';
@@ -182,25 +182,26 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   const fetcher: typeof fetch = options.fetch ?? ((...args) => fetch(...args));
   // What the server can do (GET /api/health), asked once. When it cannot be asked (offline, an
   // older server), both are offered as before and the call itself says what went wrong.
-  type Features = { assistantAvailable: boolean; cloudReadingAvailable: boolean; assistantModel: 'gemini' | 'qwen' | null; aiSignInNeeded: boolean };
+  type Features = { assistantAvailable: boolean; cloudReadingAvailable: boolean; assistantModel: 'gemini' | 'qwen' | null; aiSignInNeeded: boolean; shareOpenOnce: boolean };
   let features: Promise<Features> | null = null;
   const serverFeatures = () => (features ??= (async (): Promise<Features> => {
     try {
       const response = await fetcher('/api/health', { headers: { accept: 'application/json' } });
-      const body = (await response.json()) as { assistant?: unknown; cloudReading?: unknown; assistantModel?: unknown; aiSignIn?: unknown; aiSignedIn?: unknown } | null;
+      const body = (await response.json()) as { assistant?: unknown; cloudReading?: unknown; assistantModel?: unknown; aiSignIn?: unknown; aiSignedIn?: unknown; shareOpenOnce?: unknown } | null;
       if (response.ok && typeof body?.assistant === 'boolean' && typeof body.cloudReading === 'boolean') {
         return {
           assistantAvailable: body.assistant,
           cloudReadingAvailable: body.cloudReading,
           assistantModel: body.assistantModel === 'qwen' || body.assistantModel === 'gemini' ? body.assistantModel : null,
           aiSignInNeeded: body.aiSignIn === true && body.aiSignedIn !== true,
+          shareOpenOnce: body.shareOpenOnce === true,
         };
       }
     } catch {
       // Not reachable now: asked again next time.
     }
     features = null;
-    return { assistantAvailable: true, cloudReadingAvailable: true, assistantModel: null, aiSignInNeeded: false };
+    return { assistantAvailable: true, cloudReadingAvailable: true, assistantModel: null, aiSignInNeeded: false, shareOpenOnce: false };
   })());
   // Signed in or out (or the sign-in ran out): ask the server again, and let the screens know.
   const featuresChanged = () => {
@@ -256,8 +257,8 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   const ruleCtx = () => ({ now: nowIso(), newId });
 
   /** A share link as callers see it: the revoke token never leaves storage. */
-  const publicLink = ({ id, profileId, snapshotId, url, createdAt, expiresAt, revoked }: ShareLink): ShareLink =>
-    ({ id, profileId, snapshotId, url, createdAt, expiresAt, revoked });
+  const publicLink = ({ id, profileId, snapshotId, url, createdAt, expiresAt, revoked, once, openedAt }: ShareLink): ShareLink =>
+    ({ id, profileId, snapshotId, url, createdAt, expiresAt, revoked, once: once ?? false, openedAt: openedAt ?? null });
   const newestLinkFirst = (a: ShareLink, b: ShareLink) =>
     Date.parse(b.createdAt ?? b.expiresAt) - Date.parse(a.createdAt ?? a.expiresAt) || a.id.localeCompare(b.id);
 
@@ -1334,12 +1335,11 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     },
 
     sharing: {
-      create: guarded(async (snapshotId, hours, documentIds) => {
+      create: guarded(async (snapshotId, hours, documentIds, createOptions) => {
         const snapshot = await need(repos.snapshots.get(snapshotId), 'passport');
-        // Between one hour and seven days. The server applies the same upper limit.
-        if (!(typeof hours === 'number' && Number.isFinite(hours) && hours >= 1 && hours <= 24 * 7)) {
-          throw new ServiceError('unknown', 'A link can last from 1 hour to 7 days.');
-        }
+        // Between ten minutes and seven days. The server applies the same limits.
+        if (!validShareHours(hours)) throw new ServiceError('unknown', 'A link can last from 10 minutes to 7 days.');
+        const once = createOptions?.once === true;
         const expiresAt = new Date(clock().getTime() + hours * 3_600_000).toISOString();
         // The reports are frozen now, with the passport; nothing is read again when the link opens.
         const reports = documentIds ? await reportsFor(snapshot.profileId, documentIds) : null;
@@ -1347,7 +1347,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         const chars = sealedChars(payload);
         if (chars > MAX_SHARE_CHARS) throw new ServiceError('unknown', tooLargeMessage(chars));
         // Encrypting and uploading happen before the transaction.
-        const share = await uploadShare(payload, expiresAt, fetcher);
+        const share = await uploadShare(payload, expiresAt, fetcher, once);
         const link: ShareLink = {
           id: share.id,
           profileId: snapshot.profileId,
@@ -1356,6 +1356,8 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           createdAt: nowIso(),
           expiresAt: share.expiresAt,
           revoked: false,
+          once: share.once,
+          openedAt: null,
         };
         await repos.shares.put({ ...link, revokeToken: share.revokeToken });
         return link;
@@ -1369,7 +1371,18 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
 
       list: guarded(async (profileId) => {
         await need(repos.profiles.get(profileId), 'profile');
-        return (await repos.shares.byProfile(profileId)).map(publicLink).sort(newestLinkFirst);
+        // Links still open that were not opened yet: the server says whether they are now. Without a
+        // connection, the last known answer is shown.
+        const stored = await repos.shares.byProfile(profileId);
+        const fresh = await Promise.all(stored.map(async (s) => {
+          if (!isActiveLink(s) || s.openedAt) return s;
+          const known = await linkStatus(s.id, s.revokeToken, fetcher);
+          if (!known?.openedAt) return s;
+          const updated = { ...s, openedAt: known.openedAt };
+          await repos.shares.put(updated);
+          return updated;
+        }));
+        return fresh.map(publicLink).sort(newestLinkFirst);
       }),
 
       listUnowned: guarded(async () => (await repos.shares.unowned()).map(publicLink).sort(newestLinkFirst)),

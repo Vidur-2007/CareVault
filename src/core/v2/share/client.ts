@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import type * as L from '../../../contract/v1Data';
 import { ServiceError, type ISODateTime, type MealSlot, type Passport, type PassportSnapshot, type SharedPassport, type SharedReport, type Weekday } from '../../../contract/types';
-import { VISIT_SHARE_VERSION } from '../../../contract/visitShare';
+import { LINK_USED_MESSAGE, VISIT_SHARE_VERSION } from '../../../contract/visitShare';
 import { MEAL_SLOTS, WEEKDAYS } from '../../../contract/schedule';
 import { decryptJson, encryptJson, type Sealed } from '../../share/crypto';
 import { callApi, errorFor } from '../http';
@@ -21,13 +21,16 @@ export const MESSAGES = {
   notFound: 'This link does not exist.',
   revoked: 'This link was revoked.',
   expired: 'This link has expired.',
+  used: LINK_USED_MESSAGE,
+  onceUnavailable: 'Links that open only once are not available on this server yet. Make an ordinary link instead.',
   wrongKey: 'This link could not be opened. The key in the link is missing or wrong.',
   notPassport: 'This link does not hold a readable passport.',
 } as const;
 
 const call = (fetcher: Fetcher, path: string, init?: RequestInit) => callApi(fetcher, path, init);
 
-const created = z.object({ id: z.string().min(1), revokeToken: z.string().min(1), expiresAt: z.string().optional() });
+const created = z.object({ id: z.string().min(1), revokeToken: z.string().min(1), expiresAt: z.string().optional(), once: z.boolean().optional() });
+const status = z.object({ openedAt: z.string().nullable(), once: z.boolean(), tracked: z.boolean() });
 const fetched = z.object({ ciphertext: z.string().min(1), iv: z.string().min(1) });
 
 const isoDate = z.string();
@@ -143,22 +146,26 @@ export interface CreatedShare {
   key: string;
   revokeToken: string;
   expiresAt: ISODateTime;
+  once: boolean;
 }
 
 /** Encrypts a payload (contract/visitShare.ts sharePayload) and stores the ciphertext on the server. */
-export async function uploadShare(payload: unknown, expiresAt: ISODateTime, fetcher: Fetcher): Promise<CreatedShare> {
+export async function uploadShare(payload: unknown, expiresAt: ISODateTime, fetcher: Fetcher, once = false): Promise<CreatedShare> {
   const { key, ...sealed } = await encryptJson(payload);
   const response = await call(fetcher, '/api/share', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ ...sealed, expiresAt }),
+    // "once" only when asked for, so an older server still takes ordinary links.
+    body: JSON.stringify({ ...sealed, expiresAt, ...(once ? { once: true } : {}) }),
   });
   if (response.status === 503) throw new ServiceError('not_configured', MESSAGES.notConfigured);
+  if (response.status === 409) throw new ServiceError('not_configured', MESSAGES.onceUnavailable);
   if (response.status === 413) throw new ServiceError('unknown', MESSAGES.tooLarge);
   if (!response.ok) throw errorFor(response, 'sharing');
   const body = created.safeParse(await response.json().catch(() => null));
   if (!body.success) throw new ServiceError('unknown', MESSAGES.unreadable);
-  return { id: body.data.id, key, revokeToken: body.data.revokeToken, expiresAt: body.data.expiresAt ?? expiresAt };
+  // An older server ignores "once": the link is then an ordinary one, and says so.
+  return { id: body.data.id, key, revokeToken: body.data.revokeToken, expiresAt: body.data.expiresAt ?? expiresAt, once: once && body.data.once === true };
 }
 
 /** A passport alone, as links made before reports could be shared. */
@@ -171,6 +178,7 @@ export async function downloadSnapshot(id: string, key: string, fetcher: Fetcher
   if (response.status === 410) {
     const reason = ((await response.json().catch(() => null)) as { reason?: string } | null)?.reason;
     if (reason === 'revoked') throw new ServiceError('revoked', MESSAGES.revoked);
+    if (reason === 'used') throw new ServiceError('expired', MESSAGES.used);
     throw new ServiceError('expired', MESSAGES.expired);
   }
   if (response.status === 503) throw new ServiceError('not_configured', MESSAGES.notConfigured);
@@ -191,6 +199,21 @@ export async function downloadSnapshot(id: string, key: string, fetcher: Fetcher
   const v1 = passportV1.safeParse(data);
   if (v1.success) return { ...wrapV1Passport(v1.data, id), reports: null };
   throw new ServiceError('unknown', MESSAGES.notPassport);
+}
+
+/**
+ * Whether and when the link was first opened, from the server (only the phone holding the revoke
+ * token may ask). Null when the server does not record it or cannot be asked now.
+ */
+export async function linkStatus(id: string, revokeToken: string, fetcher: Fetcher): Promise<{ openedAt: ISODateTime | null } | null> {
+  try {
+    const response = await call(fetcher, `/api/share/${encodeURIComponent(id)}/status`, { headers: { 'x-revoke-token': revokeToken } });
+    if (!response.ok) return null;
+    const body = status.safeParse(await response.json().catch(() => null));
+    return body.success && body.data.tracked ? { openedAt: body.data.openedAt } : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function revokeLink(id: string, revokeToken: string, fetcher: Fetcher): Promise<void> {

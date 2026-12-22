@@ -145,8 +145,8 @@ describe('the printed QR', () => {
     expect(await within(dialog).findByText('Passport 1 · prepared 14 Nov 2026')).toBeInTheDocument();
     // Nothing is recorded as shared until a link is made.
     expect(await s.passport.snapshots(IDS.ramesh)).toEqual([]);
-    expect(within(dialog).getAllByRole('radio').map((r) => r.textContent)).toEqual(['1 day', '3 days', '7 days']);
-    expect(within(dialog).getByRole('radio', { name: '1 day' })).toBeChecked();
+    expect(within(dialog).getAllByRole('radio').map((r) => r.textContent)).toEqual(['10 minutes', '30 minutes', '1 hour', '1 day', '3 days', '7 days']);
+    expect(within(dialog).queryByRole('radio', { checked: true })).toBeNull();
     await userEvent.click(within(dialog).getByRole('radio', { name: '3 days' }));
     await within(dialog).findByText(/KB of 200 KB/);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create link' }));
@@ -154,7 +154,7 @@ describe('the printed QR', () => {
     // Three days, with the reports chosen for the planned visit ticked to start with.
     const defaults = initialReportIds(await s.documents.list(IDS.ramesh), '2026-11-14', await s.visits.next(IDS.ramesh));
     expect(defaults.length).toBeGreaterThan(0);
-    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.any(String), 72, defaults));
+    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.any(String), 72, defaults, { once: false }));
     const link = await create.mock.results[0].value;
     const [snap] = await s.passport.snapshots(IDS.ramesh);
     expect(snap).toMatchObject({ id: create.mock.calls[0][0], reason: 'share' });
