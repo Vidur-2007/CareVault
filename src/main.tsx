@@ -10,11 +10,15 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 // The v2 app: contract v2 through createServicesV2() (src/ui/app/providers/ServicesProvider.tsx).
 import { App } from './ui/app/App';
+import { ServerWaking } from './ui/components/ServerWaking';
+import { serverAnswers } from './ui/components/serverWake';
 
 registerSW({ immediate: true });
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    {/* The demo with sample data in the browser has no server to wait for. */}
+    {import.meta.env.VITE_USE_MOCK !== 'true' && <ServerWaking check={serverAnswers} />}
     <App />
   </StrictMode>,
 );

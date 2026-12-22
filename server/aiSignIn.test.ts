@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import { AI_SESSION_COOKIE, createAiSignIn } from './aiAccess.ts';
+import { createModelWarmer } from './askModel.ts';
 import { createApp, limitsFromEnv } from './index.ts';
 
 const SIGN_IN = 'family-demo-code-2026';
@@ -103,5 +104,43 @@ describe('AI sign-in with an access code, for a site with no gateway', () => {
     expect(await health()).toMatchObject({ assistant: false, aiSignIn: false });
     expect((await signIn(SIGN_IN)).status).toBe(404);
     expect((await ask(null)).status).toBe(503);
+  });
+});
+
+describe('AI for every visitor (AI_PUBLIC=true)', () => {
+  it('answers anyone on this site, refuses other sites, and warms the model without records', async () => {
+    const warm = vi.fn();
+    const answerer = vi.fn(async () => ({ answer: 'Dolo 650 is listed.', usedRecordIds: ['m1'] }));
+    const app = createApp({ extractor: null, answerer, askProvider: 'qwen', warmAsk: warm, aiPublic: true, aiSignInCode: SIGN_IN, shareStore: null, staticRoot: null, trustedProxies: 1 });
+    const post = (path: string, site = 'same-origin', body: unknown = { question: 'What is Dolo for?', records: RECORDS }) =>
+      app.request(`https://carevault.test${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'sec-fetch-site': site, 'x-forwarded-for': '10.0.0.9' }, body: JSON.stringify(body) });
+    expect(await (await app.request('https://carevault.test/api/health')).json()).toMatchObject({ assistant: true, assistantModel: 'qwen', aiSignIn: false });
+    expect((await post('/api/ask')).status).toBe(200);
+    expect((await post('/api/ask', 'cross-site')).status).toBe(401);
+    expect(answerer).toHaveBeenCalledTimes(1);
+    expect((await post('/api/ask/warm', 'same-origin', {})).status).toBe(202);
+    expect((await post('/api/ask/warm', 'cross-site', {})).status).toBe(401);
+    expect(warm).toHaveBeenCalledTimes(1);
+    expect(limitsFromEnv({ AI_PUBLIC: 'true' })).toMatchObject({ aiPublic: true });
+    expect(limitsFromEnv({ AI_PUBLIC: 'yes' })).toMatchObject({ aiPublic: false });
+  });
+
+  it('wakes the model at most once every two minutes, one request at a time, with only the key', async () => {
+    let time = 0;
+    let finish: () => void = () => {};
+    const fetcher = vi.fn(() => new Promise<Response>((resolve) => { finish = () => resolve(new Response('{}')); }));
+    const wake = createModelWarmer({ baseUrl: 'https://model.test/v1/', apiKey: 'k', fetcher: fetcher as unknown as typeof fetch, now: () => time });
+    wake();
+    wake();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledWith('https://model.test/v1/models', expect.objectContaining({ headers: { authorization: 'Bearer k' } }));
+    finish();
+    await new Promise((r) => setTimeout(r, 0));
+    time = 60_000;
+    wake();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    time = 120_000;
+    wake();
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });

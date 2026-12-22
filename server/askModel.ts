@@ -55,6 +55,26 @@ export function createOpenAiAnswerer({ baseUrl, apiKey, model, fetcher = fetch, 
 
 export type AskProvider = 'gemini' | 'qwen' | null;
 
+/**
+ * Starts a scaled-to-zero model by asking for its model list: no records, no tokens. At most once
+ * every two minutes, and never more than one at a time, whatever the callers do.
+ */
+export function createModelWarmer({ baseUrl, apiKey, fetcher = fetch, now = () => Date.now() }: {
+  baseUrl: string; apiKey: string; fetcher?: typeof fetch; now?: () => number;
+}): () => void {
+  const url = `${baseUrl.replace(/\/+$/, '')}/models`;
+  let last = -Infinity;
+  let running = false;
+  return () => {
+    if (running || now() - last < 120_000) return;
+    running = true;
+    last = now();
+    void fetcher(url, { headers: { authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(300_000) })
+      .then((response) => response.body?.cancel(), () => undefined)
+      .finally(() => { running = false; });
+  };
+}
+
 /** A GPU that scaled to zero takes a minute or two to start: the first question waits for it. */
 export const MODEL_TIMEOUT_MS = 120_000;
 
@@ -63,7 +83,7 @@ export const MODEL_TIMEOUT_MS = 120_000;
  * ASK_MODEL_URL, ASK_MODEL_KEY and ASK_MODEL_NAME. Anything missing: the assistant is off, never a
  * fallback to another company.
  */
-export function answererFromEnv(env: NodeJS.ProcessEnv, fetcher?: typeof fetch): { answerer: Answerer | null; provider: AskProvider; timeoutMs?: number } {
+export function answererFromEnv(env: NodeJS.ProcessEnv, fetcher?: typeof fetch): { answerer: Answerer | null; provider: AskProvider; timeoutMs?: number; warm?: () => void } {
   const provider = env.ASK_PROVIDER?.trim().toLowerCase();
   if (provider === 'qwen') {
     const baseUrl = env.ASK_MODEL_URL?.trim() ?? '';
@@ -72,7 +92,7 @@ export function answererFromEnv(env: NodeJS.ProcessEnv, fetcher?: typeof fetch):
     if (!baseUrl || !apiKey || !model || !safeModelUrl(baseUrl)) return { answerer: null, provider: null };
     const set = env.ASK_MODEL_TIMEOUT_MS?.trim() ?? '';
     const timeoutMs = /^\d+$/.test(set) && Number(set) >= 1000 ? Number(set) : MODEL_TIMEOUT_MS;
-    return { answerer: createOpenAiAnswerer({ baseUrl, apiKey, model, fetcher, timeoutMs }), provider: 'qwen', timeoutMs };
+    return { answerer: createOpenAiAnswerer({ baseUrl, apiKey, model, fetcher, timeoutMs }), provider: 'qwen', timeoutMs, warm: createModelWarmer({ baseUrl, apiKey, fetcher }) };
   }
   if (provider && provider !== 'gemini') return { answerer: null, provider: null };
   const gemini = geminiAnswererFromEnv(env);

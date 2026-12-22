@@ -5,6 +5,7 @@
 //   GET    /api/share/:id    fetch it
 //   DELETE /api/share/:id    revoke it
 //   GET    /api/health       liveness, one cheap share-store query, and what AI this server offers
+//   POST   /api/ask/warm     start the open model if it is asleep (sends no records)
 //   POST   /api/ai-session   sign in with the AI access code (AI_ACCESS_CODE); DELETE signs out
 //   everything else          the built app from dist/, with index.html as the fallback
 import { pathToFileURL } from 'node:url';
@@ -26,6 +27,10 @@ export interface AppOptions {
   answerer?: Answerer | null;
   /** Which model answers, so the app can say where the question goes. */
   askProvider?: AskProvider;
+  /** Starts the open model if it scaled to zero. */
+  warmAsk?: (() => void) | null;
+  /** AI for every visitor (AI_PUBLIC=true), with no code: the owner accepts the model's cost. */
+  aiPublic?: boolean;
   shareStore: ShareStore | null;
   /** Shared secret provided by the authenticated gateway for hosted AI requests. */
   accessCode?: string | null;
@@ -127,7 +132,8 @@ export function createApp(options: AppOptions): Hono {
   const access = {
     accessCode: options.accessCode ?? null,
     localAi: options.localAi === true && !options.trustedProxies,
-    signIn: options.aiSignInCode ? createAiSignIn(options.aiSignInCode) : null,
+    open: options.aiPublic === true,
+    signIn: options.aiPublic ? null : options.aiSignInCode ? createAiSignIn(options.aiSignInCode) : null,
     now,
   };
   // Guessing the code: a few tries per caller, and a cap for everyone together.
@@ -194,6 +200,7 @@ export function createApp(options: AppOptions): Hono {
   }));
   app.route('/api/ask', askRoutes({
     answerer: options.answerer ?? null,
+    warm: options.warmAsk ?? null,
     ...access,
     timeoutMs: options.askTimeoutMs,
     // The same budget as cloud reading: both cost money, from the same key.
@@ -214,12 +221,13 @@ export function createApp(options: AppOptions): Hono {
 const wholeNumber = (value: string | undefined) => (value && /^\d+$/.test(value.trim()) ? Number(value) : undefined);
 
 /** The access code and limits from the environment. A code that is too short counts as none. */
-export function limitsFromEnv(env: NodeJS.ProcessEnv): Pick<AppOptions, 'accessCode' | 'aiSignInCode' | 'localAi' | 'trustedProxies' | 'extractPerHour' | 'extractPerDay'> {
+export function limitsFromEnv(env: NodeJS.ProcessEnv): Pick<AppOptions, 'accessCode' | 'aiSignInCode' | 'aiPublic' | 'localAi' | 'trustedProxies' | 'extractPerHour' | 'extractPerDay'> {
   const code = env.EXTRACT_ACCESS_CODE?.trim() ?? '';
   const signInCode = env.AI_ACCESS_CODE?.trim() ?? '';
   return {
     accessCode: code.length >= MIN_ACCESS_CODE ? code : null,
     aiSignInCode: signInCode.length >= MIN_ACCESS_CODE ? signInCode : null,
+    aiPublic: env.AI_PUBLIC?.trim().toLowerCase() === 'true',
     localAi: !code && !signInCode && (!env.TRUSTED_PROXIES?.trim() || wholeNumber(env.TRUSTED_PROXIES) === 0),
     trustedProxies: wholeNumber(env.TRUSTED_PROXIES) ?? 0,
     extractPerHour: wholeNumber(env.EXTRACT_PER_HOUR),
@@ -237,17 +245,18 @@ export function shareStoreFromEnv(env: NodeJS.ProcessEnv): { store: ShareStore |
 
 function start() {
   const extractor = geminiExtractorFromEnv(process.env);
-  const { answerer, provider, timeoutMs: askTimeoutMs } = answererFromEnv(process.env);
+  const { answerer, provider, timeoutMs: askTimeoutMs, warm: warmAsk } = answererFromEnv(process.env);
   const { store: shareStore, kind } = shareStoreFromEnv(process.env);
   const limits = limitsFromEnv(process.env);
-  const app = createApp({ extractor, answerer, askProvider: provider, shareStore, ...limits, askTimeoutMs, staticRoot: './dist' });
+  const app = createApp({ extractor, answerer, askProvider: provider, warmAsk, shareStore, ...limits, askTimeoutMs, staticRoot: './dist' });
   const port = Number(process.env.PORT ?? 8787);
   serve({ fetch: app.fetch, port }, (info) => {
     console.log(`CareVault server listening on http://localhost:${info.port}`);
     if (provider === 'qwen') console.log('The assistant uses the open model at ASK_MODEL_URL.');
     if (!extractor) console.log(provider === 'qwen' ? 'Cloud reading is off: set GEMINI_API_KEY and GEMINI_MODEL.' : 'Cloud reading and the assistant are off: set GEMINI_API_KEY and GEMINI_MODEL.');
     if (extractor || answerer) {
-      if (limits.aiSignInCode) console.log('AI is for visitors who sign in with AI_ACCESS_CODE.');
+      if (limits.aiPublic) console.log('AI is on for every visitor (AI_PUBLIC=true). The limits below bound its cost.');
+      else if (limits.aiSignInCode) console.log('AI is for visitors who sign in with AI_ACCESS_CODE.');
       else if (limits.localAi) console.log('AI access is limited to local browser requests.');
       else if (!limits.accessCode) console.log(`Hosted AI is off: set AI_ACCESS_CODE, or a gateway secret in EXTRACT_ACCESS_CODE (at least ${MIN_ACCESS_CODE} characters each).`);
     }

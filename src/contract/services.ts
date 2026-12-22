@@ -167,6 +167,9 @@ export interface CareVaultServices {
     // 'bad_passphrase' when the code is wrong.
     signInAi(code: string): Promise<void>;
     signOutAi(): Promise<void>;
+    // Starts the server's model if it is asleep, so the first answer comes sooner. Sends no records,
+    // and never fails: a model that cannot be woken just answers more slowly.
+    warmAssistant(): Promise<void>;
     setCloudReadingAllowed(value: boolean): Promise<void>;
     setAssistantAllowed(value: boolean): Promise<void>;
     setCloudCode(code: string | null): Promise<void>;        // null or empty removes it
