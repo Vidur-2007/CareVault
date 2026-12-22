@@ -2,7 +2,9 @@
 # web service. Records stay in each visitor's browser. See DEPLOY.md.
 #
 # The free plan sleeps after about 15 idle minutes and wakes on the next visit (about a minute).
-# Its disk is not kept between restarts, so share links made here last until the next restart.
+# Its disk is not kept between restarts, so share links are stored in Supabase's free database
+# when SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are set; without them, in a file that lasts
+# only until the next restart.
 #
 # AI stays off on this public site: with TRUSTED_PROXIES set and no EXTRACT_ACCESS_CODE, the
 # server refuses every AI request, and the app does not offer AI (it reads /api/health).
@@ -21,6 +23,7 @@ services:
       # Render's proxy is one hop in front of the server.
       - key: TRUSTED_PROXIES
         value: "1"
+      # The fallback when Supabase is not set: a file that lasts until the next restart.
       - key: SHARE_STORE
         value: local
       - key: SHARE_STORE_PATH
@@ -33,4 +36,10 @@ services:
         value: carevault-ask
       # Secrets: typed in Render's dashboard, never in this file.
       - key: ASK_MODEL_KEY
+        sync: false
+      # Share links that survive restarts: the Supabase project's URL and its secret key
+      # (server/schema.sql creates the table). The server stores only encrypted shares.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false

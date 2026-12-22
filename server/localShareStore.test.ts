@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp, shareStoreFromEnv } from './index.ts';
+import { envSetting } from './share.ts';
 import { createLocalShareStore, DEFAULT_LOCAL_SHARE_PATH } from './localShareStore.ts';
 
 let dir: string;
@@ -70,6 +71,14 @@ describe('which store the server uses', () => {
     expect(DEFAULT_LOCAL_SHARE_PATH).toBe('.carevault-local/shares.json');
     const both = shareStoreFromEnv({ SHARE_STORE: 'local', SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' });
     expect(both.kind).toBe('supabase');
+  });
+
+  it('reads Supabase settings pasted with a stray space or quotes, and ignores blank ones', () => {
+    expect(envSetting(' https://x.supabase.co ')).toBe('https://x.supabase.co');
+    expect(envSetting('"k"')).toBe('k');
+    expect(envSetting("'k'")).toBe('k');
+    expect(shareStoreFromEnv({ SUPABASE_URL: ' https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: '"k"' }).kind).toBe('supabase');
+    expect(shareStoreFromEnv({ SUPABASE_URL: '  ', SUPABASE_SERVICE_ROLE_KEY: 'k', SHARE_STORE: 'local' }).kind).toBe('local');
   });
 });
 

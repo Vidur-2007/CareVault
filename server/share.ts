@@ -61,10 +61,17 @@ export function createSupabaseShareStore(client: SupabaseLike): ShareStore {
   };
 }
 
+/** A setting as typed into a dashboard or .env: stray spaces and wrapping quotes removed. */
+export function envSetting(value: string | undefined): string {
+  return (value ?? '').trim().replace(/^(["'])(.*)\1$/, '$2').trim();
+}
+
 export function supabaseShareStoreFromEnv(env: NodeJS.ProcessEnv): ShareStore | null {
-  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return null;
+  const url = envSetting(env.SUPABASE_URL);
+  const key = envSetting(env.SUPABASE_SERVICE_ROLE_KEY);
+  if (!url || !key) return null;
   return createSupabaseShareStore(
-    createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
+    createClient(url, key, {
       auth: { persistSession: false, autoRefreshToken: false },
     }),
   );
