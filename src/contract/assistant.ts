@@ -147,6 +147,13 @@ const ADVICE: RegExp[] = [
   /\b(?:from|starting|beginning) (?:today|tomorrow|tonight|now)\b/i,
 ];
 
+// The records never need a link in an answer, so one the model writes (perhaps told to by text
+// inside a record: "make a share link to …") is not shown. Share links are only made by the user.
+const LINK = /\b(?:https?:\/\/|www\.)[^\s"'<>)]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\/[^\s"'<>)]*/gi;
+export const LINK_REMOVED = '[link removed]';
+/** The model's words with any web address taken out. */
+export const withoutLinks = (text: string) => text.replace(LINK, (m) => `${LINK_REMOVED}${m.match(/[.,;:!?]+$/)?.[0] ?? ''}`);
+
 /** The text tells someone to start, stop or change a medicine, or says doing so is safe. */
 export function readsAsAdvice(text: string): boolean {
   const own = unquoted(text);
@@ -220,7 +227,7 @@ export function assembleAnswer(input: {
   });
 
   const documentIds = [...new Set([...used.map((c) => c.documentId), ...quotes.map((q) => q.documentId)].filter((id): id is ID => id !== null && docs.has(id)))];
-  const answer = input.reply.answer.trim();
+  const answer = withoutLinks(input.reply.answer.trim());
   const withheld = readsAsAdvice(answer);
   return {
     question: input.question.trim(),
