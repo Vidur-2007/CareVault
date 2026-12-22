@@ -1,7 +1,7 @@
 // This device: whether the browser keeps the records, and deleting one person or everything. A
 // deletion turns the share links off first; when that cannot be done, the user chooses what to do.
 import { HardDrive, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router';
 import type { Profile } from '../../../contract/types';
 import { Button } from '../../components/Button';
@@ -11,6 +11,7 @@ import { useProfile, useServices, useToast } from '../../hooks/useContexts';
 import { useServiceAction } from '../../hooks/useServiceAction';
 import { useServiceQuery } from '../../hooks/useServiceQuery';
 import { isIosTab } from '../../lib/device';
+import { offline, OFFLINE_TEXT } from '../../lib/offline';
 
 type Target = { who: Profile } | { who: 'everyone' };
 
@@ -104,6 +105,8 @@ export function DeviceSection() {
         </p>
       )}
 
+      <OfflineUse />
+
       <h3 className="mt-6 text-[18px]">Delete from this device</h3>
       <p className="mt-2 text-ink-2">
         Also turns off share links. Backups kept elsewhere are not touched.
@@ -138,5 +141,21 @@ export function DeviceSection() {
         onConfirm={() => void remove()}
       />
     </section>
+  );
+}
+
+
+/** Whether the app is kept on this device for use without a connection (src/ui/lib/offline.ts). */
+function OfflineUse() {
+  const control = offline();
+  const status = useSyncExternalStore(control.subscribe, control.status);
+  return (
+    <>
+      <h3 className="mt-6 text-[18px]">Offline use</h3>
+      <p className="mt-2 text-ink-2" role="status">{OFFLINE_TEXT[status]}</p>
+      {status === 'failed' && (
+        <Button variant="secondary" className="mt-3" onClick={() => control.retry()}>Try again now</Button>
+      )}
+    </>
   );
 }
