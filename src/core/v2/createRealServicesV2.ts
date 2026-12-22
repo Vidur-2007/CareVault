@@ -50,8 +50,9 @@ import { compositionUnknown } from './rules/composition';
 import { documentsText, normalizeQuestion, parseQuestion, questionsAnswer, routineAnswer, HINT } from './rules/ask';
 import { keptQuestions, planDecisions, rebuildWith } from './rules/decide';
 import { buildPassport, planSnapshot } from './rules/passport';
-import { assembleAnswer, buildChunks, isRecordLookup, MAX_CHUNKS, pickChunks } from '../../contract/assistant';
+import { assembleAnswer, buildChunks, isRecordLookup, MAX_CHUNKS, pickChunks, type AskChunk } from '../../contract/assistant';
 import { askInServer } from './ask/client';
+import { deidentify } from './ask/deidentify';
 import { callApi, errorFor } from './http';
 
 import { newestFirst, searchRecords } from './rules/search';
@@ -1085,13 +1086,29 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       // The language model, only with the user's agreement. The device picks the records sent, and
       // builds the quotes, links and duplicate warnings itself; the model's words are checked for advice.
       askAssistant: guarded(async (profileId, question) => {
-        await need(repos.profiles.get(profileId), 'profile');
+        const profile = await need(repos.profiles.get(profileId), 'profile');
         const text = typeof question === 'string' ? question.trim().replace(/\s+/g, ' ') : '';
         if (!text) throw new ServiceError('unknown', 'Please type a question.');
         if (text.length > 500) throw new ServiceError('unknown', 'Please keep the question under 500 characters.');
         if ((await repos.settings.get<boolean>(ASSISTANT_KEY)) !== true) {
           throw new ServiceError('cloud_consent_required', 'Turn on the assistant first. It sends records to the server to answer.');
         }
+        // Who the person is stays on the device: names become "Patient A", places "Hospital 1",
+        // and birth dates, phones, addresses and record numbers are removed (ask/deidentify.ts).
+        // The names are put back into the answer here, before it is shown.
+        const askModel = async (sent: readonly AskChunk[], documents: readonly DocumentRecord[], prescribers: readonly Prescriber[]) => {
+          const guard = deidentify(text, sent, {
+            name: profile.name,
+            caregiverName: profile.caregiverName,
+            birthYear: profile.birthYear,
+            emergencyContact: profile.emergencyContact,
+            otherNames: (await repos.profiles.all()).filter((p) => p.id !== profileId).map((p) => p.name),
+            facilities: documents.map((d) => d.facility ?? '').filter(Boolean),
+            prescribers: prescribers.map((p) => p.name),
+          });
+          const reply = await askInServer(guard.question, guard.records, fetcher, featuresChanged);
+          return { ...reply, answer: guard.restore(reply.answer) };
+        };
         // Reuse the same search as the device. "Cardiologist" may never occur in a
         // prescription's text, while the prescriber's specialty identifies it exactly.
         if (isRecordLookup(text)) {
@@ -1105,7 +1122,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
             };
             // For document retrieval the model only needs the matched record metadata.
             const sent = buildChunks(data).slice(0, MAX_CHUNKS);
-            const reply = await askInServer(text, sent, fetcher, featuresChanged);
+            const reply = await askModel(sent, data.documents, data.prescribers);
             return assembleAnswer({ question: text, reply, sent, data, duplicates: [] });
           }
         }
@@ -1123,7 +1140,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         };
         const sent = pickChunks(text, buildChunks(data));
         if (sent.length === 0) throw new ServiceError('not_found', 'There are no records to answer from yet.');
-        const reply = await askInServer(text, sent, fetcher, featuresChanged);
+        const reply = await askModel(sent, data.documents, data.prescribers);
         return assembleAnswer({ question: text, reply, sent, data, duplicates: duplicateIngredientGroups(routine) });
       }),
 
