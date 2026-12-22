@@ -97,6 +97,10 @@ Settings › App lock sets a passphrase (at least 6 characters). The app then op
 
 Nobody is locked out of their own records: "Forgot the passphrase?" on the lock screen is plainly a **reset of the lock**. It removes the passphrase and keeps every record, and Settings then says when the lock was reset. The lock keeps the app closed on the device; it does not encrypt the records (backups are encrypted separately).
 
+### Privacy activity
+
+Settings › Privacy activity ("What left this device") lists each time something was sent off the device: Ask (how many records, to which model), cloud reading (how many page images), share links made (with their expiry and whether they open once) and opened, and Gmail imports. Failed requests are listed too, since what was sent may still have reached the server. The list is kept on the device only and holds the time, whose records and counts: never a medical value, a question, record text, a file name, a link key, a token or a code ([src/contract/activity.ts](src/contract/activity.ts) builds every entry from those fields alone). Deleting a person deletes their lines; the list can also be cleared.
+
 ### Repository checks
 
 Every push and pull request runs, besides the tests:

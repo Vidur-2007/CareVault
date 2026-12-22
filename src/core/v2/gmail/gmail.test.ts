@@ -174,6 +174,10 @@ describe('importing', () => {
     const hba1c = await services.gmail.importAttachment(IDS.ramesh, 'm1', '1.1');
     const lipid = await services.gmail.importAttachment(IDS.ramesh, 'm1', '1.2');
     expect(hba1c.record.id).not.toBe(lipid.record.id);
+    // The activity log has one line per attachment, with no file name, subject or token.
+    const log = await services.activity.list();
+    expect(log.map((e) => [e.kind, e.profileId, e.count, e.ok])).toEqual([['gmail_import', IDS.ramesh, 1, true], ['gmail_import', IDS.ramesh, 1, true]]);
+    expect(JSON.stringify(log)).not.toMatch(/HbA1c|lipid|Your reports|good-token|lakeside/i);
     expect(hba1c).toMatchObject({
       duplicate: null,
       record: {
