@@ -278,6 +278,54 @@ describe('Ask: the assistant', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
+  it('asks for the AI access code on a site that keeps AI behind one, and names the open model', async () => {
+    const s = make();
+    let signedIn = false;
+    const real = s.settings.get.bind(s.settings);
+    vi.spyOn(s.settings, 'get').mockImplementation(async () => ({ ...(await real()), assistantModel: 'qwen', aiSignInNeeded: !signedIn }));
+    const signIn = vi.spyOn(s.settings, 'signInAi').mockImplementation(async (code) => {
+      if (code !== 'family-demo-code') throw new ServiceError('bad_passphrase', 'That access code is not right.');
+      signedIn = true;
+    });
+    const ask = vi.spyOn(s.records, 'askAssistant');
+    await renderAsk(s);
+    await askHere('How is Amlodipine taken?');
+    const offer = await screen.findByRole('region', { name: 'Get an answer with AI?' });
+    expect(offer).toHaveTextContent('open model Qwen, run on Modal');
+    expect(offer).not.toHaveTextContent('Gemini');
+
+    const user = userEvent.setup();
+    await user.click(within(offer).getByRole('button', { name: 'Sign in and ask' }));
+    expect(within(offer).getByText('Enter the access code.')).toBeInTheDocument();
+    expect(signIn).not.toHaveBeenCalled();
+
+    await user.type(within(offer).getByLabelText('AI access code'), 'a-wrong-code');
+    await user.click(within(offer).getByRole('button', { name: 'Sign in and ask' }));
+    expect(await within(offer).findByText('That access code is not right.')).toBeInTheDocument();
+    expect(ask).not.toHaveBeenCalled();
+    expect((await s.settings.get()).assistantAllowed).toBe(false);
+
+    await user.clear(within(offer).getByLabelText('AI access code'));
+    await user.type(within(offer).getByLabelText('AI access code'), 'family-demo-code');
+    await user.click(within(offer).getByRole('button', { name: 'Sign in and ask' }));
+    await waitFor(() => expect(ask).toHaveBeenCalled());
+    expect((await s.settings.get()).assistantAllowed).toBe(true);
+  });
+
+  it('asks for the code again, not for AI, when AI was allowed but the sign-in ran out', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    const real = s.settings.get.bind(s.settings);
+    vi.spyOn(s.settings, 'get').mockImplementation(async () => ({ ...(await real()), aiSignInNeeded: true }));
+    const ask = vi.spyOn(s.records, 'askAssistant');
+    await renderAsk(s);
+    await askHere('How is Amlodipine taken?');
+    const offer = await screen.findByRole('region', { name: 'Get an answer with AI?' });
+    expect(within(offer).getByLabelText('AI access code')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument();
+    expect(ask).not.toHaveBeenCalled();
+  });
+
   it('shows how a device-only answer was found, step by step, and that nothing left the device', async () => {
     await renderAsk(make());
     await askHere('Latest lipid profile');

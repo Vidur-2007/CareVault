@@ -112,6 +112,7 @@ For local use, set `GEMINI_API_KEY` and `GEMINI_MODEL` on the server and leave `
 **Before putting it on the internet:**
 
 - For hosted AI, set a random `EXTRACT_ACCESS_CODE` of at least 12 characters on the server and the authenticated reverse proxy. Keep the upstream private. The proxy must strip any incoming `x-access-code` and add the secret only on authorized requests to `POST /api/ask` and `POST /api/extract`. Never expose it to browsers or set it in a `VITE_` variable. Deployments that previously used patient-entered codes need this proxy configuration before upgrading.
+- With no proxy, set `AI_ACCESS_CODE` (at least 12 characters) instead. Visitors type it once, in Ask's AI offer; the server checks it, allows 5 tries per caller every 15 minutes, and keeps them signed in for 12 hours with an HttpOnly, SameSite=Strict cookie sent only to `/api`. AI requests without it are refused, so only people you give the code to can use the model. Changing the code signs everyone out.
 - The assistant shares the cloud-reading limits: `EXTRACT_PER_HOUR` and `EXTRACT_PER_DAY` count questions and pages together.
 - `TRUSTED_PROXIES` is the number of proxies in front of the server (usually 1 on a hosting platform). Left out, the `x-forwarded-for` header is ignored and the limits count the address that connects.
 - `EXTRACT_PER_HOUR` (per caller, default 30) and `EXTRACT_PER_DAY` (everyone together, default 300) bound the cost of cloud reading.

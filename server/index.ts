@@ -4,16 +4,18 @@
 //   POST   /api/share        store an encrypted passport
 //   GET    /api/share/:id    fetch it
 //   DELETE /api/share/:id    revoke it
-//   GET    /api/health       liveness, and one cheap share-store query
+//   GET    /api/health       liveness, one cheap share-store query, and what AI this server offers
+//   POST   /api/ai-session   sign in with the AI access code (AI_ACCESS_CODE); DELETE signs out
 //   everything else          the built app from dist/, with index.html as the fallback
 import { pathToFileURL } from 'node:url';
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context } from 'hono';
-import { aiAvailable } from './aiAccess.ts';
+import { deleteCookie, setCookie } from 'hono/cookie';
+import { AI_SESSION_COOKIE, AI_SESSION_HOURS, aiAvailable, createAiSignIn, sameSiteJson, signedIn } from './aiAccess.ts';
 import { askRoutes, type Answerer } from './ask.ts';
-import { answererFromEnv } from './askModel.ts';
+import { answererFromEnv, type AskProvider } from './askModel.ts';
 import { extractRoutes, geminiExtractorFromEnv, MIN_ACCESS_CODE, type Extractor } from './extract.ts';
 import { createLocalShareStore, DEFAULT_LOCAL_SHARE_PATH } from './localShareStore.ts';
 import { shareRoutes, supabaseShareStoreFromEnv, type ShareStore } from './share.ts';
@@ -22,9 +24,13 @@ export interface AppOptions {
   extractor: Extractor | null;
   /** Answers questions from records sent by the device. Absent or null: the assistant is off. */
   answerer?: Answerer | null;
+  /** Which model answers, so the app can say where the question goes. */
+  askProvider?: AskProvider;
   shareStore: ShareStore | null;
   /** Shared secret provided by the authenticated gateway for hosted AI requests. */
   accessCode?: string | null;
+  /** A code visitors type to use AI, for a site with no gateway in front. */
+  aiSignInCode?: string | null;
   localAi?: boolean;
   /**
    * How many proxies in front of this server add to x-forwarded-for. 0 (the default) ignores the
@@ -121,7 +127,14 @@ export function createApp(options: AppOptions): Hono {
   const access = {
     accessCode: options.accessCode ?? null,
     localAi: options.localAi === true && !options.trustedProxies,
+    signIn: options.aiSignInCode ? createAiSignIn(options.aiSignInCode) : null,
+    now,
   };
+  // Guessing the code: a few tries per caller, and a cap for everyone together.
+  const callerTries = rateLimiter(5, now, 15 * MINUTE);
+  const allTries = rateLimiter(200, now, HOUR);
+  const https = (c: Context) => new URL(c.req.url).protocol === 'https:'
+    || ((options.trustedProxies ?? 0) > 0 && c.req.header('x-forwarded-proto') === 'https');
   const app = new Hono();
 
   app.onError((_error, c) => c.json({ error: 'Something went wrong on the server.' }, 500));
@@ -145,7 +158,31 @@ export function createApp(options: AppOptions): Hono {
       ok: true, shareStore,
       cloudReading: options.extractor !== null && aiAvailable(c, access),
       assistant: Boolean(options.answerer) && aiAvailable(c, access),
+      assistantModel: options.answerer ? options.askProvider ?? null : null,
+      // Whether visitors type the AI access code, and whether this browser already has.
+      aiSignIn: Boolean(access.signIn),
+      aiSignedIn: signedIn(c, access),
     });
+  });
+
+  app.post('/api/ai-session', async (c) => {
+    if (!access.signIn) return c.json({ error: 'This server has no AI access code.' }, 404);
+    if (!sameSiteJson(c)) return c.json({ error: 'Access denied.' }, 401);
+    if (!callerTries(address(c)) || !allTries('all')) {
+      c.header('retry-after', '900');
+      return c.json({ error: 'Too many tries. Please wait 15 minutes and try again.' }, 429);
+    }
+    const body = (await c.req.json().catch(() => null)) as { code?: unknown } | null;
+    const code = typeof body?.code === 'string' ? body.code.trim().slice(0, 200) : '';
+    if (!code || !access.signIn.check(code)) return c.json({ error: 'That access code is not right.' }, 401);
+    setCookie(c, AI_SESSION_COOKIE, access.signIn.issue(now()), {
+      httpOnly: true, secure: https(c), sameSite: 'Strict', path: '/api', maxAge: AI_SESSION_HOURS * 3600,
+    });
+    return c.json({ signedIn: true });
+  });
+  app.delete('/api/ai-session', (c) => {
+    deleteCookie(c, AI_SESSION_COOKIE, { path: '/api', secure: https(c) });
+    return c.json({ signedIn: false });
   });
 
   app.route('/api/extract', extractRoutes({
@@ -177,11 +214,13 @@ export function createApp(options: AppOptions): Hono {
 const wholeNumber = (value: string | undefined) => (value && /^\d+$/.test(value.trim()) ? Number(value) : undefined);
 
 /** The access code and limits from the environment. A code that is too short counts as none. */
-export function limitsFromEnv(env: NodeJS.ProcessEnv): Pick<AppOptions, 'accessCode' | 'localAi' | 'trustedProxies' | 'extractPerHour' | 'extractPerDay'> {
+export function limitsFromEnv(env: NodeJS.ProcessEnv): Pick<AppOptions, 'accessCode' | 'aiSignInCode' | 'localAi' | 'trustedProxies' | 'extractPerHour' | 'extractPerDay'> {
   const code = env.EXTRACT_ACCESS_CODE?.trim() ?? '';
+  const signInCode = env.AI_ACCESS_CODE?.trim() ?? '';
   return {
     accessCode: code.length >= MIN_ACCESS_CODE ? code : null,
-    localAi: !code && (!env.TRUSTED_PROXIES?.trim() || wholeNumber(env.TRUSTED_PROXIES) === 0),
+    aiSignInCode: signInCode.length >= MIN_ACCESS_CODE ? signInCode : null,
+    localAi: !code && !signInCode && (!env.TRUSTED_PROXIES?.trim() || wholeNumber(env.TRUSTED_PROXIES) === 0),
     trustedProxies: wholeNumber(env.TRUSTED_PROXIES) ?? 0,
     extractPerHour: wholeNumber(env.EXTRACT_PER_HOUR),
     extractPerDay: wholeNumber(env.EXTRACT_PER_DAY),
@@ -201,14 +240,17 @@ function start() {
   const { answerer, provider, timeoutMs: askTimeoutMs } = answererFromEnv(process.env);
   const { store: shareStore, kind } = shareStoreFromEnv(process.env);
   const limits = limitsFromEnv(process.env);
-  const app = createApp({ extractor, answerer, shareStore, ...limits, askTimeoutMs, staticRoot: './dist' });
+  const app = createApp({ extractor, answerer, askProvider: provider, shareStore, ...limits, askTimeoutMs, staticRoot: './dist' });
   const port = Number(process.env.PORT ?? 8787);
   serve({ fetch: app.fetch, port }, (info) => {
     console.log(`CareVault server listening on http://localhost:${info.port}`);
     if (provider === 'qwen') console.log('The assistant uses the open model at ASK_MODEL_URL.');
     if (!extractor) console.log(provider === 'qwen' ? 'Cloud reading is off: set GEMINI_API_KEY and GEMINI_MODEL.' : 'Cloud reading and the assistant are off: set GEMINI_API_KEY and GEMINI_MODEL.');
-    else if (limits.localAi) console.log('AI access is limited to local browser requests.');
-    else if (!limits.accessCode) console.log(`Hosted AI access requires a gateway secret of at least ${MIN_ACCESS_CODE} characters.`);
+    if (extractor || answerer) {
+      if (limits.aiSignInCode) console.log('AI is for visitors who sign in with AI_ACCESS_CODE.');
+      else if (limits.localAi) console.log('AI access is limited to local browser requests.');
+      else if (!limits.accessCode) console.log(`Hosted AI is off: set AI_ACCESS_CODE, or a gateway secret in EXTRACT_ACCESS_CODE (at least ${MIN_ACCESS_CODE} characters each).`);
+    }
     if (!limits.trustedProxies) console.log('Limits count the address that connects here. Behind a proxy, set TRUSTED_PROXIES to the number of proxies (usually 1).');
     if (kind === 'local') console.log(`Sharing uses the local file store (${process.env.SHARE_STORE_PATH || DEFAULT_LOCAL_SHARE_PATH}): for this machine only.`);
     if (!shareStore) console.log('Sharing is off: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY, or SHARE_STORE=local on your own machine.');

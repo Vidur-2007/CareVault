@@ -846,7 +846,11 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
     },
 
     settings: {
-      get: () => read('settings', () => ({ ...state.settings, assistantAvailable: true, cloudReadingAvailable: true })),
+      get: () => read('settings', () => ({
+        ...state.settings, assistantAvailable: true, cloudReadingAvailable: true, assistantModel: 'gemini' as const, aiSignInNeeded: false,
+      })),
+      signInAi: async () => {},
+      signOutAi: async () => {},
       setCloudReadingAllowed: (value) => write('settings', () => {
         state.settings.cloudReadingAllowed = value;
       }),

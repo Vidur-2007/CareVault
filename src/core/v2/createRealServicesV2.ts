@@ -52,6 +52,7 @@ import { keptQuestions, planDecisions, rebuildWith } from './rules/decide';
 import { buildPassport, planSnapshot } from './rules/passport';
 import { assembleAnswer, buildChunks, isRecordLookup, MAX_CHUNKS, pickChunks } from '../../contract/assistant';
 import { askInServer } from './ask/client';
+import { callApi, errorFor } from './http';
 
 import { newestFirst, searchRecords } from './rules/search';
 import { downloadSnapshot, revokeLink, uploadShare } from './share/client';
@@ -180,20 +181,31 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   const fetcher: typeof fetch = options.fetch ?? ((...args) => fetch(...args));
   // What the server can do (GET /api/health), asked once. When it cannot be asked (offline, an
   // older server), both are offered as before and the call itself says what went wrong.
-  let features: Promise<{ assistantAvailable: boolean; cloudReadingAvailable: boolean }> | null = null;
-  const serverFeatures = () => (features ??= (async () => {
+  type Features = { assistantAvailable: boolean; cloudReadingAvailable: boolean; assistantModel: 'gemini' | 'qwen' | null; aiSignInNeeded: boolean };
+  let features: Promise<Features> | null = null;
+  const serverFeatures = () => (features ??= (async (): Promise<Features> => {
     try {
       const response = await fetcher('/api/health', { headers: { accept: 'application/json' } });
-      const body = (await response.json()) as { assistant?: unknown; cloudReading?: unknown } | null;
+      const body = (await response.json()) as { assistant?: unknown; cloudReading?: unknown; assistantModel?: unknown; aiSignIn?: unknown; aiSignedIn?: unknown } | null;
       if (response.ok && typeof body?.assistant === 'boolean' && typeof body.cloudReading === 'boolean') {
-        return { assistantAvailable: body.assistant, cloudReadingAvailable: body.cloudReading };
+        return {
+          assistantAvailable: body.assistant,
+          cloudReadingAvailable: body.cloudReading,
+          assistantModel: body.assistantModel === 'qwen' || body.assistantModel === 'gemini' ? body.assistantModel : null,
+          aiSignInNeeded: body.aiSignIn === true && body.aiSignedIn !== true,
+        };
       }
     } catch {
       // Not reachable now: asked again next time.
     }
     features = null;
-    return { assistantAvailable: true, cloudReadingAvailable: true };
+    return { assistantAvailable: true, cloudReadingAvailable: true, assistantModel: null, aiSignInNeeded: false };
   })());
+  // Signed in or out (or the sign-in ran out): ask the server again, and let the screens know.
+  const featuresChanged = () => {
+    features = null;
+    notifier.notify();
+  };
   const nowIso = () => clock().toISOString();
   const reading = options.reading ?? defaultReadingDepsV2(fetcher);
   const gmailTokens: TokenSource =
@@ -1093,7 +1105,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
             };
             // For document retrieval the model only needs the matched record metadata.
             const sent = buildChunks(data).slice(0, MAX_CHUNKS);
-            const reply = await askInServer(text, sent, fetcher);
+            const reply = await askInServer(text, sent, fetcher, featuresChanged);
             return assembleAnswer({ question: text, reply, sent, data, duplicates: [] });
           }
         }
@@ -1111,7 +1123,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         };
         const sent = pickChunks(text, buildChunks(data));
         if (sent.length === 0) throw new ServiceError('not_found', 'There are no records to answer from yet.');
-        const reply = await askInServer(text, sent, fetcher);
+        const reply = await askInServer(text, sent, fetcher, featuresChanged);
         return assembleAnswer({ question: text, reply, sent, data, duplicates: duplicateIngredientGroups(routine) });
       }),
 
@@ -1400,6 +1412,21 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       setCloudReadingAllowed: guarded((value) => repos.settings.set(CLOUD_READING_KEY, value === true)),
       setAssistantAllowed: guarded((value) => repos.settings.set(ASSISTANT_KEY, value === true)),
       setCloudCode: guarded((code) => repos.settings.set(CLOUD_CODE_KEY, code?.trim() ?? '')),
+      signInAi: guarded(async (code) => {
+        const response = await callApi(fetcher, '/api/ai-session', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ code: code.trim() }),
+        });
+        if (response.status === 401) throw new ServiceError('bad_passphrase', 'That access code is not right.');
+        if (response.status === 404) throw new ServiceError('not_configured', 'This site does not use an AI access code.');
+        if (!response.ok) throw errorFor(response, 'assistant');
+        featuresChanged();
+      }),
+      signOutAi: guarded(async () => {
+        await callApi(fetcher, '/api/ai-session', { method: 'DELETE' });
+        featuresChanged();
+      }),
     },
 
     device: {

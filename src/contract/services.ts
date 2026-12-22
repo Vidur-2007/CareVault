@@ -155,11 +155,18 @@ export interface CareVaultServices {
     // cloudCodeSaved: legacy device storage only. No code is sent by the browser.
     // assistantAllowed: records may be sent to the server's language model to answer questions.
     // assistantAvailable, cloudReadingAvailable: the server says it can answer or read. A hosted app
-    // without a model, or without a gateway in front, says no, and the app does not offer them.
+    // without a model, or without a gateway or an AI access code, says no, and the app does not offer them.
+    // assistantModel: which model answers ('qwen': the open model on Modal), so the offer names it.
+    // aiSignInNeeded: the server asks for its AI access code, and this browser has not given it yet.
     get(): Promise<{
       cloudReadingAllowed: boolean; assistantAllowed: boolean; cloudCodeSaved: boolean; lastBackupAt: T.ISODateTime | null;
       assistantAvailable: boolean; cloudReadingAvailable: boolean;
+      assistantModel: 'gemini' | 'qwen' | null; aiSignInNeeded: boolean;
     }>;
+    // Gives the server its AI access code; it keeps this browser signed in for 12 hours.
+    // 'bad_passphrase' when the code is wrong.
+    signInAi(code: string): Promise<void>;
+    signOutAi(): Promise<void>;
     setCloudReadingAllowed(value: boolean): Promise<void>;
     setAssistantAllowed(value: boolean): Promise<void>;
     setCloudCode(code: string | null): Promise<void>;        // null or empty removes it

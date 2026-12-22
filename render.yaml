@@ -6,8 +6,8 @@
 # when SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are set; without them, in a file that lasts
 # only until the next restart.
 #
-# AI stays off on this public site: with TRUSTED_PROXIES set and no EXTRACT_ACCESS_CODE, the
-# server refuses every AI request, and the app does not offer AI (it reads /api/health).
+# AI is only for visitors who type the AI access code (AI_ACCESS_CODE) in Ask. Without the code
+# set, the server refuses every AI request and the app does not offer AI (it reads /api/health).
 services:
   - type: web
     name: carevault
@@ -29,13 +29,22 @@ services:
       - key: SHARE_STORE_PATH
         value: /tmp/carevault-shares.json
       # The open model for Ask, on Modal (deploy/modal/ask_qwen.py). Used only when ASK_PROVIDER is
-      # qwen and a gateway adds the access code; until then the server refuses AI requests.
+      # qwen and AI_ACCESS_CODE is set; until then the server refuses AI requests.
       - key: ASK_MODEL_URL
         value: https://chaturbandaru--carevault-ask-qwen-serve.us-east.modal.run/v1
       - key: ASK_MODEL_NAME
         value: carevault-ask
+      # The first question after the model has been idle waits for its GPU to start (about 2 minutes).
+      - key: ASK_MODEL_TIMEOUT_MS
+        value: "240000"
       # Secrets: typed in Render's dashboard, never in this file.
       - key: ASK_MODEL_KEY
+        sync: false
+      # The code visitors type to use AI (12+ characters), and ASK_PROVIDER=qwen to answer with the
+      # open model. Both typed in the dashboard.
+      - key: AI_ACCESS_CODE
+        sync: false
+      - key: ASK_PROVIDER
         sync: false
       # Share links that survive restarts: the Supabase project's URL and its secret key
       # (server/schema.sql creates the table). The server stores only encrypted shares.
