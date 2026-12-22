@@ -9,6 +9,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import type {
   DocumentRecord, DuplicateInfo, ExtractedLine, ExtractionCandidate, FieldEvidence, MedicineSchedule, RoutineProposal,
 } from '../../contract/types';
+import { ALLERGY_ADVICE, allergyMatches, allergyWarning, recordedAllergies } from '../../contract/allergy';
 import { holdsMedicines } from '../../contract/documentKinds';
 import { describeSchedule, proposeSchedule } from '../../contract/schedule';
 import { Button } from '../components/Button';
@@ -74,6 +75,7 @@ export function AddRecordScreen() {
   const [step, setStep] = useState<Step>(() => (params.get('from') === 'gmail' ? { name: 'gmail' } : { name: 'capture' }));
   const prescriptionId = step.name === 'prescription' ? step.record.id : null;
   const history = useServiceQuery((s) => s.documents.list(pid), [pid, prescriptionId], { enabled: !!prescriptionId });
+  const health = useServiceQuery((s) => s.health.list(pid), [pid]);
   const [candidate, setCandidate] = useState<ExtractionCandidate | null>(null);
   const [retake, setRetake] = useState<DocumentRecord | null>(null);
   const [queue, setQueue] = useState<Added[]>([]);
@@ -397,6 +399,7 @@ export function AddRecordScreen() {
       body = (
         <PackEnding
           line={step.line}
+          allergyWarnings={allergyMatches(step.line, recordedAllergies(health.data ?? [])).map((m) => allergyWarning(step.line.productName, m))}
           busy={busy}
           takesLabel={self ? 'I take it' : `${they.subject[0].toUpperCase()}${they.subject.slice(1)} ${verb(they, 'take')} it`}
           onChoose={async (choice, input) => {
@@ -591,8 +594,10 @@ function PrescriptionEnding({ discharge = false, lines, unchecked, visit, busy, 
   );
 }
 
-function PackEnding({ line, busy, takesLabel, onChoose }: {
+function PackEnding({ line, allergyWarnings = [], busy, takesLabel, onChoose }: {
   line: ExtractedLine;
+  /** The pack falls under a recorded allergy: said before it can be added. */
+  allergyWarnings?: string[];
   busy: boolean;
   takesLabel: string;
   onChoose: (choice: 'taking' | 'uncertain' | 'keep', input: Omit<ExtractedLine, 'lineIndex' | 'warnings'>) => void;
@@ -637,6 +642,13 @@ function PackEnding({ line, busy, takesLabel, onChoose }: {
           <ScheduleEditor value={times} onChange={setTimes} error={timesError} legend="When is it taken? (optional)" />
         </div>
       </div>
+      {allergyWarnings.length > 0 && (
+        <div role="alert" className="mt-5 rounded-panel border border-red-ink/40 bg-surface-muted p-4">
+          <p className="font-semibold text-red-ink">This medicine may not be safe with a recorded allergy</p>
+          <ul className="mt-1 flex flex-col gap-1">{allergyWarnings.map((w) => <li key={w}>{w}</li>)}</ul>
+          <p className="mt-1 text-ink-2">{ALLERGY_ADVICE}</p>
+        </div>
+      )}
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
         {!unclear && <Button onClick={() => choose('taking')} loading={busy}>{takesLabel}</Button>}
         {!unclear && <Button variant="secondary" onClick={() => choose('uncertain')} disabled={busy}>Not sure</Button>}

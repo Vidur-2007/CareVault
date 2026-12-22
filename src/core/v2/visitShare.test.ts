@@ -124,6 +124,19 @@ describe('a visit share', () => {
     await expect(services.sharing.create(snap.id, 24, [])).resolves.toMatchObject({ snapshotId: snap.id });
   }, 30_000);
 
+  it('a share is recorded only once a link is made from the copy', async () => {
+    const snap = await services.passport.snapshot(IDS.ramesh, 'share');
+    expect(await services.passport.snapshots(IDS.ramesh)).toEqual([]);
+    // The same passport printed: the unused copy becomes the printed one.
+    expect(await services.passport.snapshot(IDS.ramesh, 'print')).toMatchObject({ id: snap.id, reason: 'print' });
+    expect((await services.passport.snapshots(IDS.ramesh)).map((x) => x.reason)).toEqual(['print']);
+
+    const shared = await services.passport.snapshot(IDS.ramesh, 'share');
+    expect(shared.id).toBe(snap.id); // identical passport: the printed copy is reused, and stays printed
+    await services.sharing.create(shared.id, 24, []);
+    expect((await services.passport.snapshots(IDS.ramesh)).map((x) => x.id)).toEqual([snap.id]);
+  });
+
   it('lasts 1, 3 or 7 days; never longer than seven', async () => {
     const snap = await services.passport.snapshot(IDS.ramesh, 'share');
     for (const days of [1, 3, 7]) {

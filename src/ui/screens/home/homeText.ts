@@ -1,12 +1,12 @@
-// Home: today's medicines, adding a record, what needs doing and the history. Only four attention
+// Home: today's medicines, adding a record, what needs doing and the history. Five attention
 // kinds come from the attention list, each with one action; the medicines whose use is not
 // confirmed and the prescription lines not settled join them from the passport. Pure, unit-tested.
 import type { AttentionItem, AttentionKind, DocumentRecord, Profile } from '../../../contract/types';
 import { stillTakes } from '../passport/passportText';
 
-export const HOME_KINDS: readonly AttentionKind[] = ['unverified_fields', 'unassigned_import', 'possible_duplicate_ingredient', 'legacy_routine_review'];
+export const HOME_KINDS: readonly AttentionKind[] = ['allergy_match', 'unverified_fields', 'unassigned_import', 'possible_duplicate_ingredient', 'legacy_routine_review'];
 
-/** The attention items Home shows: the four kinds only, whatever else the list holds. */
+/** The attention items Home shows: these kinds only, whatever else the list holds. */
 export const homeItems = (items: AttentionItem[]) => items.filter((i) => HOME_KINDS.includes(i.kind));
 
 /** A link, or a dialog opened on Home. */
@@ -20,6 +20,8 @@ export function attentionAction(item: AttentionItem, profile: Pick<Profile, 'rel
       return { label: 'Choose whose record this is', dialog: 'assign' };
     case 'possible_duplicate_ingredient':
       return { label: 'Review the products', dialog: 'duplicates' };
+    case 'allergy_match':
+      return { label: 'Open the medicine', to: item.medicineIds[0] ? `/passport/medicines/${item.medicineIds[0]}` : '/passport#medicines' };
     default:
       return { label: `Choose the medicines ${stillTakes(profile)}`, dialog: 'legacy' };
   }

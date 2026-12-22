@@ -1,5 +1,6 @@
 // Passport and attention rules for the v2 mock (overview 9.5, 9.6).
 import * as T from '../../../contract/types';
+import { allergyItems } from '../../../contract/allergy';
 import { COMPOSITION_UNKNOWN, isOwnerPending, overlapUncheckedFlag, unresolvedLines } from '../../../contract/review';
 import { localDay } from '../../../contract/today';
 import type { MockCtx } from './state';
@@ -146,6 +147,7 @@ export function attentionItems(ctx: MockCtx, profileId: T.ID): T.AttentionItem[]
   const items: T.AttentionItem[] = [];
   const all = state.documents.filter((d) => d.profileId === profileId);
   const docs = ownDocuments(ctx, profileId);
+  items.push(...allergyItems(state.routine.filter((m) => m.profileId === profileId), state.health.filter((h) => h.profileId === profileId)));
 
   for (const d of docs) {
     const flagged = evidenceOf(ctx, d.id).filter((e) => e.status === 'needs_verification');

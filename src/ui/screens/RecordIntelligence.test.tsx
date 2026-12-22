@@ -70,10 +70,28 @@ describe('Medical journey', () => {
 });
 
 describe('Possible conflicts', () => {
-  it('finds none in the sample and says what it checked', async () => {
+  it('shows every safety finding Home shows, finds no disagreeing records in the sample, and says what it does not check', async () => {
     renderAt('/passport/conflicts', make());
-    expect(await screen.findByRole('heading', { name: 'No possible conflicts found' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'No records that disagree' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'No possible conflicts found' })).toBeNull();
     expect(screen.getByText(/two different results for the same test on the same day/)).toBeInTheDocument();
+    // The paracetamol duplicate Home shows in red, with its daily total.
+    const findings = screen.getByRole('list', { name: 'Safety findings' });
+    const duplicate = within(findings).getByRole('article', { name: /^Paracetamol in .*Dolo 650/ });
+    expect(duplicate).toHaveTextContent('3,450 mg a day');
+    const notChecked = screen.getByRole('region', { name: 'Not checked here' });
+    expect(notChecked).toHaveTextContent('interactions');
+    expect(notChecked).toHaveTextContent('whether a dose or a daily total is too high');
+  });
+
+  it('lists a medicine that falls under a recorded allergy', async () => {
+    const s = make();
+    await s.routine.add(IDS.ramesh, { productName: 'Septran DS', ingredients: [{ name: 'sulfamethoxazole', strength: 800, unit: 'mg' }, { name: 'trimethoprim', strength: 160, unit: 'mg' }], form: 'tablet', dosesPerDay: 2, instruction: '1 tablet, twice a day' },
+      { status: 'taking', source: 'caregiver_reported', documentId: null });
+    renderAt('/passport/conflicts', s);
+    const card = await screen.findByRole('article', { name: 'Septran DS and a recorded allergy' });
+    expect(card).toHaveTextContent('Septran DS contains sulfamethoxazole, one of the sulfa medicines.');
+    expect(card).toHaveTextContent('Sulfa drugs');
   });
 
   it('shows both sources of a conflict, and "Looked at" is remembered and can be undone', async () => {

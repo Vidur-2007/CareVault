@@ -276,8 +276,9 @@ describe('Home', () => {
     await waitFor(() => expect(screen.queryByText(/may be for someone else/)).toBeNull());
   });
 
-  it('helpers: the four kinds and their actions, and a day of medicines', () => {
-    expect(HOME_KINDS).toEqual(['unverified_fields', 'unassigned_import', 'possible_duplicate_ingredient', 'legacy_routine_review']);
+  it('helpers: the five kinds and their actions, and a day of medicines', () => {
+    expect(HOME_KINDS).toEqual(['allergy_match', 'unverified_fields', 'unassigned_import', 'possible_duplicate_ingredient', 'legacy_routine_review']);
+    expect(attentionAction({ ...fake('allergy_match', 'a'), medicineIds: ['m1'] }, { relation: 'Myself' })).toEqual({ label: 'Open the medicine', to: '/passport/medicines/m1' });
     expect(homeItems([fake('confirm_medicine', 'x'), fake('legacy_routine_review', 'y')]).map((i) => i.kind)).toEqual(['legacy_routine_review']);
     expect(attentionAction(fake('legacy_routine_review', 'y'), { relation: 'Mother' })).toEqual({ label: 'Choose the medicines she still takes', dialog: 'legacy' });
     expect(attentionAction(fake('legacy_routine_review', 'y'), { relation: 'Myself' }).label).toBe('Choose the medicines I still take');

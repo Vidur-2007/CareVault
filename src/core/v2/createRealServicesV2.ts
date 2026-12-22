@@ -50,7 +50,7 @@ import { compositionUnknown } from './rules/composition';
 import { documentsText, normalizeQuestion, parseQuestion, questionsAnswer, routineAnswer, HINT } from './rules/ask';
 import { keptQuestions, planDecisions, rebuildWith } from './rules/decide';
 import { buildPassport, planSnapshot } from './rules/passport';
-import { assembleAnswer, buildChunks, isRecordLookup, MAX_CHUNKS, pickChunks, type AskChunk } from '../../contract/assistant';
+import { assembleAnswer, buildChunks, isRecordLookup, MAX_CHUNKS, namedMedicinesAnswer, pickChunks, type AskChunk } from '../../contract/assistant';
 import { askInServer } from './ask/client';
 import { deidentify } from './ask/deidentify';
 import { callApi, errorFor } from './http';
@@ -271,6 +271,8 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   const withOwnerOne = async (doc: DocumentRecord) => (await withOwner([doc]))[0];
   /** The profile's records that are known to be this person's. */
   const ownDocuments = async (profileId: ID) => (await withOwner(await repos.documents.byProfile(profileId))).filter((d) => !d.ownerPending);
+  /** Snapshots a link was made from, even one since revoked or expired. */
+  const sharedSnapshotIds = async (profileId: ID) => new Set((await repos.shares.byProfile(profileId)).map((l) => l.snapshotId).filter((id): id is ID => id !== null));
 
   async function assertOwned(doc: DocumentRecord): Promise<void> {
     if ((await withOwnerOne(doc)).ownerPending) throw new ServiceError('verification_required', 'Say whose record this is first.');
@@ -1073,6 +1075,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           documents: await repos.documents.byProfile(profileId),
           evidence: await repos.fieldEvidence.byProfile(profileId),
           routine: await repos.routine.byProfile(profileId),
+          health: await repos.healthEntries.byProfile(profileId),
         });
       }),
     },
@@ -1203,6 +1206,10 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           ? new Set(lines.filter((l) => l.ingredients.some((i) => i.name === medicine) || normalizeQuestion(l.productName).split(' ').includes(medicine)).map((l) => l.documentId))
           : undefined;
         const hits = searchRecords(documents, prescribers, parsed.query, onlyIds);
+        // "Can he take Dolo with Crocin?" finds no prescription when both came from packs: show the
+        // entries the list holds rather than "No matching records".
+        const named = hits.length === 0 ? namedMedicinesAnswer(asked, routine) : null;
+        if (named) return { ...empty, understood: true, kind: 'routine' as const, interpretedAs: named.interpretedAs, medicines: named.medicines, text: named.text };
         return withValues({
           ...empty,
           understood: true,
@@ -1305,13 +1312,22 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           const [latest] = await repos.snapshots.byProfile(profileId);
           const { snapshot, created } = planSnapshot(live, latest ?? null, reason, ruleCtx());
           if (created) await repos.snapshots.put(snapshot);
+          // A copy frozen when the share dialog opened, never shared: it becomes this print or save.
+          else if (snapshot.reason === 'share' && reason !== 'share' && !(await sharedSnapshotIds(profileId)).has(snapshot.id)) {
+            const kept = { ...snapshot, reason };
+            await repos.snapshots.put(kept);
+            return kept;
+          }
           return snapshot;
         }),
       ),
 
+      // A share is recorded once a link is made: a copy frozen for a share dialog that was closed
+      // without a link is not listed (it stays stored, so the dialog can be opened again).
       snapshots: guarded(async (profileId) => {
         await need(repos.profiles.get(profileId), 'profile');
-        return repos.snapshots.byProfile(profileId);
+        const shared = await sharedSnapshotIds(profileId);
+        return (await repos.snapshots.byProfile(profileId)).filter((s) => s.reason !== 'share' || shared.has(s.id));
       }),
 
       getSnapshot: guarded((id) => need(repos.snapshots.get(id), 'passport')),

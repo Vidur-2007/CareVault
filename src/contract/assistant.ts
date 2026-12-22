@@ -165,6 +165,24 @@ export function medicinesNamed(question: string, routine: readonly RoutineMedici
 }
 
 /**
+ * The question names medicines on the list ("Can he take Dolo with Crocin?") and no record matched:
+ * those entries, so Ask never says nothing matches a medicine the list holds. Null when none is named.
+ */
+export function namedMedicinesAnswer(question: string, routine: readonly RoutineMedicine[]): { medicines: RoutineMedicine[]; text: string; interpretedAs: string } | null {
+  const named = medicinesNamed(question, routine)
+    .filter((m) => m.status === 'taking' || m.status === 'uncertain')
+    .sort((a, b) => a.productName.localeCompare(b.productName));
+  if (named.length === 0) return null;
+  const taking = named.filter((m) => m.status === 'taking').map((m) => m.productName);
+  const unsure = named.filter((m) => m.status === 'uncertain').map((m) => m.productName);
+  const text = [
+    taking.length ? `On the medicine list, recorded as taken: ${taking.join(', ')}.` : '',
+    unsure.length ? `On the medicine list, not confirmed: ${unsure.join(', ')}.` : '',
+  ].filter(Boolean).join(' ');
+  return { medicines: named, text, interpretedAs: `On the medicine list: ${named.map((m) => m.productName).join(', ')}` };
+}
+
+/**
  * The answer shown: the model's words unless they read as advice, then what each relevant
  * prescription says, the records used, duplicates among those medicines, and the closing line.
  */

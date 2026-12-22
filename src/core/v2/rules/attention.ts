@@ -1,7 +1,8 @@
 // What needs the user's attention (overview 8.1, 9.1, 9.5, 9.9). Pure. Each item's id is
 // derived from what causes it, so it stays the same while the condition lasts.
 // Reviews of prescriptions are never listed: a skipped or dismissed review stays on its document.
-import type { AttentionItem, DocumentRecord, FieldEvidence, RoutineMedicine } from '../../../contract/types';
+import { allergyItems } from '../../../contract/allergy';
+import type { AttentionItem, DocumentRecord, FieldEvidence, HealthEntry, RoutineMedicine } from '../../../contract/types';
 import { isOwnerPending } from '../../../contract/review';
 import { duplicateGroups } from '../../rules/totals';
 
@@ -25,8 +26,9 @@ export function attentionItems(input: {
   documents: readonly DocumentRecord[];
   evidence: readonly FieldEvidence[];
   routine: readonly RoutineMedicine[];
+  health?: readonly HealthEntry[];
 }): AttentionItem[] {
-  const items: AttentionItem[] = [];
+  const items: AttentionItem[] = allergyItems(input.routine, input.health ?? []);
   const documents = [...input.documents].sort((a, b) => Date.parse(b.addedAt) - Date.parse(a.addedAt) || a.id.localeCompare(b.id));
 
   // "Yes, it is this profile's" is recorded on the patient-name evidence (contract request UI v2-7):
