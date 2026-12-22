@@ -59,7 +59,20 @@ restarts or wakes. Supabase's free plan keeps them:
 5. Check: `/api/health` shows `"shareStore":true`, and a share link still opens after
    **Manual Deploy → Restart service**.
 
-The server stores only the encrypted passport, its expiry and a hash of the revoke token; the
+**Open-once links and "opened at".** A table made before these existed needs two more columns.
+In the **SQL Editor**, run:
+
+```sql
+alter table shares add column if not exists once boolean not null default false;
+alter table shares add column if not exists opened_at timestamptz;
+```
+
+Until then, ordinary links work as before and `/api/health` shows `"shareOpenOnce":false`, so the
+app neither offers "open once" nor shows when a link was opened. Afterwards it shows `true` within
+ten minutes, without a restart.
+
+The server stores only the encrypted passport, its expiry, a hash of the revoke token, whether it
+opens once and when it was first opened (the time only, never who or from where); the
 key stays in the link, after the `#`, on the phone. A free Supabase project is paused after a
 week with no requests: open the site, or restore the project from Supabase's dashboard.
 

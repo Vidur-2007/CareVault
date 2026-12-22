@@ -10,6 +10,7 @@ import { PassportView } from '../components/PassportView';
 import { SkeletonList } from '../components/Skeleton';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceQuery } from '../hooks/useServiceQuery';
+import { LINK_USED_MESSAGE } from '../../contract/visitShare';
 import { SharedReports, SharedTrends, SharedVisitBrief } from './share/VisitShareSections';
 
 function Frame({ children }: { children: ReactNode }) {
@@ -67,6 +68,13 @@ export function ShareScreen() {
   if (shared.error) {
     switch (shared.error.code) {
       case 'expired':
+        if (shared.error.message === LINK_USED_MESSAGE) {
+          return (
+            <StateMessage icon={<Link2Off />} title="This link has already been opened">
+              It could be opened only once, and it has been. Ask the person who shared it for a new link.
+            </StateMessage>
+          );
+        }
         return (
           <StateMessage icon={<Clock />} title="This passport link has expired">
             Shared passports can be opened for a limited time only. Ask for a new link.

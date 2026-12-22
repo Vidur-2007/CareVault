@@ -480,6 +480,10 @@ export interface ShareLink {
   createdAt: ISODateTime | null;
   expiresAt: ISODateTime;
   revoked: boolean;
+  /** Opens for the first person only. Absent on links made before this existed. */
+  once?: boolean;
+  /** When it was first opened, as the server last said; null or absent when not (yet) known. */
+  openedAt?: ISODateTime | null;
 }
 
 /**

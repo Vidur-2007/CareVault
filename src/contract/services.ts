@@ -131,7 +131,9 @@ export interface CareVaultServices {
     // documentIds: the reports to freeze into the link with the passport (their checked values,
     // never the original files). Absent: the passport only. Rejects with 'unknown' when the
     // encrypted share would be larger than the server accepts (measure says so beforehand).
-    create(snapshotId: T.ID, hours: number, documentIds?: T.ID[]): Promise<T.ShareLink>;
+    // hours: from ten minutes (1/6) to seven days (168). once: the link opens for the first person
+    // only; 'not_configured' when the server cannot do that yet (settings.get().shareOpenOnce).
+    create(snapshotId: T.ID, hours: number, documentIds?: T.ID[], options?: { once?: boolean }): Promise<T.ShareLink>;
     measure(snapshotId: T.ID, documentIds: T.ID[]): Promise<T.ShareSize>;
     list(profileId: T.ID): Promise<T.ShareLink[]>;     // never returns another profile's links
     listUnowned(): Promise<T.ShareLink[]>;            // v1 links whose owner cannot be proven; Settings only
@@ -162,6 +164,8 @@ export interface CareVaultServices {
       cloudReadingAllowed: boolean; assistantAllowed: boolean; cloudCodeSaved: boolean; lastBackupAt: T.ISODateTime | null;
       assistantAvailable: boolean; cloudReadingAvailable: boolean;
       assistantModel: 'gemini' | 'qwen' | null; aiSignInNeeded: boolean;
+      // The server can make links that open only once, and says when a link was opened.
+      shareOpenOnce: boolean;
     }>;
     // Gives the server its AI access code; it keeps this browser signed in for 12 hours.
     // 'bad_passphrase' when the code is wrong.

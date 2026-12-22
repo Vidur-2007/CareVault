@@ -31,12 +31,24 @@ export function createLocalShareStore(path: string, now: () => Date = () => new 
       // Expired links are dropped as new ones are made, so the file stays small.
       const rows = load().filter((r) => Date.parse(r.expires_at) > now().getTime());
       const id = randomUUID();
-      rows.push({ ...row, id, revoked: false });
+      rows.push({ once: false, ...row, id, revoked: false, opened_at: null });
       save(rows);
       return id;
     },
     async get(id) {
-      return load().find((r) => r.id === id) ?? null;
+      const row = load().find((r) => r.id === id);
+      return row ? { once: false, opened_at: null, ...row } : null;
+    },
+    openTracking: async () => true,
+    async markOpened(id, at) {
+      // One process: reading and writing the file has no gap another request could use.
+      const rows = load();
+      const row = rows.find((r) => r.id === id);
+      if (!row) return 'already_opened';
+      if (row.opened_at) return 'already_opened';
+      row.opened_at = at;
+      save(rows);
+      return 'marked';
     },
     async revoke(id) {
       const rows = load();

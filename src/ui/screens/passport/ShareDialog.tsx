@@ -1,13 +1,15 @@
 // Share with a QR code (UI spec 4.11), bound to one snapshot: a visit share for a doctor. The patient
 // chooses the reports (the last 12 months to start with) and sees the encrypted size against the
-// server's limit, then the expiry (1, 3 or 7 days); then the QR of the link just made, its expiry,
+// server's limit, then how long the link lasts (10 minutes to 7 days, none chosen for them) and
+// whether it opens once only; then the QR of the link just made, its expiry, when it was opened,
 // Copy link, Turn off, and printing with that QR. The QR shown is the link chosen by id; the other
 // links listed are those of the same snapshot only.
 import { Copy, Link2, Printer, QrCode as QrIcon, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 import type { ID, PassportSnapshot } from '../../../contract/types';
-import { initialReportIds, reportsForVisit, SHARE_DAYS, shareableReports, type ShareDays } from '../../../contract/visitShare';
+import { initialReportIds, reportsForVisit, SHARE_DURATIONS, shareableReports } from '../../../contract/visitShare';
 import { Button } from '../../components/Button';
+import { Checkbox } from '../../components/Checkbox';
 import { CloudNotice } from '../../components/CloudNotice';
 import { Dialog } from '../../components/Dialog';
 import { QrCode } from '../../components/QrCode';
@@ -18,7 +20,7 @@ import { useServiceAction } from '../../hooks/useServiceAction';
 import { useServiceQuery } from '../../hooks/useServiceQuery';
 import { formatLocalDateTime } from '../../lib/format';
 import {
-  copyText, daysLabel, linksOfSnapshot, REVOKE_LIMIT, sharedContents, SHARE_EXPLANATION, SHARE_UPLOAD_MESSAGE, snapshotTitle,
+  copyText, linksOfSnapshot, openedText, REVOKE_LIMIT, sharedContents, SHARE_EXPLANATION, SHARE_UPLOAD_MESSAGE, snapshotTitle,
 } from './shareLinks';
 import { ReportPicker } from './ReportPicker';
 
@@ -36,7 +38,11 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
   const cloud = useCloudNotice();
   const toast = useToast();
   const { today } = useProfile();
-  const [days, setDays] = useState<`${ShareDays}`>('1');
+  // How long the link lasts, in minutes: nothing is chosen until the patient chooses.
+  const [minutes, setMinutes] = useState<string | null>(null);
+  const [once, setOnce] = useState(false);
+  const settings = useServiceQuery((s) => s.settings.get(), [], { enabled: open });
+  const onceAvailable = settings.data?.shareOpenOnce === true;
   /** The reports chosen by the patient; null until they change the default choice. */
   const [chosen, setChosen] = useState<ID[] | null>(null);
   const [shownId, setShownId] = useState<string | null>(null);
@@ -66,7 +72,8 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
     setUploading(true);
     setError(null);
     try {
-      const link = await cloud.run(SHARE_UPLOAD_MESSAGE, () => services.sharing.create(snapshot.id, Number(days) * 24, ids));
+      if (minutes === null) return;
+      const link = await cloud.run(SHARE_UPLOAD_MESSAGE, () => services.sharing.create(snapshot.id, Number(minutes) / 60, ids, { once: onceAvailable && once }));
       setShownId(link.id);
       links.reload();
     } catch (err) {
@@ -89,6 +96,8 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
     setShownId(null);
     setError(null);
     setChosen(null);
+    setMinutes(null);
+    setOnce(false);
     onClose();
   };
 
@@ -120,18 +129,27 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
               <p className="mb-2 font-semibold text-ink">The link expires after</p>
               <SegmentedControl
                 label="The link expires after"
-                value={days}
-                onChange={setDays}
-                options={SHARE_DAYS.map((d) => ({ value: `${d}` as const, label: daysLabel(d) }))}
+                value={minutes}
+                onChange={setMinutes}
+                options={SHARE_DURATIONS.map((d) => ({ value: `${d.minutes}`, label: d.label }))}
               />
+              {minutes === null && <p className="mt-2 text-secondary text-ink-3">Choose how long the link can be opened.</p>}
             </div>
+            {onceAvailable && (
+              <Checkbox
+                label="Can be opened only once"
+                description="The first person to open it sees the passport. After that the link no longer opens, even before it expires."
+                checked={once}
+                onChange={(e) => setOnce(e.target.checked)}
+              />
+            )}
             {uploading && <CloudNotice message={SHARE_UPLOAD_MESSAGE} className="rounded-panel" />}
             {error && (
               <p role="alert" className="rounded-panel bg-red-tint px-4 py-3 text-red-ink">
                 The link could not be created. {error}
               </p>
             )}
-            <Button icon={<Link2 aria-hidden className="size-5" />} onClick={() => void create()} loading={uploading} disabled={!snapshot || picked === null || tooLarge} className="self-start">
+            <Button icon={<Link2 aria-hidden className="size-5" />} onClick={() => void create()} loading={uploading} disabled={!snapshot || picked === null || tooLarge || minutes === null} className="self-start">
               Create link
             </Button>
           </>
@@ -146,6 +164,9 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
             </div>
             <div className="min-w-0 flex-1">
               <p className="font-semibold text-ink">Expires {formatLocalDateTime(shown.expiresAt)}</p>
+              {openedText(shown, formatLocalDateTime, onceAvailable) && (
+                <p className="mt-1 text-ink-2">{openedText(shown, formatLocalDateTime, onceAvailable)}.</p>
+              )}
               <label htmlFor={linkInputId} className="mt-3 block text-secondary text-ink-3">Link</label>
               <input
                 id={linkInputId}
@@ -179,7 +200,10 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
             <ul className="mt-3 flex flex-col gap-2">
               {others.map((l) => (
                 <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 rounded-panel bg-surface-muted px-4 py-2">
-                  <span className="text-ink">Expires {formatLocalDateTime(l.expiresAt)}</span>
+                  <span className="text-ink">
+                    Expires {formatLocalDateTime(l.expiresAt)}
+                    {openedText(l, formatLocalDateTime, onceAvailable) && <span className="block text-secondary text-ink-3">{openedText(l, formatLocalDateTime, onceAvailable)}.</span>}
+                  </span>
                   <Button size="sm" variant="quiet" icon={<QrIcon aria-hidden className="size-4" />} onClick={() => setShownId(l.id)}>
                     Show its QR code
                   </Button>

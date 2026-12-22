@@ -13,7 +13,7 @@
 //     'assistant'      records.askAssistant rejects with 'network'.
 // - "Today" is todayFor(profileId, device date): the sample profiles stay on 14 Nov 2026.
 // Reading scenarios are chosen by file name: see ./reading.ts.
-import { buildSharedReports, MAX_SHARE_CHARS, sealedChars, sharePayload, tooLargeMessage } from '../../../contract/visitShare';
+import { buildSharedReports, LINK_USED_MESSAGE, MAX_SHARE_CHARS, sealedChars, sharePayload, tooLargeMessage, validShareHours } from '../../../contract/visitShare';
 import { holdsMedicines } from '../../../contract/documentKinds';
 import type { CareVaultServices } from '../../../contract/services';
 import { SAMPLE_DOCUMENT_FILES, SAMPLE_TODAY } from '../../../contract/fixtures/sampleCase';
@@ -720,13 +720,11 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
     },
 
     sharing: {
-      create: async (snapshotId, hours, documentIds) => {
+      create: async (snapshotId, hours, documentIds, createOptions) => {
         const reports = documentIds ? await reportsFor(getSnapshot(snapshotId).profileId, documentIds) : null;
         return write('sharing', () => {
           const snapshot = getSnapshot(snapshotId);
-          if (!Number.isFinite(hours) || hours < 1 || hours > 168) {
-            throw new T.ServiceError('unknown', 'A link can last between 1 hour and 7 days.');
-          }
+          if (!validShareHours(hours)) throw new T.ServiceError('unknown', 'A link can last from 10 minutes to 7 days.');
           const chars = sealedChars(sharePayload(snapshot, reports));
           if (chars > MAX_SHARE_CHARS) throw new T.ServiceError('unknown', tooLargeMessage(chars));
           const id = ctx.newId();
@@ -735,6 +733,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
             id, profileId: snapshot.profileId, snapshotId,
             url: `${globalThis.location?.origin ?? 'http://localhost'}/share/${id}#${key}`,
             createdAt: ctx.now(), expiresAt: new Date(Date.now() + hours * 3_600_000).toISOString(), revoked: false,
+            once: createOptions?.once === true, openedAt: null,
           };
           state.shares.push({ link, key, ...(reports ? { reports } : {}) });
           return link;
@@ -755,6 +754,9 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         if (!share || share.key !== key) throw new T.ServiceError('not_found', 'This link is not valid. Ask for a new one.');
         if (share.link.revoked) throw new T.ServiceError('revoked', 'This link was turned off by the person who shared it.');
         if (Date.parse(share.link.expiresAt) <= Date.now()) throw new T.ServiceError('expired', 'This link has expired.');
+        // As on the server: the first opening is recorded, and an open-once link opens only then.
+        if (share.link.once && share.link.openedAt) throw new T.ServiceError('expired', LINK_USED_MESSAGE);
+        share.link.openedAt ??= ctx.now();
         if (share.link.snapshotId === null) {
           if (!share.legacyPassport) throw new T.ServiceError('not_found', 'This link is not valid. Ask for a new one.');
           return {
@@ -854,7 +856,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
 
     settings: {
       get: () => read('settings', () => ({
-        ...state.settings, assistantAvailable: true, cloudReadingAvailable: true, assistantModel: 'gemini' as const, aiSignInNeeded: false,
+        ...state.settings, assistantAvailable: true, cloudReadingAvailable: true, assistantModel: 'gemini' as const, aiSignInNeeded: false, shareOpenOnce: true,
       })),
       signInAi: async () => {},
       signOutAi: async () => {},

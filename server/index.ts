@@ -19,7 +19,7 @@ import { askRoutes, type Answerer } from './ask.ts';
 import { answererFromEnv, type AskProvider } from './askModel.ts';
 import { extractRoutes, geminiExtractorFromEnv, MIN_ACCESS_CODE, type Extractor } from './extract.ts';
 import { createLocalShareStore, DEFAULT_LOCAL_SHARE_PATH } from './localShareStore.ts';
-import { shareRoutes, supabaseShareStoreFromEnv, type ShareStore } from './share.ts';
+import { shareRoutes, supabaseShareStoreFromEnv, tracksOpening, type ShareStore } from './share.ts';
 
 export interface AppOptions {
   extractor: Extractor | null;
@@ -168,6 +168,8 @@ export function createApp(options: AppOptions): Hono {
       // Whether visitors type the AI access code, and whether this browser already has.
       aiSignIn: Boolean(access.signIn),
       aiSignedIn: signedIn(c, access),
+      // Links that open only once, and the time a link was opened (server/schema.sql).
+      shareOpenOnce: options.shareStore ? await tracksOpening(options.shareStore) : false,
     });
   });
 
