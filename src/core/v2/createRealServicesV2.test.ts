@@ -222,13 +222,29 @@ describe('documents: reassign and remove', () => {
 
 describe('settings, backup and subscribe', () => {
   it('cloud reading setting', async () => {
-    expect(await services.settings.get()).toEqual({ cloudReadingAllowed: false, assistantAllowed: false, cloudCodeSaved: false, lastBackupAt: null });
+    expect(await services.settings.get()).toEqual({ cloudReadingAllowed: false, assistantAllowed: false, cloudCodeSaved: false, lastBackupAt: null, assistantAvailable: true, cloudReadingAvailable: true });
     await services.settings.setCloudReadingAllowed(true);
-    expect(await services.settings.get()).toEqual({ cloudReadingAllowed: true, assistantAllowed: false, cloudCodeSaved: false, lastBackupAt: null });
+    expect(await services.settings.get()).toMatchObject({ cloudReadingAllowed: true, assistantAllowed: false, cloudCodeSaved: false, lastBackupAt: null });
     await services.settings.setCloudCode(' a-long-test-code ');
     expect((await services.settings.get()).cloudCodeSaved).toBe(true);
     await services.settings.setCloudCode(null);
     expect((await services.settings.get()).cloudCodeSaved).toBe(false);
+  });
+
+  it('says what the server can do, from its health check, asked once and again after a failure', async () => {
+    const health = vi.fn(async () => Response.json({ ok: true, shareStore: true, cloudReading: false, assistant: false }));
+    const hosted = createRealServicesV2({ db, fetch: health as unknown as typeof fetch });
+    expect(await hosted.settings.get()).toMatchObject({ assistantAvailable: false, cloudReadingAvailable: false });
+    await hosted.settings.get();
+    expect(health).toHaveBeenCalledTimes(1);
+    expect(health).toHaveBeenCalledWith('/api/health', expect.anything());
+
+    // Not reachable: both are offered as before, and the server is asked again next time.
+    const down = vi.fn(async () => { throw new TypeError('offline'); });
+    const offline = createRealServicesV2({ db, fetch: down as unknown as typeof fetch });
+    expect(await offline.settings.get()).toMatchObject({ assistantAvailable: true, cloudReadingAvailable: true });
+    await offline.settings.get();
+    expect(down).toHaveBeenCalledTimes(2);
   });
 
   it('backup round trip through the services', async () => {

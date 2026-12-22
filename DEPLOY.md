@@ -1,42 +1,55 @@
-# Deploying CareVault on Modal
+# Deploying CareVault
 
-CareVault can run for a judging period without a computer of yours staying on. There are two
-optional Modal apps. Both scale to zero, so idle time costs nothing.
+CareVault can run for a judging period without a computer of yours staying on:
 
-| App | File | What it runs | Hardware |
-| --- | --- | --- | --- |
-| `carevault-web` | `deploy/modal/web.py` | The built app and its small server (`server/index.ts`) | CPU |
-| `carevault-ask-qwen` | `deploy/modal/ask_qwen.py` | Qwen 2.5 7B Instruct on vLLM, for Ask | One L4 GPU |
+| Part | Where | File | What it runs | Cost when idle |
+| --- | --- | --- | --- | --- |
+| The site | Render, free plan | `render.yaml` | The built app and its small server (`server/index.ts`) | Free; it sleeps after about 15 idle minutes |
+| The AI model for Ask | Modal | `deploy/modal/ask_qwen.py` | Qwen 2.5 7B Instruct on vLLM, one L4 GPU | Nothing: it scales to zero 5 minutes after the last question |
 
-Records stay in each visitor's browser (IndexedDB) in both cases. The web container stores only
-encrypted share links, in a Modal volume. The model container stores only the model weights.
+Records stay in each visitor's browser (IndexedDB). The site's server stores only encrypted share
+links. The model container stores only the model weights.
 
-## Before you start
+`deploy/modal/web.py` can also run the site on Modal instead of Render, with
+`deploy/modal/deploy.sh web`. It uses Modal credits while visitors are on it.
 
-1. Create a Modal account and log in from this computer:
-   `pip install modal`, then `modal setup`.
-2. Check the free monthly credit on Modal's pricing page. Both apps stop when idle. The model
-   container is also capped at one GPU, so a burst of questions cannot multiply the cost.
+## 1. The site on Render
 
-## 1. The app
+1. Sign in at [render.com](https://render.com) with GitHub, and give Render access to the
+   CareVault repository. The repository belongs to the `Vidur-2007` account, so its owner may need
+   to approve Render's access.
+2. Choose **New**, then **Blueprint**, pick the CareVault repository and the `main` branch, and
+   choose **Apply**. Render reads `render.yaml` and creates the free web service `carevault`.
+3. Render asks for `ASK_MODEL_KEY`. Leave it empty for now: AI stays off on the public site
+   (see below).
+4. The first build takes a few minutes. Render then shows the address, ending in `onrender.com`.
+   Open it and choose **Try the sample profiles**. All the sample data is invented.
 
-```sh
-deploy/modal/deploy.sh web
-```
+On the free plan the site sleeps when nobody uses it, and the first visit after that takes about a
+minute. Share links are kept until the service restarts, because the free plan keeps no disk.
 
-Modal prints the address, ending in `modal.run`. Open it and choose **Try the sample profiles**.
-All the sample data is invented.
+These work without any settings: reading photos and PDFs on the device, Ask with its rules and
+library, the passport, visits and sharing. Cloud reading and the AI assistant are off. The app
+asks the server (`/api/health`) and doesn't offer them: no "Get an answer with AI?", and no
+"Send this page" for a hard-to-read photo.
 
-Without settings, these work: reading photos and PDFs on the device, Ask with its rules and
-library, the passport, visits and sharing. Cloud reading and the AI assistant are off.
+**AI on the public site stays off until a login gate exists.** Behind Render's proxy
+(`TRUSTED_PROXIES=1`) and without `EXTRACT_ACCESS_CODE`, the server refuses every AI request. To
+turn AI on later, put a gateway in front that signs visitors in and adds the access code (see the
+README). Then set `EXTRACT_ACCESS_CODE`, `ASK_MODEL_KEY` and, once the 40-question bar below
+passes, `ASK_PROVIDER=qwen` in the service's **Environment** tab. Never put them in the
+repository.
 
-To turn them on for the hosted app, add `GEMINI_API_KEY`, `GEMINI_MODEL` and
-`EXTRACT_ACCESS_CODE` to the Modal secret `carevault-web`. Do this in the Modal dashboard,
-never in the repository. Hosted AI also needs a gateway in front that signs visitors in and adds
-the access code, as described in the README. Without one, AI requests are refused, which is the
-safe default.
+## 2. The open model for Ask, on Modal
 
-## 2. The open model (optional)
+1. Create a Modal account and log in from this computer. In the project folder:
+   `python3 -m venv .venv && .venv/bin/pip install modal`, then `.venv/bin/modal setup`.
+   Run the deploy commands below with `PATH="$PWD/.venv/bin:$PATH"` in front, or with the venv
+   activated.
+2. Check the free monthly credit on Modal's pricing page. The model container stops when idle,
+   and is capped at one GPU, so a burst of questions cannot multiply the cost.
+
+### Deploying the model
 
 ```sh
 deploy/modal/deploy.sh qwen
@@ -46,7 +59,7 @@ This creates the Modal secret `carevault-qwen-key` with a random key and writes 
 git-ignored `.env` as `ASK_MODEL_KEY`. Then add these to `.env`:
 
 ```sh
-ASK_MODEL_URL=https://<your-workspace>--carevault-ask-qwen-serve.modal.run/v1
+ASK_MODEL_URL=<the address Modal printed, ending in modal.run>/v1
 ASK_MODEL_NAME=carevault-ask
 ```
 

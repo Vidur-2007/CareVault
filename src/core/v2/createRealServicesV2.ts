@@ -178,6 +178,22 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   const clock = options.now ?? (() => new Date());
   const newId = options.newId ?? (() => crypto.randomUUID());
   const fetcher: typeof fetch = options.fetch ?? ((...args) => fetch(...args));
+  // What the server can do (GET /api/health), asked once. When it cannot be asked (offline, an
+  // older server), both are offered as before and the call itself says what went wrong.
+  let features: Promise<{ assistantAvailable: boolean; cloudReadingAvailable: boolean }> | null = null;
+  const serverFeatures = () => (features ??= (async () => {
+    try {
+      const response = await fetcher('/api/health', { headers: { accept: 'application/json' } });
+      const body = (await response.json()) as { assistant?: unknown; cloudReading?: unknown } | null;
+      if (response.ok && typeof body?.assistant === 'boolean' && typeof body.cloudReading === 'boolean') {
+        return { assistantAvailable: body.assistant, cloudReadingAvailable: body.cloudReading };
+      }
+    } catch {
+      // Not reachable now: asked again next time.
+    }
+    features = null;
+    return { assistantAvailable: true, cloudReadingAvailable: true };
+  })());
   const nowIso = () => clock().toISOString();
   const reading = options.reading ?? defaultReadingDepsV2(fetcher);
   const gmailTokens: TokenSource =
@@ -1379,6 +1395,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         assistantAllowed: (await repos.settings.get<boolean>(ASSISTANT_KEY)) === true,
         cloudCodeSaved: Boolean(await repos.settings.get<string>(CLOUD_CODE_KEY)),
         lastBackupAt: (await repos.settings.get<string>(LAST_BACKUP_KEY)) ?? null,
+        ...(await serverFeatures()),
       })),
       setCloudReadingAllowed: guarded((value) => repos.settings.set(CLOUD_READING_KEY, value === true)),
       setAssistantAllowed: guarded((value) => repos.settings.set(ASSISTANT_KEY, value === true)),

@@ -263,6 +263,21 @@ describe('Ask: the assistant', () => {
     expect(region).toHaveTextContent(ASSISTANT_CLOSING);
   });
 
+  it('offers no AI when the server has no model, even if AI was allowed before', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    const real = s.settings.get.bind(s.settings);
+    vi.spyOn(s.settings, 'get').mockImplementation(async () => ({ ...(await real()), assistantAvailable: false }));
+    const spy = vi.spyOn(s.records, 'askAssistant');
+    await renderAsk(s);
+    await askHere('How is Amlodipine taken?');
+    await waitFor(() => expect(answer()).not.toBeEmptyDOMElement());
+    expect(screen.queryByRole('region', { name: 'Get an answer with AI?' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Assistant' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Turn off AI' })).not.toBeInTheDocument();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it('shows how a device-only answer was found, step by step, and that nothing left the device', async () => {
     await renderAsk(make());
     await askHere('Latest lipid profile');

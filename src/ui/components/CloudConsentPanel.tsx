@@ -5,7 +5,8 @@ import { CloudNotice } from './CloudNotice';
 export interface CloudConsentPanelProps {
   sending: boolean;
   sendingMessage: string;
-  onSend: () => void;
+  /** Absent when the server has no cloud reader: only a retake or typing it in is offered. */
+  onSend?: () => void;
   onManual: () => void;
   /** Offered for photos: take a clearer one instead. */
   onRetake?: () => void;
@@ -20,17 +21,20 @@ export function CloudConsentPanel({ sending, sendingMessage, onSend, onManual, o
     <section aria-labelledby="consent-title">
       <CloudUpload aria-hidden className="size-8 text-blue-ink" />
       <h2 id="consent-title" className="mt-3 font-sans text-card-sm font-semibold md:text-card">
-        This page is hard to read on the device. Send this one page to the cloud reader?
+        {onSend ? 'This page is hard to read on the device. Send this one page to the cloud reader?' : 'This page is hard to read on the device.'}
       </h2>
       <p className="mt-3 text-ink-2">
-        Only this page is sent, to read the printed text. Nothing else from this device goes with it. Every value it reads is
-        marked for you to check.
+        {onSend
+          ? 'Only this page is sent, to read the printed text. Nothing else from this device goes with it. Every value it reads is marked for you to check.'
+          : 'Cloud reading is not set up on this server, so nothing was sent. A clearer photo, or typing in the details, will do.'}
       </p>
       {sending && <CloudNotice message={sendingMessage} className="mt-4 rounded-panel" />}
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-        <Button onClick={onSend} loading={sending}>
-          Send this page
-        </Button>
+        {onSend && (
+          <Button onClick={onSend} loading={sending}>
+            Send this page
+          </Button>
+        )}
         {onRetake && (
           <Button variant="secondary" onClick={onRetake} disabled={sending}>
             Retake the photo

@@ -61,6 +61,7 @@ export function AddRecordScreen() {
   useDocumentTitle('Add a record');
   const services = useServices();
   const cloud = useCloudNotice();
+  const settings = useServiceQuery((s) => s.settings.get(), []);
   const toast = useToast();
   const navigate = useNavigate();
   const { profile } = useProfile();
@@ -281,7 +282,7 @@ export function AddRecordScreen() {
         <CloudConsentPanel
           sending={false}
           sendingMessage={CLOUD_MESSAGE}
-          onSend={() => void read(step.record, true)}
+          onSend={settings.data?.cloudReadingAvailable === false ? undefined : () => void read(step.record, true)}
           onRetake={step.record.mimeType.startsWith('image/') ? () => {
             setRetake(step.record);
             setStep({ name: 'capture' });

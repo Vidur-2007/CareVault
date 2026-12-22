@@ -84,7 +84,17 @@ export function compareNames(a: string, b: string): 'match' | 'uncertain' | 'mis
 
 export function matchPatient(nameRead: string | null, profileName: string): PatientMatch {
   if (!nameRead) return 'not_found';
-  return compareNames(nameRead, profileName);
+  return compareNames(capitalIRead(nameRead, profileName), profileName);
+}
+
+/**
+ * In many fonts OCR reads a capital I as a lowercase l: "Ramesh lyer" for "Ramesh Iyer". A printed
+ * name never starts with a lowercase letter, so a word read as "l…" is taken as "I…" only when that
+ * gives a word of the profile's name exactly. Nothing else is loosened.
+ */
+function capitalIRead(nameRead: string, profileName: string): string {
+  const own = new Set(tokens(profileName));
+  return nameRead.replace(/(^|[^A-Za-z])l([a-z]+)/g, (whole, before: string, rest: string) => (own.has(`i${rest}`) ? `${before}I${rest}` : whole));
 }
 
 export const isOwnerQuestion = (match: PatientMatch) => match === 'mismatch' || match === 'uncertain';

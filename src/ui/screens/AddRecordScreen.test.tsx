@@ -94,6 +94,20 @@ describe('add a record: reading', () => {
     expect(read.mock.calls.map((c) => c[1])).toEqual([{ allowCloud: false }, { allowCloud: true }]);
   });
 
+  it('offers no cloud reading when the server has none, and sends nothing', async () => {
+    const services = createMockServicesV2({ delayMs: 0, fail: () => 'cloud_consent' });
+    const real = services.settings.get.bind(services.settings);
+    vi.spyOn(services.settings, 'get').mockImplementation(async () => ({ ...(await real()), cloudReadingAvailable: false }));
+    const read = vi.spyOn(services.reading, 'read');
+    renderAdd({ services });
+    await choose(photo('pack.jpg'));
+    expect(await screen.findByRole('heading', { name: 'This page is hard to read on the device.' })).toBeInTheDocument();
+    expect(screen.getByText(/Cloud reading is not set up on this server, so nothing was sent/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send this page' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retake the photo' })).toBeInTheDocument();
+    expect(read.mock.calls.map((c) => c[1])).toEqual([{ allowCloud: false }]);
+  });
+
   it('"Enter by hand" from the consent panel goes to an empty details step', async () => {
     renderAdd({ fail: 'cloud_consent' });
     await choose(pdf('report.pdf'));

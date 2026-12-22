@@ -32,12 +32,15 @@ case "${1:-}" in
     modal deploy deploy/modal/ask_qwen.py
     echo
     echo "Next, in .env:"
-    echo "  ASK_MODEL_URL=https://<your-workspace>--carevault-ask-qwen-serve.modal.run/v1   (the URL printed above, plus /v1)"
+    echo "  ASK_MODEL_URL=<the address printed above, ending in modal.run>/v1"
     echo "  ASK_MODEL_NAME=carevault-ask"
     echo "Leave ASK_PROVIDER unset until scripts/ask-compare.ts passes (DEPLOY.md)."
     ;;
   warm)
-    set -a; [ -f .env ] && . ./.env; set +a
+    # Only these two lines of .env are read: the rest of the file is not run as shell.
+    env_value() { [ -f .env ] && grep -m1 "^$1=" .env | cut -d= -f2- | sed -e 's/^["'"'"']//' -e 's/["'"'"']$//'; }
+    ASK_MODEL_URL="${ASK_MODEL_URL:-$(env_value ASK_MODEL_URL)}"
+    ASK_MODEL_KEY="${ASK_MODEL_KEY:-$(env_value ASK_MODEL_KEY)}"
     : "${ASK_MODEL_URL:?Set ASK_MODEL_URL in .env}" "${ASK_MODEL_KEY:?Set ASK_MODEL_KEY in .env}"
     echo "Waking the model (the first start can take a few minutes)…"
     curl -sf -m 900 -H "Authorization: Bearer $ASK_MODEL_KEY" "$ASK_MODEL_URL/models" >/dev/null && echo "The model is awake."
