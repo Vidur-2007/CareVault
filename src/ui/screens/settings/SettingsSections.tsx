@@ -186,6 +186,8 @@ export function CloudReadingSection() {
         <div role="status" aria-label="Loading the cloud reading setting"><Skeleton className="mt-4 h-12 w-64 rounded-full" /></div>
       ) : settings.error ? (
         <ErrorPanel className="mt-4" title="This setting could not be loaded" message={settings.error.message} onRetry={settings.reload} />
+      ) : settings.data?.cloudReadingAvailable === false ? (
+        <p className="mt-3 text-ink-2">Cloud reading is not set up on this server. Hard-to-read pages are retaken or typed in, and nothing is sent.</p>
       ) : (
         <Switch on={on} label="Send hard-to-read pages without asking" pending={set.pending} onFlip={() => void set.run(!on)} />
       )}

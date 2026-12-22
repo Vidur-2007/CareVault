@@ -154,7 +154,12 @@ export interface CareVaultServices {
   settings: {
     // cloudCodeSaved: legacy device storage only. No code is sent by the browser.
     // assistantAllowed: records may be sent to the server's language model to answer questions.
-    get(): Promise<{ cloudReadingAllowed: boolean; assistantAllowed: boolean; cloudCodeSaved: boolean; lastBackupAt: T.ISODateTime | null }>;
+    // assistantAvailable, cloudReadingAvailable: the server says it can answer or read. A hosted app
+    // without a model, or without a gateway in front, says no, and the app does not offer them.
+    get(): Promise<{
+      cloudReadingAllowed: boolean; assistantAllowed: boolean; cloudCodeSaved: boolean; lastBackupAt: T.ISODateTime | null;
+      assistantAvailable: boolean; cloudReadingAvailable: boolean;
+    }>;
     setCloudReadingAllowed(value: boolean): Promise<void>;
     setAssistantAllowed(value: boolean): Promise<void>;
     setCloudCode(code: string | null): Promise<void>;        // null or empty removes it

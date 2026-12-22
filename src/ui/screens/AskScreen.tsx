@@ -132,7 +132,9 @@ export function AskScreen() {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
-  const assistantOn = settings.data?.assistantAllowed ?? false;
+  // The server says whether it has a model to answer with; a hosted demo without one offers no AI.
+  const assistantAvailable = settings.data?.assistantAvailable ?? false;
+  const assistantOn = assistantAvailable && (settings.data?.assistantAllowed ?? false);
   const turn = asked?.id ?? 0;
   const forDoctor = !emergency && question !== '' && needsDoctor(question);
   // "Which one did you mean?" is answered on this device: a question asked back is never guessed
@@ -197,7 +199,7 @@ export function AskScreen() {
           <QuestionForm inputRef={input} text={showReply && draft === sent ? '' : draft} onEdit={edit} another={showReply} onAsk={ask} />
           {legacy && !asked && draft === legacy && <p className="text-secondary text-ink-3">Press Ask to search for this question. Nothing was searched yet.</p>}
           {!question && suggestions}
-          {question && settings.data && !assistantOn && !emergency && !forDoctor && !clarify && !libraryOnly && !answer.loading && (
+          {question && settings.data && assistantAvailable && !assistantOn && !emergency && !forDoctor && !clarify && !libraryOnly && !answer.loading && (
             deviceOnly ? (
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
                 <p className="text-ink-2">Searching this device only</p>

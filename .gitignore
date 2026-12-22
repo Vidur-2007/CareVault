@@ -6,3 +6,5 @@ dev-dist
 *.log
 .DS_Store
 .carevault-local/
+.venv/
+__pycache__/

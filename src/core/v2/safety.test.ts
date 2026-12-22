@@ -123,6 +123,8 @@ describe('N4 whose record it is', () => {
     ['Ramesh Iyer', 'match'], ['Mr. Iyer Ramesh', 'match'], ['Ramesh Venkat Iyer', 'match'],
     ['Iyer', 'uncertain'], ['Mr. Iyer', 'uncertain'], ['R. Iyer', 'uncertain'], ['Ramesh', 'uncertain'], ['Lakshmi R Iyer', 'uncertain'],
     ['Lakshmi Iyer', 'mismatch'], ['Suresh Menon', 'mismatch'], [null, 'not_found'],
+    // OCR reads a capital I as a lowercase l; only that, and only into the profile's own word.
+    ['Ramesh lyer', 'match'], ['Mr. lyer', 'uncertain'], ['Lakshmi lyer', 'mismatch'], ['Ramesh Lyer', 'mismatch'], ['Ramesh lyre', 'mismatch'],
   ] as const)('%s → %s', (read, match) => expect(matchPatient(read, 'Ramesh Iyer')).toBe(match));
 
   it('stays out of search, visits and the passport until it is answered, on the intake list', async () => {

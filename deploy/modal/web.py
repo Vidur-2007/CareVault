@@ -17,7 +17,10 @@ import subprocess
 
 import modal
 
-REPO = pathlib.Path(__file__).resolve().parents[2]
+# On this computer the file is deploy/modal/web.py in the repository. In the container it is
+# /root/web.py, and the repository is already copied into the image at /app.
+_HERE = pathlib.Path(__file__).resolve()
+REPO = _HERE.parents[2] if len(_HERE.parents) > 2 and (_HERE.parents[2] / "package.json").exists() else pathlib.Path("/app")
 PORT = 8787
 
 image = (
@@ -29,7 +32,7 @@ image = (
         # Never the local secrets, the local data or anything built on this computer.
         ignore=[
             "node_modules", "dist", "dist-server", ".git", ".env", ".env.*", ".carevault-local",
-            "docs/Audit.md", "docs/audit", "**/*.log",
+            "docs/Audit.md", "docs/audit", "**/*.log", ".venv", "venv", "**/__pycache__",
         ],
     )
     .run_commands(
