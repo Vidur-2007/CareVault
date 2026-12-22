@@ -169,6 +169,8 @@ The documents are synthetic PDFs in `public/sample-docs/`.
 | Sharing | Web Crypto AES-GCM, `qrcode`, one Supabase table holding ciphertext |
 | Server | Node with Hono |
 
+**Offline use.** A service worker (vite-plugin-pwa, Workbox) saves the app's files on the device on the first visit, so CareVault opens without a connection in Chrome, Safari and installed home-screen apps. If one file fails to download, for example while the free server is still waking up, the install is tried again on its own after 10 seconds, then 30 s, 1, 2 and 5 minutes, and whenever the connection comes back ([src/ui/lib/offline.ts](src/ui/lib/offline.ts)). Settings › This device › Offline use says whether it is ready and has a **Try again now** button. The server sends `no-cache` for the service worker and the app shell, so a new deploy is picked up.
+
 The UI talks to one interface, `CareVaultServices` (`src/contract/services.ts`). The real implementation is in `src/core`; an in-memory mock with the same behaviour is in `src/ui/mock/v2`.
 
 ## Project layout

@@ -348,3 +348,27 @@ describe('health, rate limit and unknown routes', () => {
     expect(await response.json()).toEqual({ error: 'Not found.' });
   });
 });
+
+describe('static files', () => {
+  it('the service worker and app shell are checked on every load; hashed assets are kept', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+    const { join, relative } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const dir = mkdtempSync(join(tmpdir(), 'cv-static-'));
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><title>CareVault</title>');
+    writeFileSync(join(dir, 'sw.js'), 'self.x = 1;');
+    writeFileSync(join(dir, 'assets', 'index-abc123.js'), 'console.log(1);');
+    // serveStatic takes a root relative to the working directory.
+    const app = createApp({ extractor: null, shareStore: null, staticRoot: relative(process.cwd(), dir) });
+    const header = async (path: string) => {
+      const res = await app.request(path);
+      return [res.status, res.headers.get('cache-control')];
+    };
+    expect(await header('/sw.js')).toEqual([200, 'no-cache']);
+    expect(await header('/index.html')).toEqual([200, 'no-cache']);
+    expect(await header('/passport')).toEqual([200, 'no-cache']); // a client route gets the shell
+    expect(await header('/assets/index-abc123.js')).toEqual([200, 'public, max-age=31536000, immutable']);
+    expect((await app.request('/api/health')).headers.get('cache-control')).not.toBe('public, max-age=31536000, immutable');
+  });
+});

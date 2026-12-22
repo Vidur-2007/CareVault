@@ -210,11 +210,25 @@ export function createApp(options: AppOptions): Hono {
   app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
 
   if (options.staticRoot) {
+    // Hashed files never change; the service worker, the app shell and the manifest are checked
+    // on every load, so a new deploy is picked up and never points at files that are gone.
+    app.use('/*', async (c, next) => {
+      await next();
+      if (c.res.status !== 200 || c.res.headers.has('cache-control')) return;
+      c.res.headers.set('cache-control', staticCacheControl(new URL(c.req.url).pathname));
+    });
     app.use('/*', serveStatic({ root: options.staticRoot }));
     // Client-side routes such as /share/<id> are served the app shell.
     app.get('*', serveStatic({ root: options.staticRoot, path: 'index.html' }));
   }
   return app;
+}
+
+/** How long a browser may keep a static file without asking again. */
+export function staticCacheControl(pathname: string): string {
+  if (pathname.startsWith('/assets/')) return 'public, max-age=31536000, immutable';
+  if (pathname.startsWith('/ocr/') || pathname.startsWith('/sample-docs/')) return 'public, max-age=86400';
+  return 'no-cache';
 }
 
 /** A whole number from the environment, or undefined when it is missing or not one. */
