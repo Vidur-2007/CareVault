@@ -20,9 +20,9 @@ links. The model container stores only the model weights.
    to approve Render's access.
 2. Choose **New**, then **Blueprint**, pick the CareVault repository and the `main` branch, and
    choose **Apply**. Render reads `render.yaml` and creates the free web service `carevault`.
-3. Render asks for `ASK_MODEL_KEY`, `AI_ACCESS_CODE`, `ASK_PROVIDER`, `SUPABASE_URL` and
-   `SUPABASE_SERVICE_ROLE_KEY`. Leave the first three empty for now: AI stays off until they are
-   set (see **AI on the public site** below). Fill in the two
+3. Render asks for `ASK_MODEL_KEY`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Leave
+   `ASK_MODEL_KEY` empty until the model is deployed: AI stays off without it (see **AI on the
+   public site** below). Fill in the two
    Supabase values so share links survive restarts (see **Share links that last** below), or leave
    them empty to try the site first.
 4. The first build takes a few minutes. Render then shows the address, ending in `onrender.com`.
@@ -39,7 +39,7 @@ repository. If the service was made from the repository's address instead, eithe
   `.github/workflows/render-deploy.yml` then deploys each commit on `main` after CI passes.
 
 On the free plan the site sleeps when nobody uses it, and the first visit after that takes about a
-minute.
+minute, unless the keep-alive below is on.
 
 ### Share links that last
 
@@ -65,28 +65,30 @@ library, the passport, visits and sharing. Cloud reading and the AI assistant ar
 are set up. The app asks the server (`/api/health`) and doesn't offer what is off: no "Get an
 answer with AI?", and no "Send this page" for a hard-to-read photo.
 
-### AI on the public site, behind an access code
+### AI on the public site
 
-AI costs Modal credits, so the public site keeps it for people you give a code to:
+`render.yaml` turns AI on for every visitor: `ASK_PROVIDER=qwen` and `AI_PUBLIC=true`. It needs one
+secret, typed in the service's **Environment** tab: `ASK_MODEL_KEY`, the key from your `.env`
+after deploying the model (part 2 below). Then `/api/health` shows `"assistant":true`.
 
-1. Deploy the model on Modal (part 2 below) and note `ASK_MODEL_KEY` from your `.env`.
-2. In the Render service's **Environment** tab set:
-   - `AI_ACCESS_CODE`: a code of at least 12 characters, for example three random words and a
-     number. Give it only to the people who should use AI (judges, family).
-   - `ASK_MODEL_KEY`: the key from your `.env`.
-   - `ASK_PROVIDER`: `qwen`.
-3. Save. After the restart, `/api/health` shows `"assistant":true` and `"aiSignIn":true`.
+- **Cost:** every question can wake the model on Modal. It scales to zero 5 minutes after the last
+  question and runs at most one GPU. Each visitor may ask 30 questions an hour, and everyone
+  together 300 a day (`EXTRACT_PER_HOUR`, `EXTRACT_PER_DAY`). Only the site's own pages may ask.
+- **Waiting:** the first question after the model has been idle takes a minute or two while its
+  GPU starts. Opening Ask with AI on wakes it while the question is typed, and after 8 seconds the
+  answer says "The AI assistant is starting up". The next answers take a few seconds.
+- **For some people only:** remove `AI_PUBLIC` and set `AI_ACCESS_CODE` (12+ characters). The AI
+  offer then asks for the code once, and the server keeps that browser signed in for 12 hours. A
+  gateway that signs visitors in and adds `EXTRACT_ACCESS_CODE` works too (see the README).
 
-In Ask, the AI offer then asks for the code once. The server checks it (5 tries per visitor every
-15 minutes), and keeps that browser signed in for 12 hours with a cookie the page's scripts cannot
-read. Without the code, AI requests are refused and nothing reaches the model. To lock everyone out
-again, change or remove `AI_ACCESS_CODE`.
+### Keeping the site awake
 
-The first question after the model has been idle takes about 2 minutes while its GPU starts;
-the next ones take a few seconds. `deploy/modal/deploy.sh warm` wakes it before a demo.
-
-A gateway that signs visitors in can be used instead: it adds `EXTRACT_ACCESS_CODE` to each AI
-request (see the README). Never put any of these values in the repository.
+The free plan sleeps after 15 minutes without visitors. `.github/workflows/keepalive.yml` visits
+`/api/health` every 10 minutes, at the address in the repository variable `CAREVAULT_URL`
+(GitHub → the repository → Settings → Secrets and variables → Actions → Variables). That is free on
+a public repository, and one always-awake service fits within Render's 750 free hours a month.
+GitHub sometimes starts scheduled runs late; if the site did fall asleep, the app shows "The server
+is starting up. Please wait a minute or two" until it answers.
 
 ## 2. The open model for Ask, on Modal
 

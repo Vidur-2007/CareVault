@@ -6,8 +6,10 @@
 # when SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are set; without them, in a file that lasts
 # only until the next restart.
 #
-# AI is only for visitors who type the AI access code (AI_ACCESS_CODE) in Ask. Without the code
-# set, the server refuses every AI request and the app does not offer AI (it reads /api/health).
+# AI is on for every visitor (AI_PUBLIC=true), answered by the open model on Modal. Its cost is
+# bounded by the per-caller and daily limits (EXTRACT_PER_HOUR, EXTRACT_PER_DAY) and by the model
+# scaling to zero. To keep AI for some people only, remove AI_PUBLIC and set AI_ACCESS_CODE instead.
+# .github/workflows/keepalive.yml pings the site every 10 minutes so the free plan does not sleep.
 services:
   - type: web
     name: carevault
@@ -29,7 +31,7 @@ services:
       - key: SHARE_STORE_PATH
         value: /tmp/carevault-shares.json
       # The open model for Ask, on Modal (deploy/modal/ask_qwen.py). Used only when ASK_PROVIDER is
-      # qwen and AI_ACCESS_CODE is set; until then the server refuses AI requests.
+      # qwen and ASK_MODEL_KEY is set.
       - key: ASK_MODEL_URL
         value: https://chaturbandaru--carevault-ask-qwen-serve.us-east.modal.run/v1
       - key: ASK_MODEL_NAME
@@ -40,12 +42,11 @@ services:
       # Secrets: typed in Render's dashboard, never in this file.
       - key: ASK_MODEL_KEY
         sync: false
-      # The code visitors type to use AI (12+ characters), and ASK_PROVIDER=qwen to answer with the
-      # open model. Both typed in the dashboard.
-      - key: AI_ACCESS_CODE
-        sync: false
+      # Ask answers with the open model, for every visitor.
       - key: ASK_PROVIDER
-        sync: false
+        value: qwen
+      - key: AI_PUBLIC
+        value: "true"
       # Share links that survive restarts: the Supabase project's URL and its secret key
       # (server/schema.sql creates the table). The server stores only encrypted shares.
       - key: SUPABASE_URL

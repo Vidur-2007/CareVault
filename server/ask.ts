@@ -98,6 +98,8 @@ const answer = z.object({
 
 export interface AskRouteOptions extends AiAccess {
   answerer: Answerer | null;
+  /** Starts the model if it scaled to zero, without sending any records. */
+  warm?: (() => void) | null;
   /** Null when this caller may ask one more question, otherwise the seconds to wait. */
   budget?: (c: Context) => number | null;
   timeoutMs?: number;
@@ -114,9 +116,15 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-export function askRoutes({ answerer, accessCode, localAi, signIn, now, budget = () => null, timeoutMs = ASK_TIMEOUT_MS }: AskRouteOptions): Hono {
+export function askRoutes({ answerer, warm, accessCode, localAi, signIn, open, now, budget = () => null, timeoutMs = ASK_TIMEOUT_MS }: AskRouteOptions): Hono {
   const app = new Hono();
-  app.use('*', requireAiAccess({ accessCode, localAi, signIn, now }, Boolean(answerer)));
+  app.use('*', requireAiAccess({ accessCode, localAi, signIn, open, now }, Boolean(answerer)));
+
+  // The app calls this when Ask opens with AI on, so a sleeping model starts while the question is typed.
+  app.post('/warm', (c) => {
+    warm?.();
+    return c.json({ ok: true }, 202);
+  });
 
   app.post(
     '/',

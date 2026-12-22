@@ -31,7 +31,7 @@ import { formatDate } from '../lib/format';
 import { howTaken, statusPill } from './passport/passportText';
 import { DoctorHandoff, EmergencyPanel } from './ask/AskSafetyPanels';
 import { HowFound } from './ask/HowFound';
-import { ASK_FOOTER, ASSISTANT_SENDING, examples, kindLabel, lookingFor, NOT_UNDERSTOOD, resultMeta } from './ask/askText';
+import { ASK_FOOTER, ASSISTANT_SENDING, ASSISTANT_SLOW_MS, ASSISTANT_STARTING, examples, kindLabel, lookingFor, NOT_UNDERSTOOD, resultMeta } from './ask/askText';
 
 /** How long the question asked before still counts for the emergency check. */
 export const FOLLOW_UP_MS = 60_000;
@@ -138,6 +138,11 @@ export function AskScreen() {
   // A hosted demo may ask for its AI access code first; until then, the offer asks for it.
   const signInNeeded = settings.data?.aiSignInNeeded ?? false;
   const assistantOn = assistantAvailable && !signInNeeded && (settings.data?.assistantAllowed ?? false);
+  // With AI on, wake a model that scaled to zero while the question is still being typed.
+  const services = useServices();
+  useEffect(() => {
+    if (assistantOn) void services.settings.warmAssistant();
+  }, [assistantOn, services]);
   const turn = asked?.id ?? 0;
   const forDoctor = !emergency && question !== '' && needsDoctor(question);
   // "Which one did you mean?" is answered on this device: a question asked back is never guessed
@@ -318,6 +323,15 @@ function AssistantPart({ profileId, question, lookup, hasResults, children }: {
   const routine = useServiceQuery((s) => s.routine.list(profileId), [profileId]);
   const [state, setState] = useState<AssistantState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  // An open model that scaled to zero takes a minute or two to start: say so instead of looking stuck.
+  const [slowAttempt, setSlowAttempt] = useState<number | null>(null);
+  const loading = state.status === 'loading';
+  useEffect(() => {
+    if (!loading) return;
+    const timer = setTimeout(() => setSlowAttempt(attempt), ASSISTANT_SLOW_MS);
+    return () => clearTimeout(timer);
+  }, [loading, attempt]);
+  const slow = loading && slowAttempt === attempt;
 
   useEffect(() => {
     let live = true;
@@ -369,6 +383,7 @@ function AssistantPart({ profileId, question, lookup, hasResults, children }: {
         ) : (
           <AssistantReply answer={state.answer} medicines={routine.data ?? []} />
         )}
+        {state.status === 'loading' && slow && <p role="status" className="mt-3 rounded-panel border border-teal/30 bg-teal-tint px-4 py-3 text-teal-ink">{ASSISTANT_STARTING}</p>}
         {state.status === 'done' && <div className="mt-4"><HowFound steps={[...guardrailSteps(false), ...assistantSteps(state.answer, state.ms)]} /></div>}
         {useDevice && state.error.code !== 'not_found' && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-secondary text-ink-3">

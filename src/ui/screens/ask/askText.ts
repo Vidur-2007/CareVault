@@ -42,6 +42,9 @@ export const kindLabel = (doc: Pick<DocumentRecord, 'kind'>) => KIND_LABEL[doc.k
 
 /** The banner while the matching records are with the assistant's AI model. */
 export const ASSISTANT_SENDING = 'Sending the matching records to the AI model';
+/** After this long without an answer, the model is probably starting up. */
+export const ASSISTANT_SLOW_MS = 8000;
+export const ASSISTANT_STARTING = 'The AI assistant is starting up. This can take a minute or two the first time. Please wait; your answer will appear here.';
 
 /** A phone number someone typed, as a tel: link, or null when it is not one. */
 export function telHref(text: string | null): string | null {

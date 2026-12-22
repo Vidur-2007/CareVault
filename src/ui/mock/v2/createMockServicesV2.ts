@@ -851,6 +851,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
       })),
       signInAi: async () => {},
       signOutAi: async () => {},
+      warmAssistant: async () => {},
       setCloudReadingAllowed: (value) => write('settings', () => {
         state.settings.cloudReadingAllowed = value;
       }),

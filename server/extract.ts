@@ -147,9 +147,9 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-export function extractRoutes({ extractor, accessCode, localAi, signIn, now, budget = () => null, timeoutMs = EXTRACT_TIMEOUT_MS }: ExtractRouteOptions): Hono {
+export function extractRoutes({ extractor, accessCode, localAi, signIn, open, now, budget = () => null, timeoutMs = EXTRACT_TIMEOUT_MS }: ExtractRouteOptions): Hono {
   const app = new Hono();
-  app.use('*', requireAiAccess({ accessCode, localAi, signIn, now }, Boolean(extractor)));
+  app.use('*', requireAiAccess({ accessCode, localAi, signIn, open, now }, Boolean(extractor)));
 
   app.post(
     '/',

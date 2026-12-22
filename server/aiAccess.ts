@@ -10,6 +10,8 @@ export interface AiAccess {
   localAi?: boolean;
   /** Visitors may sign in with a shared code (AI_ACCESS_CODE), for a site with no gateway. */
   signIn?: AiSignIn | null;
+  /** AI for every visitor of this site (AI_PUBLIC=true): the owner accepts the model's cost. */
+  open?: boolean;
   now?: () => Date;
 }
 
@@ -76,7 +78,7 @@ function localConnection(c: Context) {
 }
 
 export function aiAvailable(c: Context, access: AiAccess) {
-  return Boolean(access.accessCode || access.signIn || (access.localAi && localConnection(c)));
+  return Boolean(access.accessCode || access.open || access.signIn || (access.localAi && localConnection(c)));
 }
 
 export function requireAiAccess(access: AiAccess, enabled: boolean): MiddlewareHandler {
@@ -86,6 +88,9 @@ export function requireAiAccess(access: AiAccess, enabled: boolean): MiddlewareH
       && timingSafeEqual(digest(c.req.header('x-access-code') ?? ''), digest(access.accessCode ?? ''));
     if (gateway) {
       // The gateway signed the visitor in and added the secret.
+    } else if (access.open) {
+      // Anyone may ask, but only from this site's own pages: another site cannot use it as a free model.
+      if (!sameSiteJson(c)) return c.json({ error: 'Access denied.' }, 401);
     } else if (access.signIn) {
       if (!signedIn(c, access) || !sameSiteJson(c)) {
         return c.json({ error: 'Enter the AI access code to use AI.', reason: 'sign_in' }, 401);

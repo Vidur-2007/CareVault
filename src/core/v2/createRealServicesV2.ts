@@ -1423,6 +1423,13 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         if (!response.ok) throw errorFor(response, 'assistant');
         featuresChanged();
       }),
+      warmAssistant: async () => {
+        try {
+          await fetcher('/api/ask/warm', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+        } catch {
+          // Offline or asleep itself: the question will wait instead.
+        }
+      },
       signOutAi: guarded(async () => {
         await callApi(fetcher, '/api/ai-session', { method: 'DELETE' });
         featuresChanged();

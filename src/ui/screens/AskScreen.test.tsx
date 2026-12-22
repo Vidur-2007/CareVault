@@ -11,7 +11,7 @@ import type { CareVaultServices } from '../../contract/services';
 import { App } from '../app/App';
 import { routes } from '../app/routes';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
-import { ASK_FOOTER, examples, lookingFor, NOT_UNDERSTOOD, telHref } from './ask/askText';
+import { ASK_FOOTER, ASSISTANT_SLOW_MS, ASSISTANT_STARTING, examples, lookingFor, NOT_UNDERSTOOD, telHref } from './ask/askText';
 
 const D = IDS.documents;
 let failure: string | null = null;
@@ -310,6 +310,28 @@ describe('Ask: the assistant', () => {
     await user.click(within(offer).getByRole('button', { name: 'Sign in and ask' }));
     await waitFor(() => expect(ask).toHaveBeenCalled());
     expect((await s.settings.get()).assistantAllowed).toBe(true);
+  });
+
+  it('wakes the model when AI is on, and says the assistant is starting up when the answer is slow', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    const warm = vi.spyOn(s.settings, 'warmAssistant');
+    vi.spyOn(s.records, 'askAssistant').mockImplementation(() => new Promise(() => {}));
+    await renderAsk(s);
+    await waitFor(() => expect(warm).toHaveBeenCalled());
+    await askHere('What does the prescription say about amlodipine?');
+    const assistant = await screen.findByRole('region', { name: 'Assistant' });
+    expect(within(assistant).queryByText(ASSISTANT_STARTING)).not.toBeInTheDocument();
+    expect(await within(assistant).findByText(ASSISTANT_STARTING, {}, { timeout: ASSISTANT_SLOW_MS + 2000 })).toBeInTheDocument();
+  }, 20_000);
+
+  it('does not wake the model before AI is allowed', async () => {
+    const s = make();
+    const warm = vi.spyOn(s.settings, 'warmAssistant');
+    await renderAsk(s);
+    await askHere('How is Amlodipine taken?');
+    await screen.findByRole('region', { name: 'Get an answer with AI?' });
+    expect(warm).not.toHaveBeenCalled();
   });
 
   it('asks for the code again, not for AI, when AI was allowed but the sign-in ran out', async () => {
