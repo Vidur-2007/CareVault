@@ -19,6 +19,7 @@ import { needsDoctor, urgentTopic } from '../../contract/askSafety';
 import type { AskAnswer, AssistantAnswer, Prescriber, RoutineMedicine, ServiceError } from '../../contract/types';
 import { Button } from '../components/Button';
 import { ErrorPanel } from '../components/ErrorPanel';
+import { Field } from '../components/Field';
 import { Pill } from '../components/Pill';
 import { SkeletonList } from '../components/Skeleton';
 import { toServiceError } from '../hooks/toServiceError';
@@ -134,7 +135,9 @@ export function AskScreen() {
 
   // The server says whether it has a model to answer with; a hosted demo without one offers no AI.
   const assistantAvailable = settings.data?.assistantAvailable ?? false;
-  const assistantOn = assistantAvailable && (settings.data?.assistantAllowed ?? false);
+  // A hosted demo may ask for its AI access code first; until then, the offer asks for it.
+  const signInNeeded = settings.data?.aiSignInNeeded ?? false;
+  const assistantOn = assistantAvailable && !signInNeeded && (settings.data?.assistantAllowed ?? false);
   const turn = asked?.id ?? 0;
   const forDoctor = !emergency && question !== '' && needsDoctor(question);
   // "Which one did you mean?" is answered on this device: a question asked back is never guessed
@@ -205,7 +208,7 @@ export function AskScreen() {
                 <p className="text-ink-2">Searching this device only</p>
                 <Button size="sm" variant="secondary" onClick={() => setDeviceOnly(false)}>Use AI</Button>
               </div>
-            ) : <AssistantOffer offerRef={offer} onDecline={() => setDeviceOnly(true)} />
+            ) : <AssistantOffer offerRef={offer} model={settings.data.assistantModel} signIn={signInNeeded} onDecline={() => setDeviceOnly(true)} />
           )}
         </div>
 
@@ -238,20 +241,62 @@ export function AskScreen() {
   );
 }
 
-function AssistantOffer({ offerRef, onDecline }: { offerRef: RefObject<HTMLElement | null>; onDecline: () => void }) {
-  const allow = useServiceAction((s) => s.settings.setAssistantAllowed(true));
+/** Where the question goes, in the words the offer uses. */
+const MODEL_NAME = {
+  qwen: 'CareVault’s own copy of the open model Qwen, run on Modal,',
+  gemini: 'Google Gemini',
+} as const;
+
+function AssistantOffer({ offerRef, model, signIn, onDecline }: {
+  offerRef: RefObject<HTMLElement | null>;
+  model: 'gemini' | 'qwen' | null;
+  /** The site asks for its AI access code before the first answer. */
+  signIn: boolean;
+  onDecline: () => void;
+}) {
+  const [code, setCode] = useState('');
+  const [missing, setMissing] = useState(false);
+  const allow = useServiceAction(async (s, typed: string | null) => {
+    if (typed !== null) await s.settings.signInAi(typed);
+    await s.settings.setAssistantAllowed(true);
+  });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (signIn && !code.trim()) {
+      setMissing(true);
+      return;
+    }
+    void allow.run(signIn ? code : null);
+  };
   return (
     <section ref={offerRef} tabIndex={-1} aria-labelledby="assistant-offer" className="scroll-mt-24 border-t border-line pt-5 outline-none">
       <h2 id="assistant-offer" className="flex items-center gap-2 text-[19px] font-semibold">
         <Sparkles aria-hidden className="size-5 text-teal" />
         Get an answer with AI?
       </h2>
-      <p className="mt-2 leading-relaxed text-ink-2">Google Gemini will receive your question, medicines, allergies and details from this profile’s records.</p>
+      <p className="mt-2 leading-relaxed text-ink-2">{MODEL_NAME[model ?? 'gemini']} will receive your question, medicines, allergies and details from this profile’s records.</p>
       <p className="mt-2 text-ink-2">Your choice applies to all profiles on this device. Turn off AI here anytime.</p>
-      <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-        <Button loading={allow.pending} onClick={() => void allow.run()}>Allow and ask</Button>
-        <Button variant="secondary" disabled={allow.pending} onClick={onDecline}>Search this device only</Button>
-      </div>
+      <form noValidate onSubmit={submit} className="mt-4 flex flex-col gap-3">
+        {signIn && (
+          <Field
+            id="ai-access-code"
+            label="AI access code"
+            type="password"
+            autoComplete="off"
+            hint="This demo keeps AI for people with the code. Ask whoever shared the site with you."
+            value={code}
+            onChange={(e) => {
+              setCode(e.target.value);
+              setMissing(false);
+            }}
+            error={missing ? 'Enter the access code.' : allow.error?.code === 'bad_passphrase' ? allow.error.message : undefined}
+          />
+        )}
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <Button type="submit" loading={allow.pending}>{signIn ? 'Sign in and ask' : 'Allow and ask'}</Button>
+          <Button type="button" variant="secondary" disabled={allow.pending} onClick={onDecline}>Search this device only</Button>
+        </div>
+      </form>
     </section>
   );
 }

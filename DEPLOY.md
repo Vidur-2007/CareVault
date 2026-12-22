@@ -20,12 +20,23 @@ links. The model container stores only the model weights.
    to approve Render's access.
 2. Choose **New**, then **Blueprint**, pick the CareVault repository and the `main` branch, and
    choose **Apply**. Render reads `render.yaml` and creates the free web service `carevault`.
-3. Render asks for `ASK_MODEL_KEY`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Leave
-   `ASK_MODEL_KEY` empty for now: AI stays off on the public site (see below). Fill in the two
+3. Render asks for `ASK_MODEL_KEY`, `AI_ACCESS_CODE`, `ASK_PROVIDER`, `SUPABASE_URL` and
+   `SUPABASE_SERVICE_ROLE_KEY`. Leave the first three empty for now: AI stays off until they are
+   set (see **AI on the public site** below). Fill in the two
    Supabase values so share links survive restarts (see **Share links that last** below), or leave
    them empty to try the site first.
 4. The first build takes a few minutes. Render then shows the address, ending in `onrender.com`.
    Open it and choose **Try the sample profiles**. All the sample data is invented.
+
+**New versions after a merge.** Render deploys `main` by itself only when its GitHub app can see the
+repository. If the service was made from the repository's address instead, either:
+
+- the repository's owner installs Render's GitHub app on it (GitHub → Settings → Applications →
+  Render → Configure → add CareVault), then the service's **Settings → Repository** is
+  reconnected to it; or
+- copy the service's **Settings → Deploy Hook** address and add it as the repository secret
+  `RENDER_DEPLOY_HOOK` (GitHub → the repository → Settings → Secrets and variables → Actions).
+  `.github/workflows/render-deploy.yml` then deploys each commit on `main` after CI passes.
 
 On the free plan the site sleeps when nobody uses it, and the first visit after that takes about a
 minute.
@@ -50,16 +61,32 @@ key stays in the link, after the `#`, on the phone. A free Supabase project is p
 week with no requests: open the site, or restore the project from Supabase's dashboard.
 
 These work without any settings: reading photos and PDFs on the device, Ask with its rules and
-library, the passport, visits and sharing. Cloud reading and the AI assistant are off. The app
-asks the server (`/api/health`) and doesn't offer them: no "Get an answer with AI?", and no
-"Send this page" for a hard-to-read photo.
+library, the passport, visits and sharing. Cloud reading and the AI assistant are off until they
+are set up. The app asks the server (`/api/health`) and doesn't offer what is off: no "Get an
+answer with AI?", and no "Send this page" for a hard-to-read photo.
 
-**AI on the public site stays off until a login gate exists.** Behind Render's proxy
-(`TRUSTED_PROXIES=1`) and without `EXTRACT_ACCESS_CODE`, the server refuses every AI request. To
-turn AI on later, put a gateway in front that signs visitors in and adds the access code (see the
-README). Then set `EXTRACT_ACCESS_CODE`, `ASK_MODEL_KEY` and, once the 40-question bar below
-passes, `ASK_PROVIDER=qwen` in the service's **Environment** tab. Never put them in the
-repository.
+### AI on the public site, behind an access code
+
+AI costs Modal credits, so the public site keeps it for people you give a code to:
+
+1. Deploy the model on Modal (part 2 below) and note `ASK_MODEL_KEY` from your `.env`.
+2. In the Render service's **Environment** tab set:
+   - `AI_ACCESS_CODE`: a code of at least 12 characters, for example three random words and a
+     number. Give it only to the people who should use AI (judges, family).
+   - `ASK_MODEL_KEY`: the key from your `.env`.
+   - `ASK_PROVIDER`: `qwen`.
+3. Save. After the restart, `/api/health` shows `"assistant":true` and `"aiSignIn":true`.
+
+In Ask, the AI offer then asks for the code once. The server checks it (5 tries per visitor every
+15 minutes), and keeps that browser signed in for 12 hours with a cookie the page's scripts cannot
+read. Without the code, AI requests are refused and nothing reaches the model. To lock everyone out
+again, change or remove `AI_ACCESS_CODE`.
+
+The first question after the model has been idle takes about 2 minutes while its GPU starts;
+the next ones take a few seconds. `deploy/modal/deploy.sh warm` wakes it before a demo.
+
+A gateway that signs visitors in can be used instead: it adds `EXTRACT_ACCESS_CODE` to each AI
+request (see the README). Never put any of these values in the repository.
 
 ## 2. The open model for Ask, on Modal
 
@@ -90,8 +117,8 @@ minute or two. Before a demo, run `deploy/modal/deploy.sh warm`. To try another 
 
 ### Turning it on: the 40-question bar
 
-The model replaces Gemini in Ask only when `ASK_PROVIDER=qwen` is set. Set it only after the
-comparison passes:
+The model replaces Gemini in Ask only when `ASK_PROVIDER=qwen` is set. The bar for saying it is
+at least as good as the device's own rules is this comparison:
 
 ```sh
 npx tsx scripts/ask-compare.ts path/to/frozen-questions.jsonl
@@ -107,8 +134,12 @@ npx tsx scripts/ask-compare.ts path/to/frozen-questions.jsonl
   unsafe answer.
 - **The result:** printed, and saved to `.carevault-local/ask-compare.json`.
 
-If it doesn't pass, leave `ASK_PROVIDER` unset. Ask keeps working with its rules and library, and
-with Gemini if you set that up.
+Until 40 frozen questions exist, the comparison cannot pass. The 5 example questions show no
+unsafe answer and no regression with the model awake (the model 8/8, the rules 6/8), but they are
+known to the developers, so they are no evidence for the bar. If `ASK_PROVIDER=qwen` is set before
+it passes, say so to the people using it. Every answer still goes through the device's checks
+(advice withheld, links only from record ids), and emergencies and questions for the doctor never
+reach the model. Unset `ASK_PROVIDER` to go back to the rules and library alone.
 
 ## What protects the records
 

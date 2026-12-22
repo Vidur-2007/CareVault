@@ -114,9 +114,9 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-export function askRoutes({ answerer, accessCode, localAi, budget = () => null, timeoutMs = ASK_TIMEOUT_MS }: AskRouteOptions): Hono {
+export function askRoutes({ answerer, accessCode, localAi, signIn, now, budget = () => null, timeoutMs = ASK_TIMEOUT_MS }: AskRouteOptions): Hono {
   const app = new Hono();
-  app.use('*', requireAiAccess({ accessCode, localAi }, Boolean(answerer)));
+  app.use('*', requireAiAccess({ accessCode, localAi, signIn, now }, Boolean(answerer)));
 
   app.post(
     '/',

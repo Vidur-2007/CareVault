@@ -1,0 +1,30 @@
+# Deploys main to Render after CI passes on it, through the service's deploy hook.
+# The hook is a secret URL: Render dashboard -> the carevault service -> Settings -> Deploy Hook.
+# Add it as the repository secret RENDER_DEPLOY_HOOK. Without it, this does nothing.
+# Not needed once Render's GitHub app has access to the repository (it then deploys on its own).
+name: Deploy to Render
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask Render to deploy this commit
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "RENDER_DEPLOY_HOOK is not set; skipping."
+            exit 0
+          fi
+          curl -fsS -X POST "$HOOK&ref=$SHA" -o /dev/null
+          echo "Render deploy requested for $SHA."

@@ -222,7 +222,7 @@ describe('documents: reassign and remove', () => {
 
 describe('settings, backup and subscribe', () => {
   it('cloud reading setting', async () => {
-    expect(await services.settings.get()).toEqual({ cloudReadingAllowed: false, assistantAllowed: false, cloudCodeSaved: false, lastBackupAt: null, assistantAvailable: true, cloudReadingAvailable: true });
+    expect(await services.settings.get()).toEqual({ cloudReadingAllowed: false, assistantAllowed: false, cloudCodeSaved: false, lastBackupAt: null, assistantAvailable: true, cloudReadingAvailable: true, assistantModel: null, aiSignInNeeded: false });
     await services.settings.setCloudReadingAllowed(true);
     expect(await services.settings.get()).toMatchObject({ cloudReadingAllowed: true, assistantAllowed: false, cloudCodeSaved: false, lastBackupAt: null });
     await services.settings.setCloudCode(' a-long-test-code ');
@@ -245,6 +245,30 @@ describe('settings, backup and subscribe', () => {
     expect(await offline.settings.get()).toMatchObject({ assistantAvailable: true, cloudReadingAvailable: true });
     await offline.settings.get();
     expect(down).toHaveBeenCalledTimes(2);
+  });
+
+  it('signs in with the AI access code, and asks the server again after signing in or out', async () => {
+    let signedIn = false;
+    const server = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === '/api/health') return Response.json({ ok: true, shareStore: true, cloudReading: false, assistant: true, assistantModel: 'qwen', aiSignIn: true, aiSignedIn: signedIn });
+      if (path === '/api/ai-session' && init?.method === 'DELETE') {
+        signedIn = false;
+        return Response.json({ signedIn: false });
+      }
+      const { code } = JSON.parse(String(init?.body)) as { code: string };
+      if (code !== 'family-demo-code') return Response.json({ error: 'no' }, { status: 401 });
+      signedIn = true;
+      return Response.json({ signedIn: true });
+    });
+    const hosted = createRealServicesV2({ db, fetch: server as unknown as typeof fetch });
+    expect(await hosted.settings.get()).toMatchObject({ assistantAvailable: true, assistantModel: 'qwen', aiSignInNeeded: true });
+    expect(await codeOf(hosted.settings.signInAi('wrong'))).toBe('bad_passphrase');
+    expect((await hosted.settings.get()).aiSignInNeeded).toBe(true);
+    await hosted.settings.signInAi(' family-demo-code ');
+    expect(server).toHaveBeenCalledWith('/api/ai-session', expect.objectContaining({ method: 'POST', body: JSON.stringify({ code: 'family-demo-code' }) }));
+    expect((await hosted.settings.get()).aiSignInNeeded).toBe(false);
+    await hosted.settings.signOutAi();
+    expect((await hosted.settings.get()).aiSignInNeeded).toBe(true);
   });
 
   it('backup round trip through the services', async () => {
