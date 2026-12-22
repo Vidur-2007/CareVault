@@ -132,8 +132,11 @@ function Probe() {
   );
 }
 
+// routes[0] is the app lock's gate; its first child is the shell with the navigation.
+const [gate] = routes;
+const [shell, ...bare] = gate.children ?? [];
 const probeRoutes: RouteObject[] = [
-  { element: routes[0].element, children: [{ path: '/probe', element: <Probe /> }, ...(routes[0].children ?? [])] },
+  { element: gate.element, children: [{ element: shell.element, children: [{ path: '/probe', element: <Probe /> }, ...(shell.children ?? [])] }, ...bare] },
   ...routes.slice(1),
 ];
 

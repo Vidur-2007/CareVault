@@ -1,9 +1,10 @@
 // Settings, UI spec 4.13: profiles (edit, emergency contact, add, switch), doctors, cloud reading,
-// Gmail for this session, backup (with the version note), older share links and sample data.
+// Gmail for this session, backup (with the version note), the app lock, older share links and sample data.
 import { useEffect } from 'react';
 import { useLocation } from 'react-router';
 import { useProfile } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { AppLockSection } from './settings/AppLockSection';
 import { BackupSection } from './settings/BackupSection';
 import { DeviceSection } from './settings/DeviceSection';
 import {
@@ -46,6 +47,7 @@ export function SettingsScreen() {
         <CloudReadingSection />
         <GmailSection />
         <BackupSection today={today} />
+        <AppLockSection />
         <DeviceSection />
         <OlderLinksSection />
         <SampleSection />
