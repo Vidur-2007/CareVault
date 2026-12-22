@@ -91,6 +91,10 @@ The names and places are put back into the answer on the device, so the screen r
 
 Backups are one file encrypted with your passphrase, and can be restored on a new phone from the Welcome screen. Settings also shows whether the browser keeps the records, and deletes one person or everything (turning off their share links first). Backups made with earlier versions can still be restored.
 
+### Reading on the device
+
+Without the cloud reader (it is off on the hosted server), photos are read on the device by Tesseract with its English model. It reads printed English; handwriting and Hindi, Tamil or other scripts are often missed or misread. The app says so wherever this reader is used: while a photo is read, on the details of a record it read ("Read on this device, by a reader for printed English only"), on the "hard to read" panel and in Settings › Cloud reading. Every value it reads stays marked for checking against the paper.
+
 ### App lock
 
 Settings › App lock sets a passphrase (at least 6 characters). The app then opens locked, and locks itself after 1, 5, 15 or 30 minutes without use, or after 30 seconds, 1 or 5 minutes in the background. Only a salted PBKDF2-SHA-256 hash of the passphrase is kept in this browser. After 5 wrong tries each next try waits, from 30 seconds up to 5 minutes. While locked, the screen can show the emergency card of the person last opened (name, age, blood group, allergies, emergency contact); this can be turned off. A shared passport link (`/share/...`) is never behind the lock.

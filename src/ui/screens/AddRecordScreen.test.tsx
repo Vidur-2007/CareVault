@@ -92,6 +92,7 @@ describe('add a record: reading', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Send this page' }));
     expect(await h1('The details')).toBeInTheDocument();
     expect(read.mock.calls.map((c) => c[1])).toEqual([{ allowCloud: false }, { allowCloud: true }]);
+    expect(screen.queryByRole('note', { name: /printed English only/ })).toBeNull();
   });
 
   it('offers no cloud reading when the server has none, and sends nothing', async () => {
@@ -106,6 +107,26 @@ describe('add a record: reading', () => {
     expect(screen.queryByRole('button', { name: 'Send this page' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retake the photo' })).toBeInTheDocument();
     expect(read.mock.calls.map((c) => c[1])).toEqual([{ allowCloud: false }]);
+    expect(screen.getByText(/The reader on this device reads printed English only/)).toBeInTheDocument();
+  });
+
+  it('a photo read on the device says plainly it was read by the English-only reader', async () => {
+    const services = createMockServicesV2({ delayMs: 0, fail: () => null });
+    const real = services.settings.get.bind(services.settings);
+    vi.spyOn(services.settings, 'get').mockImplementation(async () => ({ ...(await real()), cloudReadingAvailable: false }));
+    renderAdd({ services });
+    await choose(photo('pack.jpg'));
+    expect(await h1('The details')).toBeInTheDocument();
+    const note = await screen.findByRole('note', { name: 'Read on this device, by a reader for printed English only' });
+    expect(note).toHaveTextContent('Handwriting, and words in Hindi, Tamil or other languages, may be missed or misread.');
+    expect(await within(note).findByText(/Cloud reading is not available on this server/)).toBeInTheDocument();
+  });
+
+  it('a PDF read from its text, or a page read by the cloud reader, has no such note', async () => {
+    renderAdd();
+    await choose(pdf('report.pdf'));
+    expect(await h1('The details')).toBeInTheDocument();
+    expect(screen.queryByRole('note', { name: /printed English only/ })).toBeNull();
   });
 
   it('"Enter by hand" from the consent panel goes to an empty details step', async () => {
