@@ -38,6 +38,9 @@ repository. If the service was made from the repository's address instead, eithe
   `RENDER_DEPLOY_HOOK` (GitHub → the repository → Settings → Secrets and variables → Actions).
   `.github/workflows/render-deploy.yml` then deploys each commit on `main` after CI passes.
 
+This repository uses the deploy hook: each merge to `main` reaches the live site a few minutes
+after CI passes, with no manual deploy.
+
 On the free plan the site sleeps when nobody uses it, and the first visit after that takes about a
 minute, unless the keep-alive below is on.
 
