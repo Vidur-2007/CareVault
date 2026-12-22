@@ -20,13 +20,34 @@ links. The model container stores only the model weights.
    to approve Render's access.
 2. Choose **New**, then **Blueprint**, pick the CareVault repository and the `main` branch, and
    choose **Apply**. Render reads `render.yaml` and creates the free web service `carevault`.
-3. Render asks for `ASK_MODEL_KEY`. Leave it empty for now: AI stays off on the public site
-   (see below).
+3. Render asks for `ASK_MODEL_KEY`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Leave
+   `ASK_MODEL_KEY` empty for now: AI stays off on the public site (see below). Fill in the two
+   Supabase values so share links survive restarts (see **Share links that last** below), or leave
+   them empty to try the site first.
 4. The first build takes a few minutes. Render then shows the address, ending in `onrender.com`.
    Open it and choose **Try the sample profiles**. All the sample data is invented.
 
 On the free plan the site sleeps when nobody uses it, and the first visit after that takes about a
-minute. Share links are kept until the service restarts, because the free plan keeps no disk.
+minute.
+
+### Share links that last
+
+The free plan keeps no disk, so without a database share links are lost each time the service
+restarts or wakes. Supabase's free plan keeps them:
+
+1. Create a free project at [supabase.com](https://supabase.com) (no card needed).
+2. In the project's **SQL Editor**, run `server/schema.sql` once. It creates the `shares` table
+   with row-level security on and no policies, so only the server's key can reach it.
+3. From **Project Settings**: copy the project URL (`https://<id>.supabase.co`) and the secret
+   key (**API Keys**, the `service_role` or `sb_secret_` key; never the public `anon` key).
+4. In the Render service's **Environment** tab, set `SUPABASE_URL` and
+   `SUPABASE_SERVICE_ROLE_KEY` to those two values, and save. Render restarts the service.
+5. Check: `/api/health` shows `"shareStore":true`, and a share link still opens after
+   **Manual Deploy → Restart service**.
+
+The server stores only the encrypted passport, its expiry and a hash of the revoke token; the
+key stays in the link, after the `#`, on the phone. A free Supabase project is paused after a
+week with no requests: open the site, or restore the project from Supabase's dashboard.
 
 These work without any settings: reading photos and PDFs on the device, Ask with its rules and
 library, the passport, visits and sharing. Cloud reading and the AI assistant are off. The app
