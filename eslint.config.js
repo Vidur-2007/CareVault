@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { defineConfig } from 'eslint/config';
 import js from '@eslint/js';
 import globals from 'globals';
@@ -5,6 +6,9 @@ import tseslint from 'typescript-eslint';
 import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
 import { reactRefresh } from 'eslint-plugin-react-refresh';
+
+// eslint-plugin-react's version 'detect' calls context.getFilename(), which ESLint 10 removed.
+const { version: reactVersion } = createRequire(import.meta.url)('react/package.json');
 
 export default defineConfig(
   { ignores: ['dist', 'dist-server', 'dev-dist', 'node_modules'] },
@@ -21,7 +25,7 @@ export default defineConfig(
       reactHooks.configs.flat.recommended,
       reactRefresh.configs.vite(),
     ],
-    settings: { react: { version: 'detect' } },
+    settings: { react: { version: reactVersion } },
   },
   // Ownership boundaries (overview spec section 5).
   {
