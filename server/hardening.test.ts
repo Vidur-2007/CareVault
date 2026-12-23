@@ -134,3 +134,16 @@ describe('response headers', () => {
     }
   });
 });
+
+describe('the Supabase table (server/schema.sql)', () => {
+  it('is closed to the public keys: row level security on, no policy, and no table rights for anon or authenticated', async () => {
+    const { readFileSync } = await import('node:fs');
+    const sql = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8').replace(/--.*$/gm, '').toLowerCase();
+    expect(sql).toMatch(/alter table shares enable row level security;/);
+    expect(sql).not.toMatch(/create policy/);
+    expect(sql).not.toMatch(/disable row level security/);
+    expect(sql).toMatch(/revoke all on table shares from anon, authenticated;/);
+    // No column for who made or opened a link.
+    expect(sql).not.toMatch(/\b(ip|user_agent|email|name)\b/);
+  });
+});

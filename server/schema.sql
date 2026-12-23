@@ -23,5 +23,8 @@ alter table shares add column if not exists opened_at timestamptz;
 -- by itself: nothing to schedule here. Optional, for a large table: an index makes that delete quick.
 create index if not exists shares_expires_at_idx on shares (expires_at);
 
--- No policies: only the service role, used by the server, can read or write.
+-- No policies: only the service role, used by the server, can read or write. The anon and
+-- authenticated keys (the ones a browser may hold) get nothing, even if a policy is added by
+-- mistake or row level security is turned off: the table rights are taken away too.
 alter table shares enable row level security;
+revoke all on table shares from anon, authenticated;
