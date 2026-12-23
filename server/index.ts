@@ -167,6 +167,8 @@ const SECURITY_HEADERS: Record<string, string> = {
   'referrer-policy': 'no-referrer',
   'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()',
   'cross-origin-opener-policy': 'same-origin-allow-popups', // Google's consent window reports back
+  // Another site cannot load an API answer or a file of this app into its page (as an image or a script).
+  'cross-origin-resource-policy': 'same-origin',
 };
 
 export function createApp(options: AppOptions): Hono {

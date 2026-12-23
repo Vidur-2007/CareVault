@@ -125,3 +125,12 @@ describe('making a link', () => {
     expect(await store.ping()).toBe(true);
   });
 });
+
+describe('response headers', () => {
+  it('no other site may load this server\'s answers or files into its own page', async () => {
+    const { app } = await setup();
+    for (const path of ['/api/health', '/api/nothing']) {
+      expect((await app.request(path)).headers.get('cross-origin-resource-policy'), path).toBe('same-origin');
+    }
+  });
+});
