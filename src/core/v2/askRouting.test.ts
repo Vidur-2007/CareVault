@@ -1,3 +1,4 @@
+import { ServiceError } from '../../contract/types';
 // @vitest-environment node
 // Ask's routes in the core: the preview is exactly what /api/ask receives, the server's route is
 // read when it is sent (and its absence tolerated), a general question goes to /api/ask/general
@@ -66,6 +67,15 @@ describe('Ask routes in the core', () => {
     expect(answer.route).toEqual(ROUTE);
     expect(answer.answeredBy).toEqual({ where: 'server', model: 'Qwen/Qwen2.5-7B-Instruct', ms: 46_000 });
     expect(answer.masked).toEqual(preview.masked);
+  });
+
+  it('keeps each server try when no model could answer, so the trace can show the timeouts', async () => {
+    const tries = { provider: 'qwen-backup', model: 'Qwen/Qwen2.5-7B-Instruct', ms: 80_000, attempts: [{ endpoint: 'primary', outcome: 'timeout', ms: 40_000 }, { endpoint: 'backup', outcome: 'timeout', ms: 40_000 }] };
+    fetcher.mockImplementation(async (url: string) => (url === '/api/ask' ? Response.json({ error: 'The assistant took too long.', route: tries }, { status: 504 }) : Response.json(health)));
+    const error = await services.records.askAssistant(IDS.ramesh, 'How does Ramesh Iyer take Amlodipine?').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ServiceError);
+    expect((error as ServiceError).message).toBe('The assistant took too long to answer.');
+    expect((error as ServiceError).route).toEqual(tries);
   });
 
   it('works with an older server that sends no route', async () => {

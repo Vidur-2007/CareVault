@@ -150,7 +150,7 @@ function runState<R>(phase: Phase<R>, base: Pick<RunState, 'decision' | 'guardMs
     : skippedOf(phase) ? 'skipped' : 'sent';
   const model: RunState['model'] = phase.step === 'sending' ? { label, status: 'pending', ms: elapsed }
     : phase.step === 'done' ? { label, status: 'done', ms: phase.ms }
-    : phase.step === 'error' && phase.stage === 'send' ? { label, status: 'failed', ms: phase.ms, error: phase.error.message }
+    : phase.step === 'error' && phase.stage === 'send' ? { label, status: 'failed', ms: phase.ms, error: phase.error.message, ...(phase.error.route ? { route: phase.error.route } : {}) }
     : undefined;
   return {
     ...base,

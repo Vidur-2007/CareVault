@@ -40,6 +40,16 @@ async function readJson(response: Response): Promise<Record<string, unknown> | n
   }
 }
 
+/** The error for a failed answer, keeping the server's tries (timed out, unavailable, failed) for the trace. */
+async function failedAnswer(response: Response): Promise<ServiceError> {
+  const error = errorFor(response, 'assistant');
+  const body = (await response.json().catch(() => null)) as { route?: unknown } | null;
+  const route = parseServerRoute(body?.route);
+  if (route) error.route = route;
+  if (response.status === 504) error.message = 'The assistant took too long to answer.';
+  return error;
+}
+
 /** signedOut: called when the server asks for its AI access code again (the sign-in ran out). */
 export async function askInServer(question: string, records: readonly AskChunk[], fetcher: typeof fetch, signedOut?: () => void): Promise<AssistantReply> {
   const response = await callApi(fetcher, '/api/ask', {
@@ -49,7 +59,7 @@ export async function askInServer(question: string, records: readonly AskChunk[]
   });
   if (response.status === 503) throw new ServiceError('not_configured', 'The assistant is not set up on this server yet.');
   if (response.status === 401) throw await signInProblem(response, signedOut);
-  if (!response.ok) throw errorFor(response, 'assistant');
+  if (!response.ok) throw await failedAnswer(response);
   const b = await readJson(response);
   if (!b || typeof b.answer !== 'string' || !Array.isArray(b.usedRecordIds)) throw new ServiceError('unknown', 'The assistant returned something unreadable.');
   const route = parseServerRoute(b.route);
@@ -70,7 +80,7 @@ export async function askGeneralInServer(question: string, fetcher: typeof fetch
   // 503 general_off, and 404 from an older server without the route: no general model here.
   if (response.status === 503 || response.status === 404) throw new ServiceError('not_configured', GENERAL_OFF);
   if (response.status === 401) throw await signInProblem(response, signedOut);
-  if (!response.ok) throw errorFor(response, 'assistant');
+  if (!response.ok) throw await failedAnswer(response);
   const b = await readJson(response);
   if (!b || typeof b.answer !== 'string') throw new ServiceError('unknown', 'The assistant returned something unreadable.');
   const route = parseServerRoute(b.route);

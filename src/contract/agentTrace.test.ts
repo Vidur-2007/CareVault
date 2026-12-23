@@ -83,6 +83,15 @@ describe('the live trace', () => {
     expect(steps.at(-1)!.detail).toBe('The masked question and 3 masked records went to Modal backup: Qwen 7B. Nothing else did.');
   });
 
+  it('shows each server try when no model could answer, then what answered instead', () => {
+    const route: ServerRoute = { provider: 'qwen-backup', model: 'Qwen/Qwen2.5-7B-Instruct', ms: 80_000, attempts: [{ endpoint: 'primary', outcome: 'timeout', ms: 40_000 }, { endpoint: 'backup', outcome: 'unavailable', ms: 300 }] };
+    const steps = liveSteps({ decision: server, masked: {}, preview: 'sent', model: { label: 'Modal: Qwen 7B', status: 'failed', ms: 41_000, route, error: 'The assistant took too long to answer.' }, fallback: afterFailure(server, 'error', false) });
+    const model = steps.find((s) => s.agent === 'model')!;
+    expect(model).toMatchObject({ outcome: 'flagged', ms: 41_000 });
+    expect(model.detail).toBe('Primary model timed out after 40 s; Backup model was unavailable. The assistant took too long to answer.');
+    expect(steps.some((s) => s.title === 'Answered instead')).toBe(true);
+  });
+
   it('says nothing left the device for the model on this device', () => {
     const d = decideRoute({ kind: 'record', onDevice: { enabled: true, state: 'ready' }, server: { records: true, general: true, model: 'qwen', signInNeeded: false }, allowed: true, library: false });
     const steps = liveSteps({ decision: d, model: { label: 'On this device: Qwen2.5-1.5B', status: 'done', ms: 1800 }, answer: { ...reply, recordsSent: 0 } });

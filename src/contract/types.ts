@@ -703,5 +703,7 @@ export class ServiceError extends Error {
       | 'bad_passphrase' | 'unsupported_file' | 'locked_pdf' | 'not_configured'
       | 'verification_required' | 'stale' | 'unknown',
     message: string,
+    /** For an Ask call the server could not answer: each try it made, when it says. */
+    public route?: ServerRoute,
   ) { super(message); }
 }
