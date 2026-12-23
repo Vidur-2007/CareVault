@@ -1,9 +1,11 @@
 // Encrypted backup, v2: every v2 table and every stored file in one passphrase-protected blob.
 //
 // Layout (unchanged from v1): one line of JSON (the header), a newline, then the AES-GCM
-// ciphertext. The key comes from the passphrase with PBKDF2-HMAC-SHA256.
+// ciphertext. The key comes from the passphrase with PBKDF2-HMAC-SHA256. From version 3 the
+// header line is the ciphertext's associated data, so it cannot be changed without the file
+// failing to decrypt; its payload is the same as version 2's.
 //
-// Import reads version 1 and version 2 backups. A version 1 payload is brought to v2 with the
+// Import reads versions 1, 2 and 3. A version 1 payload is brought to v2 with the
 // same migrateV1 the database upgrade uses. Nothing on the device changes unless the whole
 // backup decrypts, has the expected shape and every reference in it resolves; the
 // replacement is then one transaction.
@@ -15,12 +17,19 @@ import type { ReposV2 } from '../db/repos';
 import { READING_RULES, reevaluate, type StoredReadings } from '../rules/reevaluate';
 import { dropStaleLinks, findBrokenReference, findWrongShape } from './shape';
 import { restoredType } from '../../../contract/fileType';
+import { BACKUP_TOO_LARGE, MAX_BACKUP_BYTES } from '../../../contract/review';
 import { TABLE_NAMES_V2, type StoredFile, type TableNameV2 } from '../db/schema';
 
 export const BACKUP_FORMAT = 'carevault-backup';
-export const BACKUP_VERSION = 2;
+export const BACKUP_VERSION = 3;
 // OWASP Password Storage Cheat Sheet: PBKDF2-HMAC-SHA256, 600,000 iterations.
 export const PBKDF2_ITERATIONS = 600_000;
+/**
+ * The most rounds a backup may ask for. Every version of the app has written PBKDF2_ITERATIONS;
+ * up to twice that is allowed, so a later version may raise them. A crafted header can then make a
+ * restore take at most about twice as long as an ordinary one, not freeze the tab for a minute.
+ */
+export const MAX_PBKDF2_ITERATIONS = 2 * PBKDF2_ITERATIONS;
 export const BACKUP_MIME_TYPE = 'application/vnd.carevault.backup';
 
 /** Settings key: when the last backup file was made. */
@@ -28,9 +37,9 @@ export const LAST_BACKUP_KEY = 'lastBackupAt';
 
 const headerSchema = z.object({
   format: z.literal(BACKUP_FORMAT),
-  version: z.union([z.literal(1), z.literal(2)]),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   kdf: z.literal('PBKDF2-HMAC-SHA256'),
-  iterations: z.number().int().min(1).max(10_000_000),
+  iterations: z.number().int().positive(),
   salt: z.string().min(16),
   iv: z.string().min(16),
 });
@@ -87,7 +96,10 @@ async function deriveKey(passphrase: string, salt: Uint8Array<ArrayBuffer>, iter
 }
 
 export interface BackupOptions {
-  /** Lower only in tests: key derivation at full strength takes about a second. */
+  /**
+   * Lower only in tests: key derivation at full strength takes about a second. A restore accepts
+   * a backup with exactly this many rounds, as well as the ordinary ones.
+   */
   iterations?: number;
   now?: () => Date;
   /** Ids for the 'migrated' events made when a v1 backup is restored. */
@@ -115,7 +127,6 @@ export async function exportBackupV2(repos: ReposV2, passphrase: string, options
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const iterations = options.iterations ?? PBKDF2_ITERATIONS;
   const key = await deriveKey(passphrase, salt, iterations);
-  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(payload)));
 
   const header: Header = {
     format: BACKUP_FORMAT,
@@ -125,15 +136,20 @@ export async function exportBackupV2(repos: ReposV2, passphrase: string, options
     salt: toBase64Url(salt),
     iv: toBase64Url(iv),
   };
-  return new Blob([JSON.stringify(header), '\n', ciphertext], { type: BACKUP_MIME_TYPE });
+  const headerLine = new TextEncoder().encode(JSON.stringify(header));
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: headerLine }, key, new TextEncoder().encode(JSON.stringify(payload)));
+  return new Blob([headerLine, '\n', ciphertext], { type: BACKUP_MIME_TYPE });
 }
+
+/** The header line is a few hundred bytes; anything longer is not one. */
+const HEADER_MAX_BYTES = 2048;
 
 const notABackup = () => new ServiceError('unsupported_file', 'This file is not a CareVault backup.');
 const unreadable = (why: string) => new ServiceError('unsupported_file', `This backup could not be read: ${why}`);
 
-/** Brings a decrypted payload of either version to v2 tables. */
-export function payloadToV2(version: 1 | 2, payload: unknown, options: BackupOptions = {}): { tables: DataTables; files: z.infer<typeof fileSchema>[]; exportedAt: string; readingRules: number } {
-  if (version === 2) {
+/** Brings a decrypted payload of any version to v2 tables. */
+export function payloadToV2(version: 1 | 2 | 3, payload: unknown, options: BackupOptions = {}): { tables: DataTables; files: z.infer<typeof fileSchema>[]; exportedAt: string; readingRules: number } {
+  if (version !== 1) {
     const parsed = payloadV2Schema.safeParse(payload);
     if (!parsed.success) throw unreadable('its contents are not complete.');
     const tables = parsed.data.tables as DataTables;
@@ -157,24 +173,35 @@ export function payloadToV2(version: 1 | 2, payload: unknown, options: BackupOpt
 }
 
 /**
- * Replaces everything on this device with the contents of a backup, version 1 or 2.
+ * Replaces everything on this device with the contents of a backup, version 1, 2 or 3.
  * Nothing changes unless the whole backup is valid; the replacement is one transaction.
  */
 export async function importBackupV2(repos: ReposV2, file: Blob, passphrase: string, options: BackupOptions = {}): Promise<void> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const newline = bytes.indexOf(0x0a);
+  // Refused before anything is read: a file this large would exhaust the tab's memory.
+  if (file.size > MAX_BACKUP_BYTES) throw new ServiceError('unsupported_file', BACKUP_TOO_LARGE);
+  // The header comes from the start of the file alone, so a file that is not a backup is refused
+  // without reading the rest.
+  const head = new Uint8Array(await file.slice(0, HEADER_MAX_BYTES + 1).arrayBuffer());
+  const newline = head.indexOf(0x0a);
   let header: Header;
   try {
-    if (newline < 0 || newline > 2048) throw new Error('no header');
-    header = headerSchema.parse(JSON.parse(new TextDecoder().decode(bytes.subarray(0, newline))));
+    if (newline < 0 || newline > HEADER_MAX_BYTES) throw new Error('no header');
+    header = headerSchema.parse(JSON.parse(new TextDecoder().decode(head.subarray(0, newline))));
   } catch {
     throw notABackup();
   }
+  // Only the rounds this app writes: the key is derived before anything can be checked, so a
+  // header asking for millions of rounds would hold the tab that long.
+  const rounds = header.iterations;
+  if (rounds !== options.iterations && (rounds < PBKDF2_ITERATIONS || rounds > MAX_PBKDF2_ITERATIONS)) throw notABackup();
+  const ciphertext = await file.slice(newline + 1).arrayBuffer();
 
   let text: string;
   try {
     const key = await deriveKey(passphrase, fromBase64Url(header.salt), header.iterations);
-    const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(header.iv) }, key, bytes.subarray(newline + 1));
+    // Versions 1 and 2 were written without the header bound to the ciphertext.
+    const bound = header.version >= 3 ? { additionalData: head.slice(0, newline) } : {};
+    const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(header.iv), ...bound }, key, ciphertext);
     text = new TextDecoder().decode(plaintext);
   } catch {
     // AES-GCM fails the same way for a wrong passphrase and for a damaged file.

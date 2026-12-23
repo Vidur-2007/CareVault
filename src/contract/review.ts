@@ -247,6 +247,17 @@ export function unresolvedLines(input: {
 
 export const LIMITS = { name: 60, contact: 100, title: 120, text: 300, fileBytes: 25 * 1024 * 1024 } as const;
 
+/**
+ * The largest file a restore opens. A backup holds every original (each up to fileBytes, with no
+ * limit on how many), so no smaller fixed size fits every real backup. But making a backup and
+ * restoring one both hold its whole contents as one string, nearly all of it the originals written
+ * as plain ASCII, and no browser allows a string of 2^31 characters (Chrome stops near 2^29,
+ * Firefox near 2^30, Safari just below 2^31). A larger file cannot have been made by CareVault and
+ * could not be restored, so it is refused before it is read, and cannot exhaust the tab's memory.
+ */
+export const MAX_BACKUP_BYTES = 2 * 1024 * 1024 * 1024;
+export const BACKUP_TOO_LARGE = 'This file is over 2 GB, larger than any CareVault backup can be. Please choose the .cvbackup file you saved.';
+
 export function assertLength(value: string, max: number, what: string): void {
   if (value.length > max) throw bad(`${what} is too long. Please use ${max} characters or fewer.`);
 }

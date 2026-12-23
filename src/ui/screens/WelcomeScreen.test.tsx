@@ -71,6 +71,21 @@ describe('Welcome screen', () => {
     expect((await services.profiles.list()).map((p) => p.name)).toEqual((await old.profiles.list()).map((p) => p.name));
   });
 
+  it('a file over 2 GB is refused when chosen, with a message saying why, and never read', async () => {
+    const { services } = renderWelcome();
+    let imported = false;
+    services.backup.import = async () => { imported = true; };
+    await userEvent.click(await screen.findByRole('button', { name: 'Have a backup? Restore it here' }));
+    const huge = new File(['x'], 'huge.cvbackup');
+    Object.defineProperty(huge, 'size', { value: 3 * 1024 ** 3 });
+    await userEvent.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, huge, { applyAccept: false });
+    expect(await screen.findByText(/This file is over 2 GB, larger than any CareVault backup can be/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Passphrase of the backup'), 'a long phrase');
+    await userEvent.click(screen.getByRole('button', { name: 'Restore backup' }));
+    expect(await screen.findByText('Please choose a backup file.')).toBeInTheDocument();
+    expect(imported).toBe(false);
+  });
+
   it('offers the sample profiles and the create form', async () => {
     renderWelcome();
     expect(await screen.findByRole('heading', { level: 1, name: 'Welcome to CareVault' })).toBeInTheDocument();

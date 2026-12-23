@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Node's Blob survives IndexedDB's structured clone; jsdom's does not.
 import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IDS, sampleCase } from '../../../contract/fixtures/sampleCase';
 import { IDS as V1_IDS, sampleDocuments as v1Documents, sampleMedicines as v1Medicines } from '../db/v1SampleCase';
 import type { ServiceError } from '../../../contract/types';
@@ -9,7 +9,7 @@ import { createChangeNotifier } from '../../db/events';
 import { createReposV2, type ReposV2 } from '../db/repos';
 import { CareVaultDbV2, TABLE_NAMES_V2 } from '../db/schema';
 import { loadSampleProfiles } from '../db/seed';
-import { BACKUP_MIME_TYPE, exportBackupV2, importBackupV2, payloadToV2, PBKDF2_ITERATIONS } from './backup';
+import { BACKUP_MIME_TYPE, exportBackupV2, importBackupV2, MAX_PBKDF2_ITERATIONS, payloadToV2, PBKDF2_ITERATIONS } from './backup';
 import { findBrokenReference } from './shape';
 
 const FAST = { iterations: 1000 };
@@ -70,12 +70,12 @@ describe('backup v2', () => {
     const backup = await exportBackupV2(source, 'correct horse 42', FAST);
     expect(backup.type).toBe(BACKUP_MIME_TYPE);
     const header = JSON.parse((await backup.text()).split('\n')[0]);
-    expect(header).toMatchObject({ format: 'carevault-backup', version: 2, kdf: 'PBKDF2-HMAC-SHA256', iterations: 1000 });
+    expect(header).toMatchObject({ format: 'carevault-backup', version: 3, kdf: 'PBKDF2-HMAC-SHA256', iterations: 1000 });
     expect(await backup.text()).not.toContain('Ramesh');
 
     const target = freshV2();
     await target.profiles.put({ ...sampleCase.profiles[1], id: 'someone-else', name: 'To be replaced' });
-    await importBackupV2(target, backup, 'correct horse 42');
+    await importBackupV2(target, backup, 'correct horse 42', FAST);
     // The file itself is now the last backup; everything else is the same.
     expect(await target.settings.get('lastBackupAt')).toEqual(expect.any(String));
     await target.settings.delete('lastBackupAt');
@@ -93,7 +93,7 @@ describe('backup v2', () => {
     const backup = await exportBackupV2(source, 'pw', FAST);
 
     const target = freshV2();
-    await importBackupV2(target, backup, 'pw');
+    await importBackupV2(target, backup, 'pw', FAST);
     expect((await target.files.get(IDS.documents.hba1c))!.type).toBe('application/octet-stream');
     expect((await target.files.get(IDS.documents.lipidProfile))!.type).toBe('application/octet-stream');
     expect((await target.files.get(IDS.documents.ecg))!.type).toBe('application/pdf');
@@ -103,6 +103,42 @@ describe('backup v2', () => {
 
   it('reads the default iteration count from OWASP guidance', () => {
     expect(PBKDF2_ITERATIONS).toBe(600_000);
+  });
+
+  it('a header asking for other rounds is refused before any key is derived: a crafted file cannot freeze the tab', async () => {
+    const backup = await exportBackupV2(await populated(), 'pw', FAST);
+    const bytes = new Uint8Array(await backup.arrayBuffer());
+    const newline = bytes.indexOf(0x0a);
+    const header = JSON.parse(new TextDecoder().decode(bytes.subarray(0, newline)));
+    const body = bytes.subarray(newline + 1);
+    const asking = (iterations: number) => new Blob([JSON.stringify({ ...header, iterations }), '\n', body]);
+    const derive = vi.spyOn(crypto.subtle, 'deriveKey');
+    try {
+      for (const rounds of [10_000_000, MAX_PBKDF2_ITERATIONS + 1, 1000, 1, PBKDF2_ITERATIONS - 1]) {
+        expect(await codeOf(importBackupV2(freshV2(), asking(rounds), 'pw'))).toBe('unsupported_file');
+      }
+      expect(derive).not.toHaveBeenCalled();
+    } finally {
+      derive.mockRestore();
+    }
+    // The rounds every version of the app has written, and a later raise up to twice them, are tried.
+    expect(MAX_PBKDF2_ITERATIONS).toBe(1_200_000);
+    expect(await codeOf(importBackupV2(freshV2(), asking(PBKDF2_ITERATIONS), 'pw'))).toBe('bad_passphrase');
+  });
+
+  it('the header is bound to the ciphertext: a backup whose header was changed does not open', async () => {
+    const backup = await exportBackupV2(await populated(), 'pw', FAST);
+    const bytes = new Uint8Array(await backup.arrayBuffer());
+    const newline = bytes.indexOf(0x0a);
+    const header = JSON.parse(new TextDecoder().decode(bytes.subarray(0, newline)));
+    const body = bytes.subarray(newline + 1);
+    expect(header.version).toBe(3);
+    // The same fields, written differently; and the version lowered to one that was not bound.
+    const respaced = new Blob([JSON.stringify(header, null, 1).replace(/\n/g, ''), '\n', body]);
+    const lowered = new Blob([JSON.stringify({ ...header, version: 2 }), '\n', body]);
+    expect(await codeOf(importBackupV2(freshV2(), respaced, 'pw', FAST))).toBe('bad_passphrase');
+    expect(await codeOf(importBackupV2(freshV2(), lowered, 'pw', FAST))).toBe('bad_passphrase');
+    expect(await codeOf(importBackupV2(freshV2(), new Blob([bytes]), 'pw', FAST))).toBe('resolved');
   });
 
   it('rejects an empty passphrase on export', async () => {
@@ -120,7 +156,7 @@ describe('restoring a v1 backup', () => {
 
     const target = freshV2();
     let n = 0;
-    await importBackupV2(target, backup, 'old passphrase', { now: () => new Date('2026-11-20T10:00:00Z'), newId: () => `migrated-${(n += 1)}` });
+    await importBackupV2(target, backup, 'old passphrase', { ...FAST, now: () => new Date('2026-11-20T10:00:00Z'), newId: () => `migrated-${(n += 1)}` });
 
     expect((await target.routine.all()).map((m) => m.id).sort()).toEqual(v1Medicines.map((m) => m.id).sort());
     expect(await target.routine.get(V1_IDS.medicines.atorvastatin10)).toMatchObject({ status: 'uncertain', source: 'legacy', legacyReviewPending: true });
@@ -132,6 +168,20 @@ describe('restoring a v1 backup', () => {
     expect((await target.visits.get(V1_IDS.visit))!.questions).toHaveLength(2);
     // The v2-only tables are empty, not missing.
     expect(await target.healthEntries.all()).toEqual([]);
+  });
+
+  it('a backup made by the v2 app before its header was bound still restores', async () => {
+    // Version 2, exported by the app before this change (the sample profiles, an ECG file and a
+    // share link), with the passphrase 'old passphrase'.
+    const fs = (globalThis as unknown as { process: { getBuiltinModule(m: string): { readFileSync(p: string): Uint8Array } } }).process.getBuiltinModule('node:fs');
+    const backup = new Blob([fs.readFileSync('src/core/v2/backup/fixtures/v2-app-backup.cvbackup') as BlobPart]);
+    expect(JSON.parse((await backup.text()).split('\n')[0]).version).toBe(2);
+    const target = freshV2();
+    await importBackupV2(target, backup, 'old passphrase', FAST);
+    expect((await target.profiles.all()).map((p) => p.id)).toContain(IDS.ramesh);
+    expect(await (await target.files.get(IDS.documents.ecg))!.text()).toBe('%PDF-1.4 v2 ecg');
+    expect(await target.shares.get('v2-share')).toMatchObject({ profileId: IDS.ramesh, revokeToken: 'v2-token' });
+    expect(await target.settings.get('lastBackupAt')).toBe('2026-12-20T10:00:00.000Z');
   });
 
   it('lab results in a backup made before qualifiers were recorded restore as ordinary values', () => {
@@ -158,8 +208,8 @@ describe('refusals leave the device untouched', () => {
     const { repos, before } = await deviceWithData();
     await repos.profiles.put({ ...sampleCase.profiles[0], id: 'extra', name: 'Extra' });
     const withExtra = await dump(repos);
-    expect(await codeOf(importBackupV2(repos, backup, 'wrong one'))).toBe('bad_passphrase');
-    expect(await codeOf(importBackupV2(repos, backup, ''))).toBe('bad_passphrase');
+    expect(await codeOf(importBackupV2(repos, backup, 'wrong one', FAST))).toBe('bad_passphrase');
+    expect(await codeOf(importBackupV2(repos, backup, '', FAST))).toBe('bad_passphrase');
     expect(await dump(repos)).toEqual(withExtra);
     expect(withExtra).not.toEqual(before);
   });
@@ -169,7 +219,7 @@ describe('refusals leave the device untouched', () => {
     const bytes = new Uint8Array(await backup.arrayBuffer());
     bytes[bytes.length - 5] ^= 1;
     const { repos, before } = await deviceWithData();
-    expect(await codeOf(importBackupV2(repos, new Blob([bytes]), 'pw'))).toBe('bad_passphrase');
+    expect(await codeOf(importBackupV2(repos, new Blob([bytes]), 'pw', FAST))).toBe('bad_passphrase');
     expect(await dump(repos)).toEqual(before);
   });
 
@@ -177,8 +227,18 @@ describe('refusals leave the device untouched', () => {
     const { repos, before } = await deviceWithData();
     expect(await codeOf(importBackupV2(repos, new Blob(['%PDF-1.4 not a backup']), 'pw'))).toBe('unsupported_file');
     expect(await codeOf(importBackupV2(repos, new Blob([]), 'pw'))).toBe('unsupported_file');
-    const future = JSON.stringify({ format: 'carevault-backup', version: 3, kdf: 'PBKDF2-HMAC-SHA256', iterations: 1000, salt: 'a'.repeat(22), iv: 'b'.repeat(16) });
-    expect(await codeOf(importBackupV2(repos, new Blob([future, '\n', 'xyz']), 'pw'))).toBe('unsupported_file');
+    const future = JSON.stringify({ format: 'carevault-backup', version: 4, kdf: 'PBKDF2-HMAC-SHA256', iterations: 1000, salt: 'a'.repeat(22), iv: 'b'.repeat(16) });
+    expect(await codeOf(importBackupV2(repos, new Blob([future, '\n', 'xyz']), 'pw', FAST))).toBe('unsupported_file');
+    expect(await dump(repos)).toEqual(before);
+  });
+
+  it('a file over 2 GB is refused by its size, before any of it is read', async () => {
+    const { repos, before } = await deviceWithData();
+    let read = false;
+    const huge = { size: 2 * 1024 ** 3 + 1, slice: () => { read = true; return new Blob([]); }, arrayBuffer: async () => { read = true; return new ArrayBuffer(0); } } as unknown as Blob;
+    const error = await importBackupV2(repos, huge, 'pw').catch((e: ServiceError) => e);
+    expect(error).toMatchObject({ code: 'unsupported_file', message: expect.stringContaining('over 2 GB') });
+    expect(read).toBe(false);
     expect(await dump(repos)).toEqual(before);
   });
 
@@ -188,7 +248,7 @@ describe('refusals leave the device untouched', () => {
     await source.db.prescriptionLines.put({ ...sampleCase.prescriptionLines[0], id: 'orphan', documentId: 'gone' });
     const backup = await exportBackupV2(source, 'pw', FAST);
     const { repos, before } = await deviceWithData();
-    const error = await importBackupV2(repos, backup, 'pw').catch((e: ServiceError) => e);
+    const error = await importBackupV2(repos, backup, 'pw', FAST).catch((e: ServiceError) => e);
     expect(error).toMatchObject({ code: 'unsupported_file', message: 'This backup could not be read: a prescription line has no document.' });
     expect(await dump(repos)).toEqual(before);
   });

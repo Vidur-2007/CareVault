@@ -1567,7 +1567,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         await repos.settings.set(LAST_BACKUP_KEY, nowIso());
         return file;
       }),
-      import: guarded((file, passphrase) => importBackupV2(repos, file, passphrase, { now: clock, newId })),
+      import: guarded((file, passphrase) => importBackupV2(repos, file, passphrase, { iterations: options.backupIterations, now: clock, newId })),
     },
 
     settings: {

@@ -71,6 +71,25 @@ describe('setting the lock', () => {
     expect(document.title).toBe('Settings · CareVault');
   });
 
+  it('no toast is shown over the lock screen; one still running is shown again once unlocked', async () => {
+    renderAt('/settings', make());
+    const section = await screen.findByRole('region', { name: 'App lock' });
+    await userEvent.click(within(section).getByRole('button', { name: 'Set a passphrase' }));
+    const form = within(section).getByRole('form', { name: 'Set a passphrase' });
+    await userEvent.type(within(form).getByLabelText('Passphrase'), PASS);
+    await userEvent.type(within(form).getByLabelText('The same passphrase again'), PASS);
+    await userEvent.click(within(form).getByRole('button', { name: 'Turn the lock on' }));
+    expect(await screen.findByText('The app lock is on.')).toBeVisible();
+
+    await userEvent.click(within(section).getByRole('button', { name: 'Lock now' }));
+    await lockScreen();
+    expect(screen.queryByText('The app lock is on.')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+
+    await unlock();
+    expect(await screen.findByText('The app lock is on.')).toBeVisible();
+  });
+
   it('turning it off needs the passphrase', async () => {
     await lockedWith();
     renderAt('/settings', make());

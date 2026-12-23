@@ -25,15 +25,16 @@ export function App({ services, router, lockIterations }: AppProps) {
   return (
     <MotionConfig reducedMotion="user">
       <ServicesProvider services={services}>
-        <ToastProvider>
-          <ProfileProvider>
-            <CloudNoticeProvider>
-              <AppLockProvider iterations={lockIterations}>
+        {/* Outside the toasts, so that no toast is shown while the app is locked. */}
+        <AppLockProvider iterations={lockIterations}>
+          <ToastProvider>
+            <ProfileProvider>
+              <CloudNoticeProvider>
                 <RouterProvider router={appRouter} />
-              </AppLockProvider>
-            </CloudNoticeProvider>
-          </ProfileProvider>
-        </ToastProvider>
+              </CloudNoticeProvider>
+            </ProfileProvider>
+          </ToastProvider>
+        </AppLockProvider>
       </ServicesProvider>
     </MotionConfig>
   );

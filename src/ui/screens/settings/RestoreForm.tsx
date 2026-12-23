@@ -4,11 +4,14 @@ import { Upload } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button } from '../../components/Button';
+import { BACKUP_TOO_LARGE, MAX_BACKUP_BYTES } from '../../../contract/review';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Field } from '../../components/Field';
 import { FileDrop } from '../../components/FileDrop';
+import { forgetFeatureData } from '../../features/forget';
 import { toServiceError } from '../../hooks/toServiceError';
 import { useServices, useToast } from '../../hooks/useContexts';
+import { forgetLocalData } from './forgetLocal';
 
 export function RestoreForm({ onRestored, emptyDevice = false }: { onRestored: () => void; emptyDevice?: boolean }) {
   const Title = emptyDevice ? 'h1' : 'h3';
@@ -20,11 +23,25 @@ export function RestoreForm({ onRestored, emptyDevice = false }: { onRestored: (
   const [confirming, setConfirming] = useState(false);
   const [importing, setImporting] = useState(false);
 
+  // Who is on this device now, with their records' ids, read before the restore replaces them.
+  const peopleNow = async () => {
+    const profiles = await services.profiles.list().catch(() => []);
+    return Promise.all(profiles.map(async (p) => ({ id: p.id, documentIds: await services.documents.list(p.id).then((ds) => ds.map((d) => d.id), () => []) })));
+  };
+
   const doImport = async () => {
     if (!file) return;
     setImporting(true);
     try {
+      const before = await peopleNow();
       await services.backup.import(file, importPass);
+      // What this browser kept outside the records about anyone the backup does not hold (home
+      // readings, handover notes, held review choices) goes too, as when they are deleted.
+      const after = await services.profiles.list().then((ps) => new Set(ps.map((p) => p.id)), () => null);
+      for (const gone of after ? before.filter((p) => !after.has(p.id)) : []) {
+        forgetFeatureData(gone.id);
+        forgetLocalData(gone.id, gone.documentIds);
+      }
       setConfirming(false);
       setFile(null);
       setImportPass('');
@@ -37,7 +54,7 @@ export function RestoreForm({ onRestored, emptyDevice = false }: { onRestored: (
         setImportErrors({ pass: 'The passphrase does not match this backup.' });
         document.getElementById('restore-pass')?.focus();
       } else if (e.code === 'unsupported_file') {
-        setImportErrors({ file: 'This is not a CareVault backup file.' });
+        setImportErrors({ file: e.message === BACKUP_TOO_LARGE ? BACKUP_TOO_LARGE : 'This is not a CareVault backup file.' });
       } else {
         toast.show({ message: `The backup could not be restored. ${e.message}`, tone: 'error' });
       }
@@ -71,8 +88,11 @@ export function RestoreForm({ onRestored, emptyDevice = false }: { onRestored: (
             hint={emptyDevice ? 'Its name ends in .cvbackup.' : 'Restoring replaces everything on this device.'}
             selectedName={file?.name ?? null}
             onFiles={(files) => {
-              setFile(files[0] ?? null);
-              setImportErrors((e) => ({ ...e, file: undefined }));
+              const chosen = files[0] ?? null;
+              // Refused by its size alone, before it is read: no backup can be this large.
+              const tooLarge = !!chosen && chosen.size > MAX_BACKUP_BYTES;
+              setFile(tooLarge ? null : chosen);
+              setImportErrors((e) => ({ ...e, file: tooLarge ? BACKUP_TOO_LARGE : undefined }));
             }}
           />
           {importErrors.file && (
