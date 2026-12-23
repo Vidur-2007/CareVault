@@ -64,9 +64,10 @@ export default defineConfig(({ mode }) => {
           ],
         },
         workbox: {
-          // App shell only: the sample documents and the on-device reader (about 7 MB) load on demand.
+          // App shell only: the sample documents, the on-device reader (about 7 MB) and the on-device
+          // model's code (WebLLM, about 12 MB, only after the user turns it on) load on demand.
           globPatterns: ['**/*.{js,mjs,css,html,svg,png,ico,woff2}'],
-          globIgnores: ['ocr/**'],
+          globIgnores: ['ocr/**', 'assets/webllm-*.js', 'assets/localModelWorker-*.js'],
           navigateFallbackDenylist: [/^\/api\//, /^\/ocr\//],
           // Once the reader was loaded it stays on the device, so photos are read offline too.
           runtimeCaching: [
@@ -74,6 +75,12 @@ export default defineConfig(({ mode }) => {
               urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/ocr/'),
               handler: 'CacheFirst',
               options: { cacheName: 'carevault-ocr', expiration: { maxEntries: 8 } },
+            },
+            // The same for the on-device model's code (its weights are kept by WebLLM itself).
+            {
+              urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/assets\/(webllm|localModelWorker)-/.test(url.pathname),
+              handler: 'CacheFirst',
+              options: { cacheName: 'carevault-local-model', expiration: { maxEntries: 4 } },
             },
           ],
         },
