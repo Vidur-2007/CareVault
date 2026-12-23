@@ -53,6 +53,23 @@ describe('the local share store', () => {
     expect(await store.get(old)).toBeNull();
   });
 
+  it('deletes expired links when asked, and at each health check', async () => {
+    const store = createLocalShareStore(path, () => clock);
+    const ended = await store.create(row('2026-11-30T10:30:00.000Z'));
+    const endsLater = await store.create(row('2026-11-30T11:00:00.000Z'));
+    const open = await store.create(row('2026-12-01T10:00:00.000Z'));
+    // As in Supabase: where expires_at < before.
+    await store.prune!('2026-11-30T10:30:00.000Z');
+    expect(await store.get(ended)).not.toBeNull();
+    await store.prune!('2026-11-30T10:30:00.001Z');
+    expect(await store.get(ended)).toBeNull();
+    expect(await store.get(endsLater)).not.toBeNull();
+    clock = new Date('2026-11-30T11:00:01.000Z');
+    expect(await store.ping()).toBe(true);
+    expect(await store.get(endsLater)).toBeNull();
+    expect(JSON.parse(readFileSync(path, 'utf8')).map((r: { id: string }) => r.id)).toEqual([open]);
+  });
+
   it('an unreadable file starts empty; an unwritable place fails ping', async () => {
     writeFileSync(join(dir, 'bad.json'), 'not json');
     expect(await createLocalShareStore(join(dir, 'bad.json')).get('x')).toBeNull();
@@ -102,5 +119,22 @@ describe('the share routes on the local store', () => {
     expect((await app.request(`/api/share/${id}`, { method: 'DELETE', headers: { 'x-revoke-token': 'wrong' } })).status).toBe(403);
     expect((await app.request(`/api/share/${id}`, { method: 'DELETE', headers: { 'x-revoke-token': revokeToken } })).status).toBe(204);
     expect((await app.request(`/api/share/${id}`)).status).toBe(410);
+  });
+
+  it('an open-once link waits for View passport, and an expired link is deleted from the file', async () => {
+    const app = createApp({ extractor: null, shareStore: createLocalShareStore(path, () => clock), now: () => clock, rateLimit: 1000, staticRoot: null });
+    const created = await app.request('/api/share', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ciphertext: 'c1pher', iv: 'c29tZS1pdi0xMjM0', expiresAt: '2026-11-30T11:00:00.000Z', once: true }),
+    });
+    const { id } = (await created.json()) as { id: string };
+    expect(await (await app.request(`/api/share/${id}`)).json()).toEqual({ once: true, expiresAt: '2026-11-30T11:00:00.000Z' });
+    expect(await (await app.request(`/api/share/${id}`)).json()).toEqual({ once: true, expiresAt: '2026-11-30T11:00:00.000Z' });
+    expect(await (await app.request(`/api/share/${id}/open`, { method: 'POST' })).json()).toEqual({ ciphertext: 'c1pher', iv: 'c29tZS1pdi0xMjM0' });
+    expect(await (await app.request(`/api/share/${id}/open`, { method: 'POST' })).json()).toMatchObject({ reason: 'used' });
+    clock = new Date('2026-11-30T11:30:00.000Z');
+    expect((await app.request(`/api/share/${id}`)).status).toBe(404);
+    expect(readFileSync(path, 'utf8')).not.toContain(id);
   });
 });
