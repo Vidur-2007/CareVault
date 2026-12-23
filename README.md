@@ -133,6 +133,17 @@ Each medicine's page has **At home**: how many are left, the day they were count
 
 Names are written as recorded (`code.text`), without RxNorm, SNOMED or LOINC codes. CareVault does not store those codes, and guessing them would claim more than the family recorded. Documents are not included. Unlike the backup, the file is not encrypted, and the screen says so. Tests check the R4 JSON rules on every resource: no empty values, unique `urn:uuid` full URLs, and every reference resolving.
 
+### Answer on this device (optional)
+
+In **Settings › Answer on this device**, CareVault can answer record questions with a small Qwen model that runs in the browser, using WebLLM on WebGPU. When it answers this way, the question and the records never leave the device.
+
+- **Model:** Qwen2.5-1.5B-Instruct, or Qwen2.5-0.5B-Instruct when the larger one cannot run.
+- **Off by default:** nothing is downloaded until it is turned on.
+- **First use:** about 1 GB is downloaded from Hugging Face, plus the compiled model code from GitHub, and the browser keeps them. The first load takes a few minutes; after that it loads from the browser in seconds.
+- **What it needs:** a browser with WebGPU, such as a current Chrome or Edge on a laptop or desktop. Phones and older laptops may be slow or unable to run it.
+- **Removing it:** "Remove the downloaded model" deletes it from the browser.
+- **App size:** the model library (about 12 MB of JavaScript) loads only after it is turned on, and is not part of the offline app shell.
+
 ### Ask: which model answers
 
 - **Record questions** are answered by Qwen2.5-7B on Modal (`ASK_PROVIDER=qwen`).
