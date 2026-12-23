@@ -1,5 +1,5 @@
 // Settings, UI spec 4.13: profiles (edit, emergency contact, add, switch), the text size, doctors, cloud reading,
-// Gmail for this session, backup (with the version note), the app lock, the privacy activity, older share links and sample data.
+// Gmail for this session, backup (with the version note), the FHIR export, the app lock, the privacy activity, older share links and sample data.
 import { useEffect } from 'react';
 import { ScrollText } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
@@ -10,6 +10,7 @@ import { BackupSection } from './settings/BackupSection';
 import { DeviceSection } from './settings/DeviceSection';
 import { DisplaySection } from './settings/DisplaySection';
 import { DoseRemindersSection } from './settings/DoseRemindersSection';
+import { FhirExportSection } from './settings/FhirExportSection';
 import {
   CloudReadingSection, DoctorsSection, GmailSection, OlderLinksSection, ProfilesSection, SampleSection,
 } from './settings/SettingsSections';
@@ -51,6 +52,7 @@ export function SettingsScreen() {
         <CloudReadingSection />
         <GmailSection />
         <BackupSection today={today} />
+        <FhirExportSection />
         <AppLockSection />
         <DoseRemindersSection />
         <DeviceSection />
