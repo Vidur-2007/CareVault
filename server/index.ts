@@ -141,13 +141,15 @@ export const CONTENT_SECURITY_POLICY = [
   [
     "connect-src 'self' data: blob:",
     // WebLLM's model weights, tokenizer and config: https://huggingface.co/mlc-ai/<model>/resolve/main/...
-    'https://huggingface.co',
+    // Only that path: the rest of huggingface.co (its upload API) is not a way out for page data.
+    'https://huggingface.co/mlc-ai/',
     // Hugging Face answers those with a redirect to its file CDN (cdn-lfs.huggingface.co,
-    // cdn-lfs-us-1.huggingface.co, and the Xet store at cas-bridge.xethub.hf.co).
+    // cdn-lfs-us-1.huggingface.co, and the Xet store at cas-bridge.xethub.hf.co). A redirect is
+    // checked by host only, so these stay whole hosts.
     'https://*.huggingface.co https://*.hf.co',
     // WebLLM's prebuilt model libraries (model_lib, .wasm): its default appConfig fetches them
     // from https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/.
-    'https://raw.githubusercontent.com',
+    'https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/',
   ].join(' '),
   // No frames at all. Kept explicit: without it frames would fall back to default-src 'self'.
   "frame-src 'none'",

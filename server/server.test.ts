@@ -572,7 +572,8 @@ describe('health, rate limit and unknown routes', () => {
       // No frames, no Google sign-in; WebLLM may download its public model files and wasm.
       expect(policy).toContain("frame-src 'none'");
       expect(policy).not.toMatch(/google/);
-      expect(policy).toMatch(/connect-src 'self' data: blob: https:\/\/huggingface\.co https:\/\/\*\.huggingface\.co https:\/\/\*\.hf\.co https:\/\/raw\.githubusercontent\.com;/);
+      // Hugging Face and GitHub by the paths WebLLM uses only, not the whole site.
+      expect(policy).toContain("connect-src 'self' data: blob: https://huggingface.co/mlc-ai/ https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/;");
       expect(policy).toContain("worker-src 'self' blob:");
       expect(policy).toContain("script-src 'self' 'wasm-unsafe-eval';");
       expect(headers.get('x-content-type-options')).toBe('nosniff');
