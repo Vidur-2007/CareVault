@@ -9,6 +9,7 @@ import { Logo } from '../components/Logo';
 import { ProfileSwitcher } from '../components/ProfileSwitcher';
 import { Skeleton, SkeletonList } from '../components/Skeleton';
 import { TopNav } from '../components/TopNav';
+import { TourBar } from '../features/tour/TourBar';
 import { useCloudNotice, useProfile } from '../hooks/useContexts';
 import { useDoseReminders } from '../hooks/useDoseReminders';
 import { SAMPLE_TODAY } from '../../contract/fixtures/sampleCase';
@@ -114,6 +115,7 @@ export function AppShell() {
         </footer>
       </main>
 
+      <TourBar />
       <BottomTabs items={NAV_ITEMS} />
     </div>
   );
