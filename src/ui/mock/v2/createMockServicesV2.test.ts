@@ -513,6 +513,16 @@ describe('mock services v2: Gmail and backup', () => {
     expect(await fresh.routine.revision(IDS.ramesh)).toBe(await s.routine.revision(IDS.ramesh));
   });
 
+  it('a restored file is typed by its bytes, never by what the backup says', async () => {
+    const s = make();
+    const { record } = await s.documents.add(IDS.ramesh, pdfFile('note.pdf'), { source: 'upload' });
+    const backup = JSON.parse(await (await s.backup.export('correct horse')).text()) as { files: Record<string, { type: string; data: string }> };
+    backup.files[record.id] = { type: 'text/html', data: btoa('<script>steal()</script>') };
+    const fresh = make({ seeded: false });
+    await fresh.backup.import(new Blob([JSON.stringify(backup)]), 'correct horse');
+    expect((await fresh.documents.file(record.id)).blob.type).toBe('application/octet-stream');
+  });
+
   it('maps a v1 mock backup as the migration does', async () => {
     // Exported by the v1 mock itself, with the passphrase 'correct horse'.
     const blob = new Blob([JSON.stringify(v1MockBackup)], { type: 'application/json' });

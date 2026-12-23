@@ -14,6 +14,7 @@ import { migrateV1, type V1Tables } from '../db/migrate';
 import type { ReposV2 } from '../db/repos';
 import { READING_RULES, reevaluate, type StoredReadings } from '../rules/reevaluate';
 import { dropStaleLinks, findBrokenReference, findWrongShape } from './shape';
+import { restoredType } from '../../../contract/fileType';
 import { TABLE_NAMES_V2, type StoredFile, type TableNameV2 } from '../db/schema';
 
 export const BACKUP_FORMAT = 'carevault-backup';
@@ -209,7 +210,11 @@ export async function importBackupV2(repos: ReposV2, file: Blob, passphrase: str
 
   let blobs: StoredFile[];
   try {
-    blobs = files.map((f) => ({ id: f.id, blob: new Blob([fromBase64Url(f.data)], { type: f.type }) }));
+    // Typed by their bytes, not by what the file says (see restoredType).
+    blobs = files.map((f) => {
+      const bytes = fromBase64Url(f.data);
+      return { id: f.id, blob: new Blob([bytes], { type: restoredType(bytes.buffer as ArrayBuffer) }) };
+    });
   } catch {
     throw unreadable('a stored file is damaged.');
   }

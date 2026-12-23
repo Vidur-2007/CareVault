@@ -84,6 +84,23 @@ describe('backup v2', () => {
     expect((await target.shares.get('share-1'))!.revokeToken).toBe('token-1');
   });
 
+  it('a restored original is typed by its bytes: a crafted file cannot bring back a page that runs in the app', async () => {
+    const source = await populated();
+    // Written past the repos, as a crafted backup would hold them.
+    await source.files.put(IDS.documents.hba1c, new Blob(['<script>steal()</script>'], { type: 'text/html' }));
+    await source.files.put(IDS.documents.lipidProfile, new Blob(['<svg onload="steal()"/>'], { type: 'image/svg+xml' }));
+    await source.files.put(IDS.documents.ecg, new Blob(['%PDF-1.4 ecg'], { type: 'text/html' }));
+    const backup = await exportBackupV2(source, 'pw', FAST);
+
+    const target = freshV2();
+    await importBackupV2(target, backup, 'pw');
+    expect((await target.files.get(IDS.documents.hba1c))!.type).toBe('application/octet-stream');
+    expect((await target.files.get(IDS.documents.lipidProfile))!.type).toBe('application/octet-stream');
+    expect((await target.files.get(IDS.documents.ecg))!.type).toBe('application/pdf');
+    // The bytes themselves are kept as they were.
+    expect(await (await target.files.get(IDS.documents.hba1c))!.text()).toBe('<script>steal()</script>');
+  });
+
   it('reads the default iteration count from OWASP guidance', () => {
     expect(PBKDF2_ITERATIONS).toBe(600_000);
   });
