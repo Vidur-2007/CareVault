@@ -60,6 +60,12 @@ export const SHARE_UPLOAD_MESSAGE = 'Uploading the encrypted passport';
 /** '1 day', '3 days', '7 days'. */
 export const daysLabel = (days: number) => (days === 1 ? '1 day' : `${days} days`);
 
+/** "Opened 14 Nov 2026, 10:32", "Not opened yet", or nothing when the server does not say. */
+export function openedText(link: Pick<ShareLink, 'openedAt' | 'once'>, format: (iso: string) => string, tracked: boolean): string | null {
+  if (link.openedAt) return `Opened ${format(link.openedAt)}${link.once ? '. It no longer opens' : ''}`;
+  return tracked ? (link.once ? 'Not opened yet. It opens once only' : 'Not opened yet') : null;
+}
+
 export const isActive = (link: ShareLink, now: number = Date.now()) => !link.revoked && Date.parse(link.expiresAt) > now;
 
 /** The active links of one snapshot, newest first. Links of other snapshots never appear. */

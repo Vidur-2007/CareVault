@@ -541,7 +541,8 @@ export const expected = {
       documentTitles: ['Lipid profile', 'ECG report'],
     },
     ingredientTotals: [expectedParacetamol],
-    attentionKinds: ['possible_duplicate_ingredient'] as const,
+    // Atorvastatin (not confirmed) and Rosuvastatin are two statins: a medicine caution.
+    attentionKinds: ['possible_duplicate_ingredient', 'medicine_caution'] as const,
     // Newest clinical date first; undated records after dated ones.
     documentIdsNewestFirst: [D.lipidProfile, D.raoLatest, D.ecg, D.raoPrevious, D.menon, D.hba1c],
     search: {

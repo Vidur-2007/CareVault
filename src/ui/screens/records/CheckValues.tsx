@@ -288,7 +288,7 @@ function RowCheck({ row, decisions, onDecide, photo }: { row: CheckRow; decision
         </span>
         {printed && (
           <span className="block text-secondary text-ink-2">
-            Printed: <code className="font-mono text-[15px] text-ink [overflow-wrap:anywhere]">{printed}</code>
+            Printed: <code className="font-mono text-[length:calc(15px*var(--text-scale))] text-ink [overflow-wrap:anywhere]">{printed}</code>
           </span>
         )}
         {own.length > 0 && (

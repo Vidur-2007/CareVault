@@ -10,6 +10,7 @@ import { routes } from '../app/routes';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
 
 const D = IDS.documents;
+const M = IDS.medicines;
 const make = () => createMockServicesV2({ delayMs: 0, fail: () => null });
 
 function renderAt(path: string, services: CareVaultServices) {
@@ -70,10 +71,50 @@ describe('Medical journey', () => {
 });
 
 describe('Possible conflicts', () => {
-  it('finds none in the sample and says what it checked', async () => {
+  it('shows every safety finding Home shows, finds no disagreeing records in the sample, and says what it does not check', async () => {
     renderAt('/passport/conflicts', make());
-    expect(await screen.findByRole('heading', { name: 'No possible conflicts found' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'No records that disagree' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'No possible conflicts found' })).toBeNull();
     expect(screen.getByText(/two different results for the same test on the same day/)).toBeInTheDocument();
+    // The paracetamol duplicate Home shows in red, with its daily total.
+    const findings = screen.getByRole('list', { name: 'Safety findings' });
+    const duplicate = within(findings).getByRole('article', { name: /^Paracetamol in .*Dolo 650/ });
+    expect(duplicate).toHaveTextContent('3,450 mg a day');
+    // The two statins: a medicine caution with its source and the advice to ask the pharmacist.
+    const statins = within(findings).getByRole('article', { name: 'Atorvastatin 10 mg and Rosuvastatin 10 mg: two statins' });
+    expect(statins).toHaveTextContent('Same kind of medicine');
+    expect(statins).toHaveTextContent('(WHO ATC C10AA)');
+    expect(statins).toHaveTextContent('Ask your pharmacist');
+    expect(within(statins).getByRole('link', { name: 'WHO ATC classification' })).toHaveAttribute('href', 'https://atcddd.fhi.no/atc_ddd_index/');
+    expect(within(statins).getByRole('link', { name: 'Open Rosuvastatin 10 mg' })).toHaveAttribute('href', `/passport/medicines/${M.rosuvastatin10}`);
+    expect(screen.getByText(/Most interactions are not checked\./)).toBeInTheDocument();
+    const notChecked = screen.getByRole('region', { name: 'Not checked here' });
+    expect(notChecked).toHaveTextContent('interactions other than the short list');
+    expect(notChecked).toHaveTextContent('whether a dose or a daily total is too high');
+  });
+
+  it('lists a high-risk pair with the FDA label as its source', async () => {
+    const s = make();
+    const taking = { status: 'taking' as const, source: 'caregiver_reported' as const, documentId: null };
+    await s.routine.add(IDS.ramesh, { productName: 'Warf 5', ingredients: [{ name: 'warfarin', strength: 5, unit: 'mg' }], form: 'tablet', dosesPerDay: 1, instruction: '1 tablet, night' }, taking);
+    await s.routine.add(IDS.ramesh, { productName: 'Brufen 400', ingredients: [{ name: 'ibuprofen', strength: 400, unit: 'mg' }], form: 'tablet', dosesPerDay: 2, instruction: '1 tablet, twice a day' }, taking);
+    renderAt('/passport/conflicts', s);
+    const card = await screen.findByRole('article', { name: 'Warf 5 with Brufen 400' });
+    expect(card).toHaveTextContent('Medicines taken together');
+    expect(card).toHaveTextContent('raise the risk of bleeding');
+    expect(within(card).getByRole('link', { name: 'US FDA label for warfarin (section 7.3)' }).getAttribute('href')).toMatch(/^https:\/\/dailymed\.nlm\.nih\.gov\//);
+    // Ramesh is 71: ibuprofen also gets the caution for older adults.
+    expect(await screen.findByRole('article', { name: 'Brufen 400: a caution for people over 65' })).toHaveTextContent('2023 AGS Beers Criteria, Table 2');
+  });
+
+  it('lists a medicine that falls under a recorded allergy', async () => {
+    const s = make();
+    await s.routine.add(IDS.ramesh, { productName: 'Septran DS', ingredients: [{ name: 'sulfamethoxazole', strength: 800, unit: 'mg' }, { name: 'trimethoprim', strength: 160, unit: 'mg' }], form: 'tablet', dosesPerDay: 2, instruction: '1 tablet, twice a day' },
+      { status: 'taking', source: 'caregiver_reported', documentId: null });
+    renderAt('/passport/conflicts', s);
+    const card = await screen.findByRole('article', { name: 'Septran DS and a recorded allergy' });
+    expect(card).toHaveTextContent('Septran DS contains sulfamethoxazole, one of the sulfa medicines.');
+    expect(card).toHaveTextContent('Sulfa drugs');
   });
 
   it('shows both sources of a conflict, and "Looked at" is remembered and can be undone', async () => {

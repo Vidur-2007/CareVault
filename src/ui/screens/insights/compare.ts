@@ -13,7 +13,10 @@ export interface ComparedLine {
   differences: string[];
 }
 
-const strength = (l: PrescriptionLine) => (l.ingredients.length ? l.ingredients.map((i) => `${i.strength} ${i.unit}`).join(' + ') : '');
+/** What a comparison reads from a line: a prescription line, or an entry of the medicine list. */
+export type ComparableLine = Pick<PrescriptionLine, 'productName' | 'ingredients' | 'form' | 'dosesPerDay' | 'instruction'>;
+
+const strength = (l: ComparableLine) => (l.ingredients.length ? l.ingredients.map((i) => `${i.strength} ${i.unit}`).join(' + ') : '');
 const perDay = (n: number | null) => (n === null ? 'not printed' : n === 1 ? '1 a day' : `${n} a day`);
 
 /** The set of active ingredients, or the product name when no ingredient was read. */
@@ -22,7 +25,7 @@ export function lineKey(l: Pick<PrescriptionLine, 'ingredients' | 'productName'>
   return names.length ? names.join('+') : `name:${l.productName.trim().toLowerCase().split(/\s+/)[0]}`;
 }
 
-export function lineDifferences(a: PrescriptionLine, b: PrescriptionLine): string[] {
+export function lineDifferences(a: ComparableLine, b: ComparableLine): string[] {
   const out: string[] = [];
   if (strength(a) !== strength(b)) out.push(`Strength: ${strength(a) || 'not printed'} → ${strength(b) || 'not printed'}`);
   if (a.dosesPerDay !== b.dosesPerDay) out.push(`How often: ${perDay(a.dosesPerDay)} → ${perDay(b.dosesPerDay)}`);

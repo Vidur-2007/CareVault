@@ -59,7 +59,7 @@ const payloadV1Schema = z.object({
 type DataTable = Exclude<TableNameV2, 'files'>;
 const DATA_TABLES = TABLE_NAMES_V2.filter((name): name is DataTable => name !== 'files');
 
-const LATER_TABLES: readonly string[] = ['labResults'];
+const LATER_TABLES: readonly string[] = ['labResults', 'doseLogs', 'supplies'];
 
 const payloadV2Schema = z.object({
   exportedAt: z.string(),

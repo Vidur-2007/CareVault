@@ -124,3 +124,12 @@ describe('assembleAnswer', () => {
     expect(answer.documents).toEqual([]);
   });
 });
+
+describe('links in the model\'s words', () => {
+  it('are taken out; units, ratios and doses are not links', async () => {
+    const { withoutLinks, LINK_REMOVED } = await import('./assistant');
+    expect(withoutLinks('See https://a.example/x?y=1, www.b.in and c.example/share/9#k.')).toBe(`See ${LINK_REMOVED}, ${LINK_REMOVED} and ${LINK_REMOVED}.`);
+    const plain = 'HbA1c 7.2 %, LDL 112 mg/dL, BP 120/80, 1.5 mg/kg, Dolo 650 1-0-1, e.g. at night.';
+    expect(withoutLinks(plain)).toBe(plain);
+  });
+});

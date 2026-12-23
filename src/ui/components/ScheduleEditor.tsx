@@ -22,7 +22,7 @@ function Chip({ on, children, onClick, label }: { on: boolean; children: string;
       aria-label={label}
       onClick={onClick}
       className={cx(
-        'min-h-11 rounded-button border px-3 text-[16px] font-medium transition-colors',
+        'min-h-11 rounded-button border px-3 text-[length:calc(16px*var(--text-scale))] font-medium transition-colors',
         on ? 'border-teal bg-teal-tint text-teal-ink' : 'border-line-strong bg-surface text-ink-2 hover:border-ink-3',
       )}
     >

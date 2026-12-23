@@ -76,7 +76,7 @@ function Saved({ snapshot, links, reloadLinks, back }: {
       <header className="mt-2 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div>
           <h1 className="text-page-sm md:text-page">Passport {snapshot.revision}</h1>
-          <p className="mt-2 text-[18px] text-ink-2">
+          <p className="mt-2 text-[length:calc(18px*var(--text-scale))] text-ink-2">
             Passport {snapshot.revision} · prepared {formatDate(snapshot.passport.preparedOn)} · {REASON[snapshot.reason]}
           </p>
           <p className="mt-1 text-ink-3">A saved copy. It does not change when the medicine list or the records change.</p>

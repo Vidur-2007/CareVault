@@ -12,7 +12,26 @@ export const MAX_SHARE_CHARS = 200 * 1024;
 export const SHARE_DAYS = [1, 3, 7] as const;
 export type ShareDays = (typeof SHARE_DAYS)[number];
 
+/** The choices offered when a link is made, shortest first. None is chosen for the user. */
+export const SHARE_DURATIONS = [
+  { minutes: 10, label: '10 minutes' },
+  { minutes: 30, label: '30 minutes' },
+  { minutes: 60, label: '1 hour' },
+  { minutes: 24 * 60, label: '1 day' },
+  { minutes: 3 * 24 * 60, label: '3 days' },
+  { minutes: 7 * 24 * 60, label: '7 days' },
+] as const;
+
+/** The shortest and longest a link can last, in hours (server/share.ts). */
+export const MIN_SHARE_HOURS = 10 / 60;
+export const MAX_SHARE_HOURS = 7 * 24;
+export const validShareHours = (hours: unknown): hours is number =>
+  typeof hours === 'number' && Number.isFinite(hours) && hours >= MIN_SHARE_HOURS - 1e-9 && hours <= MAX_SHARE_HOURS;
+
 /** The payload version that carries reports. Version 2 holds the passport only. */
+/** Shown when an open-once link is opened again (same words on the server path and in the mock). */
+export const LINK_USED_MESSAGE = 'This link could be opened only once, and it has been opened.';
+
 export const VISIT_SHARE_VERSION = 3;
 
 const byNewest = (a: DocumentRecord, b: DocumentRecord) =>

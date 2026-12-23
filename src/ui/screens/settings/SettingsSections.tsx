@@ -187,7 +187,7 @@ export function CloudReadingSection() {
       ) : settings.error ? (
         <ErrorPanel className="mt-4" title="This setting could not be loaded" message={settings.error.message} onRetry={settings.reload} />
       ) : settings.data?.cloudReadingAvailable === false ? (
-        <p className="mt-3 text-ink-2">Cloud reading is not set up on this server. Hard-to-read pages are retaken or typed in, and nothing is sent.</p>
+        <p className="mt-3 text-ink-2">Cloud reading is not set up on this server. Pages are read on this device, by a reader for printed English only; handwriting and other languages are typed in, and nothing is sent.</p>
       ) : (
         <Switch on={on} label="Send hard-to-read pages without asking" pending={set.pending} onFlip={() => void set.run(!on)} />
       )}

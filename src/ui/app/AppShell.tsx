@@ -10,6 +10,7 @@ import { ProfileSwitcher } from '../components/ProfileSwitcher';
 import { Skeleton, SkeletonList } from '../components/Skeleton';
 import { TopNav } from '../components/TopNav';
 import { useCloudNotice, useProfile } from '../hooks/useContexts';
+import { useDoseReminders } from '../hooks/useDoseReminders';
 import { SAMPLE_TODAY } from '../../contract/fixtures/sampleCase';
 import { formatLongDate } from '../lib/format';
 import { isSampleProfile } from '../lib/today';
@@ -18,7 +19,8 @@ import { NAV_ITEMS, sectionAfterSwitch } from './navItems';
 
 /** Layout for every signed-in screen: top bar (desktop) or compact bar plus bottom tabs (phone). */
 export function AppShell() {
-  const { profile, profiles, setProfileId, loading, error, reload, sessionOpen } = useProfile();
+  const { profile, profiles, setProfileId, loading, error, reload, sessionOpen, today } = useProfile();
+  useDoseReminders(profile && sessionOpen ? profile.id : null, today);
   const cloud = useCloudNotice();
   const presets = useMotionPresets();
   const location = useLocation();

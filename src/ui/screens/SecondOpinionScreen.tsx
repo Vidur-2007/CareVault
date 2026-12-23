@@ -26,7 +26,7 @@ import { buildSeries, changeText, formatResult } from './results/resultsText';
 function Block({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="mt-6 break-inside-avoid print:mt-3">
-      <h2 id={id} className="font-sans text-[19px] font-semibold text-ink print:text-[12pt]">{title}</h2>
+      <h2 id={id} className="font-sans text-[length:calc(19px*var(--text-scale))] font-semibold text-ink print:text-[12pt]">{title}</h2>
       <div className="mt-2 text-ink-2">{children}</div>
     </section>
   );
@@ -72,7 +72,7 @@ export function SecondOpinionScreen() {
       <div className="page-gutter py-6 md:py-12 print:p-0">
         <div data-print-hide className="flex flex-col gap-4 print:hidden">{back}</div>
         <article aria-labelledby="so-title" className="mx-auto mt-6 max-w-[900px] rounded-card bg-surface px-5 py-8 shadow-card md:px-12 md:py-10">
-          <h1 id="so-title" className="text-page-sm md:text-[32px]">Second-opinion package</h1>
+          <h1 id="so-title" className="text-page-sm md:text-[length:calc(32px*var(--text-scale))]">Second-opinion package</h1>
           {loading
             ? <div className="mt-6"><SkeletonList count={3} label="Preparing the package" /></div>
             : <ErrorPanel className="mt-6" title="The package could not be prepared" message={error?.message} onRetry={live.reload} />}
@@ -144,7 +144,7 @@ export function SecondOpinionScreen() {
       </div>
 
       <article aria-labelledby="so-title" className="mx-auto mt-6 max-w-[900px] rounded-card bg-surface px-5 py-8 shadow-card md:px-12 md:py-10 print:mt-0 print:max-w-none print:rounded-none print:p-0 print:text-[10pt] print:shadow-none">
-        <h1 id="so-title" className="text-page-sm md:text-[32px] print:text-[19pt]">Second-opinion package</h1>
+        <h1 id="so-title" className="text-page-sm md:text-[length:calc(32px*var(--text-scale))] print:text-[19pt]">Second-opinion package</h1>
         <p className="mt-1 font-semibold text-ink-2">{p.name}{age !== null ? `, ${age}` : ''} · prepared {formatDate(today)}</p>
 
         {question.trim() && (

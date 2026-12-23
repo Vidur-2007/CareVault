@@ -8,21 +8,11 @@ import { Field } from '../../components/Field';
 import { toServiceError } from '../../hooks/toServiceError';
 import { useServices, useToast } from '../../hooks/useContexts';
 import { useServiceQuery } from '../../hooks/useServiceQuery';
+import { downloadBlob } from '../../lib/download';
 import { formatLocalDateTime } from '../../lib/format';
 import { RestoreForm } from './RestoreForm';
 
 const MIN = 8;
-
-function downloadBlob(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 export function BackupSection({ today }: { today: string }) {
   const services = useServices();
@@ -73,7 +63,7 @@ export function BackupSection({ today }: { today: string }) {
 
       <div className="mt-6 grid gap-8 wide:grid-cols-2">
         <form noValidate onSubmit={doExport} aria-labelledby="export-title" className="flex flex-col gap-4">
-          <h3 id="export-title" className="text-[18px]">
+          <h3 id="export-title" className="text-[length:calc(18px*var(--text-scale))]">
             Save a backup
           </h3>
           <Field

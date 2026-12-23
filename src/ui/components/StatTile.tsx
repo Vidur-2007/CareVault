@@ -27,7 +27,7 @@ export function StatTile({ value, label, tone = 'grey', size = 'md', className }
       <p className="sr-only">
         {value} {label}
       </p>
-      <p aria-hidden className={cx('font-heading font-bold tabular-nums', size === 'lg' ? 'text-[32px] leading-tight' : 'text-[28px] leading-tight')}>
+      <p aria-hidden className={cx('font-heading font-bold tabular-nums', size === 'lg' ? 'text-[length:calc(32px*var(--text-scale))] leading-tight' : 'text-[length:calc(28px*var(--text-scale))] leading-tight')}>
         {shown}
       </p>
       <p aria-hidden className="mt-1 text-secondary font-medium md:text-body-sm">

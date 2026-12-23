@@ -82,7 +82,7 @@ export function ReviewChangesScreen() {
     <div className="page-gutter py-6 md:py-12">
       {back}
       <h1 className="mt-2 text-page-sm md:text-page">What changed on this prescription</h1>
-      {subtitle && <p className="mt-3 max-w-2xl text-[18px] text-ink-2">{subtitle}</p>}
+      {subtitle && <p className="mt-3 max-w-2xl text-[length:calc(18px*var(--text-scale))] text-ink-2">{subtitle}</p>}
       <div className="mt-8 flex max-w-3xl flex-col gap-6">{body}</div>
     </div>
   );
