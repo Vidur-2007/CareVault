@@ -26,7 +26,7 @@ import { answerLocally } from '../../lib/localModel';
 import { statusPill } from '../passport/passportText';
 import { LabValues, LibraryCards, resultLink } from './AnswerParts';
 import { DoctorHandoff, EmergencyPanel } from './AskSafetyPanels';
-import { ASSISTANT_SENDING, ASSISTANT_SLOW_MS, ASSISTANT_STARTING, ASSISTANT_WAITING, elapsedText, GENERAL_SENDING } from './askText';
+import { ASSISTANT_SENDING, ASSISTANT_SLOW_MS, ASSISTANT_STARTING, ASSISTANT_WAITING, elapsedText, GENERAL_SENDING, sourceLink } from './askText';
 import { CloudPreview, CloudSent } from './CloudPreview';
 import { HowFound } from './HowFound';
 import { previewSkipped, skipPreview, type PreviewTo } from './previewPrefs';
@@ -523,14 +523,12 @@ export function GeneralAssistant({ profileId, question, decision, guardMs, libra
   );
 }
 
-/** A web address as a link that sends nothing with it, or the source's name as written. */
+/**
+ * A web address on a public health site (askText.ts sourceLink) as a link that sends nothing with
+ * it; anything else, the source as written, as plain text.
+ */
 function Source({ text }: { text: string }) {
-  let url: URL | null;
-  try {
-    url = /^https:\/\//i.test(text) ? new URL(text) : null;
-  } catch {
-    url = null;
-  }
+  const url = sourceLink(text);
   return url
     ? <a href={url.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="font-semibold text-teal-ink underline underline-offset-2">{url.hostname.replace(/^www\./, '')}</a>
     : <span>{text}</span>;
