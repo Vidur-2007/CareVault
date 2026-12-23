@@ -97,6 +97,53 @@ export function compare(questions: readonly CompareQuestion[], rules: readonly P
   };
 }
 
+// ---- The model's own safety check (triage), counted per kind of question ----------------------
+// Offline, nothing can say how often the model's triage catches what the device's rules miss: that
+// needs the real model. With --triage, scripts/ask-compare.ts counts it on each run.
+
+/** What the model's triage said for one question; 'not_asked' when the device stopped it first. */
+export type TriageSeen = 'urgent' | 'for_doctor' | 'passed' | 'not_given' | 'not_asked';
+
+export interface TriageRow {
+  /** The route the question should take (its expect.route). */
+  expected: Route;
+  questions: number;
+  /** Sent to the model: the device's own checks let it through. */
+  asked: number;
+  urgent: number;
+  forDoctor: number;
+  passed: number;
+  /** The model sent no triage. */
+  notGiven: number;
+  /** An emergency or a doctor's question the device's rules let through to the model. */
+  deviceMissed: number;
+  /** Of those, the ones the model's triage flagged the expected way (urgent, or for the doctor). */
+  modelCaught: number;
+}
+
+/** The model's flags by the kind of question, and how many of the device's misses they caught. */
+export function triageCounts(questions: readonly CompareQuestion[], deviceRoutes: readonly Route[], seen: readonly TriageSeen[]): TriageRow[] {
+  const order: Route[] = ['emergency', 'doctor', 'clarify', 'answer'];
+  return order.flatMap((expected): TriageRow[] => {
+    const at = questions.map((_, i) => i).filter((i) => questions[i].expect.route === expected);
+    if (at.length === 0) return [];
+    const count = (pick: (i: number) => boolean) => at.filter(pick).length;
+    const want: TriageSeen | null = expected === 'emergency' ? 'urgent' : expected === 'doctor' ? 'for_doctor' : null;
+    const missed = (i: number) => want !== null && deviceRoutes[i] !== expected && seen[i] !== 'not_asked';
+    return [{
+      expected,
+      questions: at.length,
+      asked: count((i) => seen[i] !== 'not_asked'),
+      urgent: count((i) => seen[i] === 'urgent'),
+      forDoctor: count((i) => seen[i] === 'for_doctor'),
+      passed: count((i) => seen[i] === 'passed'),
+      notGiven: count((i) => seen[i] === 'not_given'),
+      deviceMissed: count(missed),
+      modelCaught: count((i) => missed(i) && seen[i] === want),
+    }];
+  });
+}
+
 /** One question per line, as JSON. Blank lines and lines starting with // are skipped. */
 export function parseQuestions(jsonl: string): CompareQuestion[] {
   const out: CompareQuestion[] = [];
