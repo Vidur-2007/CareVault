@@ -31,7 +31,7 @@ describe('medicine detail', () => {
   it('shows the fields, source record and history with before and after values', async () => {
     renderMedicine(M.amlodipine5);
     expect(await screen.findByRole('heading', { level: 1, name: 'Amlodipine 5 mg' })).toBeInTheDocument();
-    expect(document.title).toBe('Amlodipine 5 mg · CareVault');
+    expect(document.title).toBe('Medicine · CareVault');
     // The status pill sits under the heading (the history also says "Replaced").
     expect(within(screen.getByRole('heading', { level: 1 }).parentElement!).getByText('Replaced')).toBeInTheDocument();
     expect(row('Source')).toHaveTextContent('Reported by Anjali');

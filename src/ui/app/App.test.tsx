@@ -49,7 +49,7 @@ const ROUTE_CASES = [
   { path: '/share/x', heading: 'This link is incomplete', title: 'Shared passport · CareVault', bare: true },
   { path: '/passport', heading: 'Passport', title: 'Passport · CareVault', bare: false },
   { path: '/passport/medicines/x', heading: 'Medicine not found', title: 'Medicine · CareVault', bare: false },
-  { path: `/records/${IDS.documents.lipidProfile}`, heading: 'Lipid profile', title: 'Lipid profile · CareVault', bare: false },
+  { path: `/records/${IDS.documents.lipidProfile}`, heading: 'Lipid profile', title: 'Record · CareVault', bare: false },
   { path: '/welcome', heading: 'Welcome to CareVault', title: 'Welcome · CareVault', bare: true },
   { path: '/profiles', heading: 'Who are you looking after today?', title: 'Choose a profile · CareVault', bare: true },
   { path: '/no-such-page', heading: 'This page does not exist', title: 'Page not found · CareVault', bare: false },
@@ -101,6 +101,19 @@ describe('v2 shell and navigation', () => {
       '/passport/medicines/x', '/passport/snapshots/x', '/passport/print/x', '/ask', '/settings', '/welcome', '/share/x',
       '/passport/results', '/passport/visit-brief', '/passport/emergency', '/profiles',
     ]));
+  });
+
+  // The title goes into the browser's history (and its history sync) and onto the tab, so it never
+  // names a record or a medicine: the heading does.
+  it.each([
+    { path: `/records/${IDS.documents.raoLatest}`, title: 'Record · CareVault' },
+    { path: `/passport/medicines/${IDS.medicines.amlodipine10}`, title: 'Medicine · CareVault', heading: 'Amlodipine 10 mg' },
+  ])('$path is titled "$title", without what it is about', async (c) => {
+    document.title = '';
+    const { services } = renderAt(c.path);
+    const heading = c.heading ?? (await services.documents.get(IDS.documents.raoLatest)).title;
+    expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
+    expect(document.title).toBe(c.title);
   });
 
   // One test per route, so each lazy screen has its own time budget on a busy machine.
