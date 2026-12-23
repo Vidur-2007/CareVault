@@ -318,7 +318,7 @@ describe('share routes', () => {
     expect((await json('POST', '/api/share', { ciphertext: 'abc' })).status).toBe(400);
     expect((await json('POST', '/api/share', { ...share(), ciphertext: 'not base64url!' })).status).toBe(400);
     expect((await json('POST', '/api/share', { ...share(), expiresAt: 'tomorrow' })).status).toBe(400);
-    expect((await app.request('/api/share', { method: 'POST', body: 'not json' })).status).toBe(400);
+    expect((await app.request('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: 'not json' })).status).toBe(400);
     expect((await json('POST', '/api/share', { ...share(), ciphertext: 'A'.repeat(MAX_CIPHERTEXT_CHARS + 1) })).status).toBe(413);
     expect((await json('POST', '/api/share', { ...share(), ciphertext: 'A'.repeat(MAX_CIPHERTEXT_CHARS) })).status).toBe(201);
     expect(db.rows).toHaveLength(1);

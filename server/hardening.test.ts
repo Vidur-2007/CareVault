@@ -109,3 +109,19 @@ describe('callerKey', () => {
     expect(callerKey('unknown')).toBe('unknown');
   });
 });
+
+describe('making a link', () => {
+  it('needs a JSON request, which another site cannot make a visitor\'s browser send without asking first', async () => {
+    const { app, store } = await setup();
+    const body = JSON.stringify(share());
+    // A form or a plain fetch from another site can send text/plain with no CORS preflight.
+    for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', '']) {
+      const headers: Record<string, string> = type ? { 'content-type': type } : {};
+      const response = await app.request('/api/share', { method: 'POST', headers, body });
+      expect(response.status, type).toBe(415);
+    }
+    const ok = await app.request('/api/share', { method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8' }, body });
+    expect(ok.status).toBe(201);
+    expect(await store.ping()).toBe(true);
+  });
+});

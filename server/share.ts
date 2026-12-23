@@ -230,6 +230,11 @@ export function shareRoutes({
     '/',
     bodyLimit({ maxSize: MAX_CIPHERTEXT_CHARS + 2048, onError: (c) => c.json({ error: 'The passport is too large to share.' }, 413) }),
     async (c) => {
+      // JSON only: a browser asks this server first (CORS) before sending JSON for another site, and
+      // this server never says yes, so another site cannot make its visitors' browsers make links.
+      if (c.req.header('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+        return c.json({ error: 'The share request is not valid.' }, 415);
+      }
       const parsed = createBody.safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) return c.json({ error: 'The share request is not valid.' }, 400);
       const { ciphertext, iv, expiresAt, once = false } = parsed.data;
