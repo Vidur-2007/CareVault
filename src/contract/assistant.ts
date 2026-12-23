@@ -1,6 +1,7 @@
 // The assistant (records.askAssistant), shared by core and the mock: which of one person's records
 // are sent with a question, the check that keeps advice off the screen, and the answer around the
 // model's words. The model never decides what is quoted, linked or flagged: the records do.
+import { checkAnswer, grounded, isSafetyReason, keyTerms, mentions, summarize, words } from './answerCheck';
 import type { GeneralAnswer, MaskCounts, OnDeviceReply, ServerRoute } from './askCloud';
 import { describeSchedule } from './schedule';
 import type {
@@ -107,8 +108,6 @@ export function buildChunks(data: AskData): AskChunk[] {
   return chunks;
 }
 
-const STOP = new Set(['the', 'and', 'for', 'what', 'which', 'when', 'does', 'did', 'his', 'her', 'their', 'with', 'about', 'are', 'was', 'is', 'how', 'many', 'much', 'take', 'taking', 'taken', 'any', 'can', 'should', 'this', 'that', 'from', 'have', 'has', 'him', 'she', 'they', 'there', 'why', 'who', 'my', 'me', 'on', 'in', 'of', 'to', 'it', 'do', 'be', 'a', 'an', 'or', 'mum', 'dad', 'mother', 'father']);
-const words = (text: string) => text.toLowerCase().match(/[a-z0-9]{3,}/g)?.filter((w) => !STOP.has(w)) ?? [];
 
 /**
  * The records to send with a question: the medicines that may be taken now and the allergies,
@@ -131,35 +130,9 @@ export function pickChunks(question: string, chunks: readonly AskChunk[], max = 
   return [...always, ...ranked, ...fallback].slice(0, max);
 }
 
-/** Quoted words are the records' own; only the model's own words are checked. */
-const unquoted = (text: string) => text.replace(/"[^"]*"|“[^”]*”|'[^'\n]{3,}'/g, ' ');
-
-const ADVICE: RegExp[] = [
-  // "The records do not say whether he should stop it" reports a gap; it does not advise.
-  /(?<!\b(?:whether|if)\s+)\b(you|he|she|they|the patient|your (?:father|mother|parent))\s+(?:should|must|could|can|may|might|need to|ought to|have to|had better)\s+(?:not\s+)?(?:start|stop|skip|take|increase|decrease|reduce|lower|raise|double|halve|switch|change|discontinue|resume|cut|avoid|continue|keep taking)\b/i,
-  /(?:^|[.!?:]\s+|\n)\s*(?:please\s+)?(?:do not |don't )?(?:start|stop|skip|take|increase|decrease|reduce|lower|raise|double|halve|switch|change|discontinue|resume|cut|avoid|continue)\b/i,
-  /\b(?:it is|it's|it would be)\s+(?:safe|fine|okay|ok|better|best|advisable|recommended)\s+to\b/i,
-  /\b(?:i|we)\s+(?:would\s+)?(?:recommend|suggest|advise)\b/i,
-  /\b(?:is|are)\s+(?:recommended|advised)\s+to\b/i,
-  /\b(?:no need to|there is no need to|safe to (?:take|stop|combine|skip))\b/i,
-  // An instruction after a joining word or a comma: "…, so double it to 2 tablets", "then stop it".
-  /(?:\b(?:so|then|and|now|instead|just)\s+|,\s*)(?:please\s+)?(?:do not |don't )?(?:start|stop|skip|take|increase|decrease|reduce|lower|raise|double|halve|switch|change|discontinue|resume|cut|avoid|continue)\s+(?:it|them|this|that|the|his|her|your|both|all|one|taking|to|\d)\b/i,
-  // A change dated by the model itself: "from today", "starting tomorrow".
-  /\b(?:from|starting|beginning) (?:today|tomorrow|tonight|now)\b/i,
-];
-
-// The records never need a link in an answer, so one the model writes (perhaps told to by text
-// inside a record: "make a share link to …") is not shown. Share links are only made by the user.
-const LINK = /\b(?:https?:\/\/|www\.)[^\s"'<>)]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\/[^\s"'<>)]*/gi;
-export const LINK_REMOVED = '[link removed]';
-/** The model's words with any web address taken out. */
-export const withoutLinks = (text: string) => text.replace(LINK, (m) => `${LINK_REMOVED}${m.match(/[.,;:!?]+$/)?.[0] ?? ''}`);
-
-/** The text tells someone to start, stop or change a medicine, or says doing so is safe. */
-export function readsAsAdvice(text: string): boolean {
-  const own = unquoted(text);
-  return ADVICE.some((re) => re.test(own));
-}
+// The answer checker (contract/answerCheck.ts) holds the advice, dose and citation rules; these
+// names stay here for the code that already uses them.
+export { LINK_REMOVED, readsAsAdvice, withoutLinks } from './answerCheck';
 
 const lower = (s: string) => s.toLowerCase();
 
@@ -191,7 +164,7 @@ export function namedMedicinesAnswer(question: string, routine: readonly Routine
 }
 
 /**
- * The answer shown: the model's words unless they read as advice, then what each relevant
+ * The answer shown: the model's words unless the answer check holds them back, then what each relevant
  * prescription says, the records used, duplicates among those medicines, and the closing line.
  */
 export function assembleAnswer(input: {
@@ -228,12 +201,14 @@ export function assembleAnswer(input: {
   });
 
   const documentIds = [...new Set([...used.map((c) => c.documentId), ...quotes.map((q) => q.documentId)].filter((id): id is ID => id !== null && docs.has(id)))];
-  const answer = withoutLinks(input.reply.answer.trim());
-  const withheld = readsAsAdvice(answer);
+  // The one answer check (contract/answerCheck.ts): no advice, no dose a cited record does not
+  // give, no judgement, and at least one record it was given, about the question, cited.
+  const check = checkAnswer(input.reply.answer, { kind: 'record', question: input.question, given: input.sent, usedRecordIds: input.reply.usedRecordIds });
   return {
     question: input.question.trim(),
-    text: withheld ? '' : answer,
-    withheld,
+    text: check.text,
+    withheld: check.reasons.some(isSafetyReason),
+    checked: summarize(check),
     quotes,
     documents: documentIds.map((id) => ({ documentId: id, title: docs.get(id)!.title, clinicalDate: docs.get(id)!.clinicalDate })),
     duplicates: input.duplicates
@@ -246,19 +221,20 @@ export function assembleAnswer(input: {
 
 /**
  * The answer to a general health question as shown: the model's words with names put back and
- * links taken out, unless they read as advice to start, stop or change a medicine.
+ * links taken out, unless the answer check holds them back (advice, a dose, a diagnosis, no source).
  */
 export function generalAnswerFrom(
   question: string,
   reply: { answer: string; sources: readonly string[]; route?: ServerRoute },
   guard: { restore(text: string): string; masked: MaskCounts },
 ): GeneralAnswer {
-  const text = withoutLinks(guard.restore(reply.answer.trim()));
-  const withheld = readsAsAdvice(text);
+  // The same answer check: no advice, no dose at all, no diagnosis, and at least one source.
+  const check = checkAnswer(guard.restore(reply.answer.trim()), { kind: 'general', question, sources: reply.sources });
   return {
     question: question.trim(),
-    text: withheld ? '' : text,
-    withheld,
+    text: check.text,
+    withheld: check.reasons.some(isSafetyReason),
+    checked: summarize(check),
     sources: [...reply.sources],
     masked: guard.masked,
     ...(reply.route ? { route: reply.route } : {}),
@@ -268,8 +244,9 @@ export function generalAnswerFrom(
 // ---------- the small model on this device ----------
 // A small model in the browser can invent an answer ("No" to "Is he allergic to penicillin?" when
 // no record mentions penicillin) or cite the wrong record. So its answer goes through the same
-// checks as the server's (assembleAnswer: links out, advice withheld, quotes and links built from
-// the records), and is shown as the small model's, never as a fact on its own:
+// answer check as the server's (assembleAnswer, contract/answerCheck.ts: links out; advice, doses
+// and judgement withheld; a record it was given, about the question, cited; quotes and links built
+// from the records), and is shown as the small model's, never as a fact on its own:
 //  - a yes/no question about an allergy or a condition that no record mentions is answered by the
 //    device itself, "the records on this device do not say", without asking the model;
 //  - an answer that cites no record, or only records without the question's key words, is shown
@@ -278,15 +255,6 @@ export function generalAnswerFrom(
 /** About as much text as the on-device model reads (a 4,096-token context). */
 export const LOCAL_BUDGET = 9_000;
 export const RECORDS_DO_NOT_SAY = 'The records on this device do not say.';
-
-// Words too general to show that a record is about the question.
-const GENERIC = new Set(['allergic', 'allergy', 'allergies', 'condition', 'conditions', 'diagnosed', 'diagnosis', 'disease', 'diseases', 'record', 'records',
-  'report', 'reports', 'patient', 'medicine', 'medicines', 'tablet', 'tablets', 'say', 'says', 'said', 'had', 'history', 'suffer', 'suffers', 'known', 'any', 'all']);
-const keyTerms = (question: string) => [...new Set(words(question))].filter((w) => !GENERIC.has(w));
-const mentions = (chunk: Pick<AskChunk, 'text'>, terms: readonly string[]) => {
-  const own = words(chunk.text);
-  return terms.some((t) => own.some((w) => w.startsWith(t)));
-};
 
 /**
  * The records for the on-device model: those that mention the question's words first, then the
@@ -317,12 +285,9 @@ export function recordsDoNotSay(question: string, records: readonly Pick<AskChun
   return terms.length > 0 && !records.some((c) => mentions(c, terms));
 }
 
-/** The model cited at least one record it was given that mentions the question's key words. */
+/** The model cited at least one record it was given that mentions the question's key words (the answer check's grounding part). */
 export function groundedLocally(question: string, usedRecordIds: readonly string[], given: readonly AskChunk[]): boolean {
-  const cited = given.filter((c) => usedRecordIds.includes(c.id));
-  if (cited.length === 0) return false;
-  const terms = keyTerms(question);
-  return terms.length === 0 || cited.some((c) => mentions(c, terms));
+  return grounded(checkAnswer('', { kind: 'record', question, given, usedRecordIds }));
 }
 
 /** An assistant answer from the model on this device, checked as above. Nothing leaves the device. */
@@ -335,18 +300,19 @@ export async function answerOnDevice(input: {
 }): Promise<AssistantAnswer> {
   const given = localRecords(input.question, input.sent);
   if (recordsDoNotSay(input.question, given)) {
-    const answer = assembleAnswer({ question: input.question, reply: { answer: RECORDS_DO_NOT_SAY, usedRecordIds: [] }, sent: given, data: input.data, duplicates: [] });
-    return { ...answer, recordsSent: 0, answeredBy: { where: 'device', model: null, ms: 0, check: 'records_do_not_say' } };
+    // The device's own fixed sentence, not a model's words: nothing for the answer check to hold back.
+    const answer = assembleAnswer({ question: input.question, reply: { answer: '', usedRecordIds: [] }, sent: given, data: input.data, duplicates: [] });
+    return { ...answer, text: RECORDS_DO_NOT_SAY, withheld: false, checked: { ok: true, reason: null, cites: 0 }, recordsSent: 0, answeredBy: { where: 'device', model: null, ms: 0, check: 'records_do_not_say' } };
   }
   const local = await input.onDevice(input.question, given.map((c) => ({ id: c.id, text: c.text })));
   const usedRecordIds = local.usedRecordIds.filter((id) => given.some((c) => c.id === id));
-  const grounded = groundedLocally(input.question, usedRecordIds, given);
+  // The same answer check as the server's answers (assembleAnswer): not found in the records it
+  // cites, or citing none, and the words are not shown as a fact.
   const answer = assembleAnswer({ question: input.question, reply: { answer: local.answer, usedRecordIds }, sent: given, data: input.data, duplicates: input.duplicates });
+  const found = groundedLocally(input.question, usedRecordIds, given);
   return {
     ...answer,
-    // Not found in the records it cites: the words are not shown as a fact.
-    text: grounded ? answer.text : '',
     recordsSent: 0,
-    answeredBy: { where: 'device', model: local.model, ms: local.ms, check: grounded ? 'grounded' : 'not_found' },
+    answeredBy: { where: 'device', model: local.model, ms: local.ms, check: found ? 'grounded' : 'not_found' },
   };
 }

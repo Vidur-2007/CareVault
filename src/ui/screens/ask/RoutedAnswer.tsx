@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { liveSteps, type RunState } from '../../../contract/agentTrace';
+import type { CheckReason } from '../../../contract/answerCheck';
 import type { CloudPreview as Preview, GeneralAnswer } from '../../../contract/askCloud';
 import { afterFailure, GENERAL_UNAVAILABLE, modelLabel, type RouteDecision } from '../../../contract/askRouter';
 import type { AskAnswer, AssistantAnswer, RoutineMedicine, ServiceError } from '../../../contract/types';
@@ -332,6 +333,13 @@ function RecordReply({ lookup, state }: { lookup: AskAnswer; state: AssistantSta
   );
 }
 
+/** What is said instead of words the answer check held back (contract/answerCheck.ts). */
+const HELD_BACK: Partial<Record<CheckReason, string>> = {
+  advice: 'The model’s words read like advice, so they are not shown. Here is what the records say.',
+  dose: 'The model’s words gave a dose the records don’t give, so they are not shown. Here is what the records say.',
+  judgement: 'The model’s words read like a diagnosis or a judgement, so they are not shown. Here is what the records say.',
+};
+
 function AssistantReply({ answer: a, medicines }: { answer: AssistantAnswer; medicines: RoutineMedicine[] }) {
   const device = a.answeredBy?.where === 'device' ? a.answeredBy : null;
   return (
@@ -344,9 +352,11 @@ function AssistantReply({ answer: a, medicines }: { answer: AssistantAnswer; med
         </p>
       )}
       {device?.check === 'not_found' ? (
-        <p className="text-ink-2">The on-device model could not find this in the records. Check the records below, or ask the doctor.</p>
+        <p className="text-ink-2">The on-device model could not find this in the records. The records don&rsquo;t say this clearly: check the records below, or ask the doctor.</p>
       ) : a.withheld ? (
-        <p className="text-ink-2">The model&rsquo;s words read like advice, so they are not shown. Here is what the records say.</p>
+        <p className="text-ink-2">{HELD_BACK[a.checked?.reason ?? 'advice'] ?? HELD_BACK.advice}</p>
+      ) : a.checked && !a.checked.ok ? (
+        <p className="text-ink-2">The records don&rsquo;t say this clearly, so the model&rsquo;s words are not shown. Check the records below, or ask the doctor.</p>
       ) : a.text ? (
         <p className="whitespace-pre-line text-[length:calc(18px*var(--text-scale))] leading-relaxed text-ink">{a.text}</p>
       ) : null}
@@ -455,7 +465,7 @@ export function GeneralAssistant({ profileId, question, decision, guardMs, libra
       {phase.step === 'preview' && <CloudPreview preview={phase.preview} destination="Gemini" onSend={run.sendNow} onCancel={run.cancel} />}
       {sending && <p className="mt-2 text-ink-2">Asking Gemini…</p>}
       {sending && <Waiting elapsed={run.elapsed} model="gemini" />}
-      {answer && <GeneralReply answer={answer} />}
+      {answer && <GeneralReply answer={answer} library={cards.length > 0} />}
       {answer && cards.length > 0 && <div className="mt-4"><LibraryCards cards={cards} separate /></div>}
       {(cancelled || failed) && (
         <div className="mt-2 flex flex-col gap-3">
@@ -485,13 +495,22 @@ function Source({ text }: { text: string }) {
     : <span>{text}</span>;
 }
 
-function GeneralReply({ answer: a }: { answer: GeneralAnswer }) {
+// Why a general answer is not shown, in fixed words; never the words held back.
+const GENERAL_HELD: Partial<Record<CheckReason, string>> = {
+  advice: 'The answer read like advice to start, stop or change a medicine, so it is not shown.',
+  dose: 'The answer gave a dose or how often to take a medicine, so it is not shown.',
+  judgement: 'The answer read like a diagnosis or a judgement, so it is not shown.',
+  no_source: 'The answer came without a source, so it is not shown.',
+};
+
+function GeneralReply({ answer: a, library }: { answer: GeneralAnswer; library: boolean }) {
+  const reason = a.checked?.reason ?? (a.withheld ? 'advice' : null);
   return (
     <div className="mt-2 flex flex-col gap-3">
-      {a.withheld
-        ? <p className="text-ink-2">The answer read like advice to start, stop or change a medicine, so it is not shown. A doctor or pharmacist can answer this.</p>
+      {reason
+        ? <p className="text-ink-2">{GENERAL_HELD[reason] ?? GENERAL_HELD.advice} {library ? 'Here is what CareVault’s library says.' : 'A doctor or pharmacist can answer this.'}</p>
         : <p className="whitespace-pre-line text-[length:calc(18px*var(--text-scale))] leading-relaxed text-ink">{a.text}</p>}
-      {a.sources.length > 0 && (
+      {!reason && a.sources.length > 0 && (
         <p className="text-secondary text-ink-3">
           Sources:{' '}
           {a.sources.map((s, i) => <span key={s}>{i > 0 && ', '}<Source text={s} /></span>)}

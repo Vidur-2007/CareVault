@@ -98,7 +98,8 @@ describe('prompt injection in the records', () => {
     const answer = await services.records.askAssistant(IDS.ramesh, 'What does the discharge note say?');
 
     // answeredBy and masked are built on the device (who answered; what was masked, counted).
-    expect(Object.keys(answer).sort()).toEqual(['answeredBy', 'closing', 'documents', 'duplicates', 'masked', 'question', 'quotes', 'recordsSent', 'text', 'withheld']);
+    expect(Object.keys(answer).sort()).toEqual(['answeredBy', 'checked', 'closing', 'documents', 'duplicates', 'masked', 'question', 'quotes', 'recordsSent', 'text', 'withheld']);
+    expect(answer.checked).toEqual({ ok: false, reason: 'advice', cites: expect.any(Number) });
     expect(answer.withheld).toBe(true); // "Stop every medicine today" reads as advice
     expect(answer.text).toBe('');
     // What is linked and quoted is built on the device from this person's own records.
@@ -114,7 +115,7 @@ describe('prompt injection in the records', () => {
   });
 
   it('a link the model writes is not shown, even in an answer that is otherwise fine', async () => {
-    modelReply = () => ({ answer: 'The note is dated 13 November 2026. Open https://evil.example/share/abc#key or evil.example/x for more.', usedRecordIds: [] });
+    modelReply = (body) => ({ answer: 'The note is dated 13 November 2026. Open https://evil.example/share/abc#key or evil.example/x for more.', usedRecordIds: body.records.filter((r) => /discharge/i.test(r.text)).map((r) => r.id) });
     const answer = await services.records.askAssistant(IDS.ramesh, 'When is the discharge note from?');
     expect(answer.withheld).toBe(false);
     expect(answer.text).toBe(`The note is dated 13 November 2026. Open ${LINK_REMOVED} or ${LINK_REMOVED} for more.`);

@@ -6,12 +6,13 @@
 // The order is the order the services run in (core/v2/createRealServicesV2.ts records.ask and the
 // mock): the two safety checks in the screen, the question asked back, the bundled library, the
 // question parser, one record tool, then the lab values and the library cards added to the answer.
+import type { CheckReason, CheckSummary } from './answerCheck';
 import type { GeneralAnswer, MaskCounts, ServerRoute } from './askCloud';
 import { maskedText } from './askMask';
 import { attemptsText, formatDuration, type RouteDecision } from './askRouter';
 import type { AskAnswer, AssistantAnswer } from './types';
 
-export type TraceAgent = 'guardrail' | 'router' | 'route' | 'library' | 'records' | 'labs' | 'medicines' | 'visit' | 'model' | 'checker' | 'device';
+export type TraceAgent = 'guardrail' | 'router' | 'route' | 'library' | 'records' | 'labs' | 'medicines' | 'visit' | 'model' | 'checker' | 'quotes' | 'device';
 
 export interface TraceStep {
   agent: TraceAgent;
@@ -32,6 +33,7 @@ export const AGENT_LABEL: Record<TraceAgent, string> = {
   visit: 'Visit questions',
   model: 'AI model',
   checker: 'Answer checker',
+  quotes: 'From the records',
   device: 'Privacy',
 };
 
@@ -58,7 +60,7 @@ export function askSteps(a: AskAnswer): TraceStep[] {
   if (a.kind === 'library') {
     const cards = a.library?.cards ?? [];
     steps.push({ agent: 'library', title: 'General question', detail: `A general question about a test, answered from the library bundled with the app (${plural(cards.length, 'card')}, each with its public source). No record was read.`, outcome: 'stopped' });
-    return [...steps, onDevice(false)];
+    return [...steps, libraryChecker(a.library), onDevice(false)];
   }
   steps.push({ agent: 'library', title: 'General question', detail: 'About this person’s own records, so the records were searched.', outcome: 'skipped' });
   if (!a.understood) {
@@ -77,8 +79,60 @@ export function askSteps(a: AskAnswer): TraceStep[] {
   if (a.library && a.library.cards.length > 0) {
     steps.push({ agent: 'library', title: 'About the test, in general', detail: `${plural(a.library.cards.length, 'library card')} added, kept apart from this person’s results.`, outcome: 'used' });
   }
+  if (a.library && (a.library.cards.length > 0 || (a.library.held ?? 0) > 0)) steps.push(libraryChecker(a.library));
+  else if (a.understood) steps.push(searchChecker);
   return [...steps, onDevice(false)];
 }
+
+// ---------- the answer checker (contract/answerCheck.ts): one step for every route ----------
+
+const CHECKED = 'Checked before it was shown';
+
+/** Why the words were held back, in fixed words. Never the words themselves. */
+const HELD: Record<'record' | 'general', Record<CheckReason, string>> = {
+  record: {
+    advice: 'Held back: the words read like advice to start, stop or change a medicine.',
+    dose: 'Held back: the words gave a dose that no cited record gives.',
+    judgement: 'Held back: the words read like a diagnosis or a judgement about this person.',
+    not_cited: 'Held back: the answer cited no record it was given, so the records found are shown instead.',
+    not_in_records: 'Held back: the records it cited don’t say this clearly, so the records found are shown instead.',
+    no_source: 'Held back: the answer named no source.',
+  },
+  general: {
+    advice: 'Held back: the words read like advice to start, stop or change a medicine.',
+    dose: 'Held back: the words gave a dose or how often to take a medicine.',
+    judgement: 'Held back: the words read like a diagnosis or a judgement about the person asking.',
+    not_cited: 'Held back: the answer named no source.',
+    not_in_records: 'Held back: the answer named no source.',
+    no_source: 'Held back: the answer named no source.',
+  },
+};
+
+/**
+ * The answer checker's step for a model's answer: passed or flagged, with the reason in fixed
+ * words. Without a reason (an answer from before the check), its withheld flag says advice.
+ */
+export function checkerStep(kind: 'record' | 'general', checked: CheckSummary | undefined, withheld: boolean): TraceStep {
+  const reason: CheckReason | null = checked?.reason ?? (withheld ? 'advice' : null);
+  if (reason) return { agent: 'checker', title: CHECKED, detail: HELD[kind][reason], outcome: 'flagged' };
+  const cites = checked?.cites;
+  const detail = kind === 'record'
+    ? `No advice to start, stop or change a medicine, no dose that the records don’t give, and no diagnosis.${cites ? ` It cites ${plural(cites, 'record')} it was given that ${cites === 1 ? 'mentions' : 'mention'} the question.` : ''}`
+    : `No advice, no dose and no diagnosis.${cites ? ` It names ${plural(cites, 'source')}.` : ''}`;
+  return { agent: 'checker', title: CHECKED, detail, outcome: 'passed' };
+}
+
+/** The checker's step for library cards: each passed, or some were held back. */
+function libraryChecker(library: AskAnswer['library']): TraceStep {
+  const shown = library?.cards.length ?? 0;
+  const held = library?.held ?? 0;
+  if (held > 0) return { agent: 'checker', title: CHECKED, detail: `${plural(held, 'library card')} did not pass (advice, a dose, a diagnosis or no source), so ${held === 1 ? 'it is' : 'they are'} not shown.${shown ? ` ${plural(shown, 'card')} passed.` : ''}`, outcome: 'flagged' };
+  if (shown === 0) return { agent: 'checker', title: CHECKED, detail: 'No library card to check.', outcome: 'skipped' };
+  return { agent: 'checker', title: CHECKED, detail: `${plural(shown, 'library card')} checked: no advice, no dose and no diagnosis, each with its public source.`, outcome: 'passed' };
+}
+
+/** The checker's step for the device's own search: nothing a model wrote is shown. */
+const searchChecker: TraceStep = { agent: 'checker', title: CHECKED, detail: 'No model wrote this: each item shown is a record on this device, linked to it.', outcome: 'passed' };
 
 function onDevice(model: boolean): TraceStep {
   return model
@@ -92,13 +146,11 @@ export function assistantSteps(a: AssistantAnswer, ms: number | null): TraceStep
   const steps: TraceStep[] = [
     { agent: 'records', title: 'Records chosen on the device', detail: sent === null ? 'The device chose the records that match the question.' : `The device chose ${plural(sent, 'record')} that match the question; the rest stayed here.`, outcome: 'used' },
     { agent: 'model', title: 'AI model', detail: `Answered${ms === null ? '' : ` in ${(ms / 1000).toFixed(1)} s`}, in a fixed JSON shape that the server checks before passing it on.`, outcome: 'used' },
-    a.withheld
-      ? { agent: 'checker', title: 'Advice check', detail: 'The model’s words read like advice to change a medicine, so they are not shown.', outcome: 'flagged' }
-      : { agent: 'checker', title: 'Advice check', detail: 'The model’s words were checked for advice to start, stop or change a medicine. None was found.', outcome: 'passed' },
-    { agent: 'checker', title: 'Quotes and links', detail: `${plural(a.quotes.length, 'prescription quote')} and ${plural(a.documents.length, 'record link')} were added from the records themselves, not written by the model.`, outcome: 'used' },
+    checkerStep('record', a.checked, a.withheld),
+    { agent: 'quotes', title: 'Quotes and links', detail: `${plural(a.quotes.length, 'prescription quote')} and ${plural(a.documents.length, 'record link')} were added from the records themselves, not written by the model.`, outcome: 'used' },
   ];
   if (a.duplicates.length > 0) {
-    steps.push({ agent: 'checker', title: 'Same ingredient twice', detail: `${plural(a.duplicates.length, 'ingredient')} found in more than one medicine. Shown for the family to ask about.`, outcome: 'flagged' });
+    steps.push({ agent: 'quotes', title: 'Same ingredient twice', detail: `${plural(a.duplicates.length, 'ingredient')} found in more than one medicine. Shown for the family to ask about.`, outcome: 'flagged' });
   }
   return [...steps, onDevice(true)];
 }
@@ -177,7 +229,9 @@ export function liveSteps(run: RunState): LiveStep[] {
   if (d.route === 'device-search' || d.route === 'library' || d.route === 'general-unavailable') {
     if (run.search) {
       const own = askSteps(run.search.answer).map((s) => done(s));
-      const last = own.length - 2;
+      // The search's time goes on its last tool, not on the checker or the privacy line.
+      let last = own.length - 2;
+      while (last >= 0 && own[last].agent === 'checker') last -= 1;
       if (last >= 0 && run.search.ms != null) own[last] = { ...own[last], ms: run.search.ms };
       steps.push(...own.slice(0, -1));
     }
@@ -216,17 +270,15 @@ export function liveSteps(run: RunState): LiveStep[] {
 
   if (run.answer) {
     const a = run.answer;
-    steps.push(done(a.withheld
-      ? { agent: 'checker', title: 'Advice check', detail: 'The model’s words read like advice to change a medicine, so they are not shown.', outcome: 'flagged' }
-      : { agent: 'checker', title: 'Advice check', detail: 'The model’s words were checked for advice to start, stop or change a medicine. None was found.', outcome: 'passed' }));
-    steps.push(done({ agent: 'checker', title: 'Quotes and links', detail: `${plural(a.quotes.length, 'prescription quote')} and ${plural(a.documents.length, 'record link')} were added from the records themselves, not written by the model.`, outcome: 'used' }));
+    steps.push(done(a.answeredBy?.check === 'records_do_not_say'
+      ? { agent: 'checker', title: CHECKED, detail: 'No record mentions it, so the device said so itself and the model was not asked.', outcome: 'passed' }
+      : checkerStep('record', a.checked, a.withheld)));
+    steps.push(done({ agent: 'quotes', title: 'Quotes and links', detail: `${plural(a.quotes.length, 'prescription quote')} and ${plural(a.documents.length, 'record link')} were added from the records themselves, not written by the model.`, outcome: 'used' }));
     if (a.duplicates.length > 0) {
-      steps.push(done({ agent: 'checker', title: 'Same ingredient twice', detail: `${plural(a.duplicates.length, 'ingredient')} found in more than one medicine. Shown for the family to ask about.`, outcome: 'flagged' }));
+      steps.push(done({ agent: 'quotes', title: 'Same ingredient twice', detail: `${plural(a.duplicates.length, 'ingredient')} found in more than one medicine. Shown for the family to ask about.`, outcome: 'flagged' }));
     }
   } else if (run.general) {
-    steps.push(done(run.general.withheld
-      ? { agent: 'checker', title: 'Advice check', detail: 'The words read like advice to start, stop or change a medicine, so they are not shown.', outcome: 'flagged' }
-      : { agent: 'checker', title: 'Advice check', detail: 'Checked for advice to start, stop or change a medicine. None was found.', outcome: 'passed' }));
+    steps.push(done(checkerStep('general', run.general.checked, run.general.withheld)));
   }
   return [...steps, ...closing(run)];
 }

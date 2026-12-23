@@ -25,9 +25,13 @@ beforeEach(async () => {
   health = { ok: true, assistant: true, cloudReading: true, assistantModel: 'qwen' };
   general = () => Response.json({ answer: 'Metformin is a medicine for type 2 diabetes. Patient A asked.', sources: ['https://medlineplus.gov/druginfo/meds/a696005.html', 7], route: { provider: 'gemini', model: 'gemini-2.5-flash', ms: 900, attempts: [{ endpoint: 'gemini', outcome: 'ok', ms: 900 }] } });
   db = new CareVaultDbV2(`ask-routing-${(counter += 1)}`);
-  fetcher = vi.fn(async (url: string) => {
+  fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/health') return Response.json(health);
-    if (url === '/api/ask') return Response.json({ answer: 'Patient A takes Amlodipine.', usedRecordIds: [], route: ROUTE });
+    // The model cites the records it read that mention Amlodipine: the device's answer check needs one.
+    if (url === '/api/ask') {
+      const records = (JSON.parse(String(init!.body)) as { records: { id: string; text: string }[] }).records;
+      return Response.json({ answer: 'Patient A takes Amlodipine.', usedRecordIds: records.filter((r) => /Amlodipine/.test(r.text)).map((r) => r.id).slice(0, 1), route: ROUTE });
+    }
     if (url === '/api/ask/general') return general();
     return new Response('', { status: 404 });
   });
@@ -69,6 +73,30 @@ describe('Ask routes in the core', () => {
     const answer = await services.records.askAssistant(IDS.ramesh, 'How is Amlodipine taken?');
     expect(answer.route).toBeUndefined();
     expect(answer.answeredBy).toEqual({ where: 'server', model: null, ms: null });
+  });
+
+  it('holds every server answer to the device’s answer check: Modal primary or backup, and Gemini', async () => {
+    const q = 'How is Amlodipine taken?';
+    const reply = (body: unknown) => fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/api/health') return Response.json(health);
+      const records = url === '/api/ask' ? (JSON.parse(String(init!.body)) as { records: { id: string; text: string }[] }).records : [];
+      return Response.json(typeof body === 'function' ? body(records) : body);
+    });
+    const amlodipine = (records: { id: string; text: string }[]) => records.filter((r) => /Amlodipine 10 mg/.test(r.text)).map((r) => r.id).slice(0, 1);
+    for (const provider of ['qwen', 'qwen-backup'] as const) {
+      const route = { ...ROUTE, provider };
+      reply((r: { id: string; text: string }[]) => ({ answer: 'Take two tablets now.', usedRecordIds: amlodipine(r), route }));
+      expect(await services.records.askAssistant(IDS.ramesh, q)).toMatchObject({ text: '', withheld: true, checked: { ok: false, reason: 'advice' }, route: { provider } });
+      // A record id the device did not send counts for nothing.
+      reply({ answer: 'Amlodipine 10 mg is on the list.', usedRecordIds: ['zz9'], route });
+      expect(await services.records.askAssistant(IDS.ramesh, q)).toMatchObject({ text: '', checked: { ok: false, reason: 'not_cited' } });
+      reply((r: { id: string; text: string }[]) => ({ answer: 'Amlodipine 10 mg: 1 tablet, morning.', usedRecordIds: amlodipine(r), route }));
+      expect(await services.records.askAssistant(IDS.ramesh, q)).toMatchObject({ text: 'Amlodipine 10 mg: 1 tablet, morning.', checked: { ok: true } });
+    }
+    reply({ answer: 'Metformin is a medicine for type 2 diabetes.', sources: [] });
+    expect(await services.records.askGeneral(IDS.ramesh, 'What is metformin?')).toMatchObject({ text: '', checked: { ok: false, reason: 'no_source' } });
+    reply({ answer: 'Metformin is usually 500 mg twice daily.', sources: ['NHS'] });
+    expect(await services.records.askGeneral(IDS.ramesh, 'What is metformin?')).toMatchObject({ text: '', withheld: true, checked: { reason: 'dose' } });
   });
 
   it('says whether the server has a general model and a backup; an older server has neither', async () => {

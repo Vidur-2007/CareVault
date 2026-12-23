@@ -82,10 +82,10 @@ describe('assembleAnswer', () => {
 
   it('quotes the medicines used or named, flags their shared ingredients, and always closes the same way', () => {
     const answer = assembleAnswer({
-      question: ' Dolo? ', reply: { answer: 'Dolo 650 is listed as "1 tablet, three times a day".', usedRecordIds: [] }, sent, data,
+      question: ' Dolo? ', reply: { answer: 'Dolo 650 is listed as "1 tablet, three times a day".', usedRecordIds: sent.filter((c) => c.text.includes('Dolo 650')).map((c) => c.id) }, sent, data,
       duplicates: [{ ingredient: 'paracetamol', medicines: [dolo, crocin] }],
     });
-    expect(answer).toMatchObject({ question: 'Dolo?', withheld: false, closing: 'Before changing anything, ask the prescriber or a pharmacist.' });
+    expect(answer).toMatchObject({ question: 'Dolo?', withheld: false, text: 'Dolo 650 is listed as "1 tablet, three times a day".', closing: 'Before changing anything, ask the prescriber or a pharmacist.' });
     expect(answer.quotes.map((q) => q.productName)).toEqual(['Dolo 650']);
     expect(answer.duplicates).toEqual([{ ingredient: 'paracetamol', products: ['Dolo 650', 'Crocin Advance 500'] }]);
   });

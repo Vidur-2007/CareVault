@@ -370,7 +370,7 @@ describe('Ask: the assistant', () => {
     expect(items.at(-1)).toMatch(/Nothing\. No AI model was used/);
   });
 
-  it('shows the advice check holding back the model’s words in the assistant’s steps', async () => {
+  it('shows the answer checker holding back the model’s words in the assistant’s steps', async () => {
     const s = make();
     await s.settings.setAssistantAllowed(true);
     const real = await s.records.askAssistant(IDS.ramesh, 'How is Amlodipine taken?');
@@ -378,7 +378,7 @@ describe('Ask: the assistant', () => {
     await renderAsk(s, q('What does the prescription say about amlodipine?'));
     const region = await screen.findByRole('region', { name: 'Assistant' });
     const steps = await within(region).findByRole('list', { name: 'Steps that ran' });
-    expect(steps).toHaveTextContent(/Answer checker · Advice check.*read like advice/);
+    expect(steps).toHaveTextContent(/Answer checker · Checked before it was shown.*read like advice/);
     expect(steps).toHaveTextContent(/records that match the question; the rest stayed here/);
     // The device's own search is behind its own toggle, without a second trace in view.
     expect(within(region).queryAllByRole('list', { name: 'Steps that ran' })).toHaveLength(1);

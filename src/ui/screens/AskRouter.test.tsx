@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_UNAVAILABLE } from '../../contract/askRouter';
+import { generalAnswerFrom } from '../../contract/assistant';
 import { IDS } from '../../contract/fixtures/sampleCase';
 import type { CareVaultServices } from '../../contract/services';
 import { ServiceError, type AssistantAnswer } from '../../contract/types';
@@ -245,6 +246,62 @@ describe('Ask: general questions', () => {
     const region = await screen.findByRole('region', { name: 'General answer' });
     expect(await within(region).findByText(/^Gemini isn’t set up on this server\./)).toBeInTheDocument();
     expect(within(region).getByRole('region', { name: 'General information' })).toHaveTextContent('HbA1c');
+  });
+});
+
+describe('Ask: the answer checker', () => {
+  const guard = { restore: (t: string) => t, masked: {} };
+
+  it('shows the library, not Gemini’s words, when the answer names no source', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    localStorage.setItem(PREVIEW_KEYS.general, '1');
+    withSettings(s, { generalAvailable: true });
+    vi.spyOn(s.records, 'askGeneral').mockImplementation(async (_p, q) => generalAnswerFrom(q, { answer: 'HbA1c is a blood test of average sugar.', sources: [] }, guard));
+    await renderAt(s);
+    await askHere('What is HbA1c?');
+    const region = await screen.findByRole('region', { name: 'General answer' });
+    expect(await within(region).findByText(/The answer came without a source, so it is not shown\. Here is what CareVault’s library says\./)).toBeInTheDocument();
+    expect(region).not.toHaveTextContent('average sugar');
+    expect(within(region).getByRole('region', { name: 'General information' })).toHaveTextContent('HbA1c');
+    const trace = await steps(region);
+    expect(trace.filter((t) => /^Answer checker · /.test(t))).toEqual([expect.stringMatching(/Checked before it was shown.*Held back: the answer named no source\./)]);
+  });
+
+  it('holds back a dose in a general answer and sends the family to a doctor or pharmacist', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    localStorage.setItem(PREVIEW_KEYS.general, '1');
+    withSettings(s, { generalAvailable: true });
+    vi.spyOn(s.records, 'askGeneral').mockImplementation(async (_p, q) => generalAnswerFrom(q, { answer: 'It is usually treated with 500 mg twice daily.', sources: ['NHS'] }, guard));
+    await renderAt(s);
+    await askHere('What causes high blood pressure?');
+    const region = await screen.findByRole('region', { name: 'General answer' });
+    expect(await within(region).findByText(/gave a dose or how often to take a medicine, so it is not shown\. A doctor or pharmacist can answer this\./)).toBeInTheDocument();
+    expect(region).not.toHaveTextContent('500 mg');
+    expect(JSON.stringify(await steps(region))).not.toMatch(/500 mg|twice daily/);
+  });
+
+  it('shows the records found, not the model’s words, when the server’s answer cites no record it was given', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    localStorage.setItem(PREVIEW_KEYS.records, '1');
+    const real = await s.records.askAssistant(IDS.ramesh, 'How is Amlodipine taken?');
+    vi.spyOn(s.records, 'askAssistant').mockResolvedValue({ ...real, text: '', withheld: false, checked: { ok: false, reason: 'not_cited', cites: 0 } });
+    await renderAt(s);
+    await askHere('How is Amlodipine taken?');
+    const region = await screen.findByRole('region', { name: 'Assistant' });
+    expect(await within(region).findByText(/The records don’t say this clearly, so the model’s words are not shown/)).toBeInTheDocument();
+    expect(within(region).getByRole('list', { name: 'What the prescriptions say' })).toHaveTextContent('Amlodipine 10 mg');
+    const trace = await steps(region);
+    expect(trace.filter((t) => /^Answer checker · /.test(t))).toEqual([expect.stringMatching(/cited no record it was given/)]);
+  });
+
+  it('checks the library’s cards too, as one step in the trace', async () => {
+    await renderAt(make());
+    await askHere('What is HbA1c?');
+    const trace = await steps(screen.getByRole('region', { name: 'Answer' }));
+    expect(trace.filter((t) => /^Answer checker · /.test(t))).toEqual([expect.stringMatching(/1 library card checked: no advice, no dose and no diagnosis/)]);
   });
 });
 

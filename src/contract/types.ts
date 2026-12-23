@@ -2,6 +2,7 @@
 // FROZEN after Phase 0. Copied from docs/specs/00-overview.spec.md, section 8; change only
 // through docs/contract-requests-<side>.md. The v1 contract is in ./legacy until the merge checkpoint.
 
+import type { CheckSummary } from './answerCheck';
 import type { AnsweredBy, MaskCounts, ServerRoute } from './askCloud';
 
 export type ID = string;            // crypto.randomUUID()
@@ -614,8 +615,11 @@ export interface AskAnswer {
   otherProfile?: { id: ID; name: string };
   /** The values of a test the question names (contract/askLabs.ts). */
   labs?: AskLabValues;
-  /** General information about the tests the question names, from the bundled library. */
-  library?: { cards: LibraryCard[] };
+  /**
+   * General information about the tests the question names, from the bundled library. Every card
+   * has passed the answer check (contract/answerCheck.ts); held: how many did not, and are not shown.
+   */
+  library?: { cards: LibraryCard[]; held?: number };
 }
 
 /** What a test is, in plain words, from a named public source. Never about a person's own result. */
@@ -653,7 +657,9 @@ export interface AskLabValues {
 export interface AssistantAnswer {
   question: string;
   text: string;                     // the model's short answer; '' when withheld
-  withheld: boolean;                // the model's words read as advice to change a medicine, so they are not shown
+  withheld: boolean;                // the model's words read as advice, a dose or a judgement, so they are not shown
+  /** The answer check (contract/answerCheck.ts): passed, or why the words are not shown. Never the words. */
+  checked?: CheckSummary;
   quotes: {
     medicineId: ID | null;
     productName: string;
