@@ -1,6 +1,7 @@
 // Home: what to give today and what needs doing. From the top: a small passport card with today's
 // medicines by time (the week grid's data, for the device's date), adding a record, one short list
 // of what needs an answer (one line and one action each), and the history, folded.
+import { FeatureLinks } from '../features/FeatureLinks';
 import {
   ArrowRight, CalendarDays, ChevronRight, CircleAlert, Clock3, ClockAlert, History,
   Moon, Pill as PillIcon, Plus, Sun, Sunrise, TriangleAlert,
@@ -171,6 +172,7 @@ export function HomeScreen() {
             <Link to="/records" className={cx(textLink, 'mt-2')}>All records<ChevronRight aria-hidden className="size-5" /></Link>
           </Fold>
         </div>
+        <FeatureLinks />
       </div>
 
       <AssignDialog key={assigning?.id ?? 'none'} item={assigning} onClose={() => setAssigning(null)} />
