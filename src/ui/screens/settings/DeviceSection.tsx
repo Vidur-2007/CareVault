@@ -1,5 +1,6 @@
 // This device: whether the browser keeps the records, and deleting one person or everything. A
 // deletion turns the share links off first; when that cannot be done, the user chooses what to do.
+import { forgetFeatureData } from '../../features/forget';
 import { HardDrive, Trash2 } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router';
@@ -44,6 +45,7 @@ export function DeviceSection() {
       const opts = { leaveLinks: linksLeft };
       if (person) await services.profiles.remove(person.id, opts);
       else await services.device.eraseAll(opts);
+      forgetFeatureData(person ? person.id : null);
       setTarget(null);
       toast.show({ message: person ? `${person.name} and their records were deleted from this device.` : 'Everything was deleted from this device.', tone: 'success' });
       // Never slide silently onto another person's records: the next one is chosen.

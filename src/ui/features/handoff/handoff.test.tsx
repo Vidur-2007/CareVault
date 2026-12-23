@@ -173,3 +173,19 @@ describe('withoutOtherNames', () => {
       .toBe(`${OTHER_PERSON} and ${OTHER_PERSON}; Ramesh Iyer; Iyer family; Lakshmiji`);
   });
 });
+
+describe('forgetting the notes', () => {
+  it('removes one profile’s notes, or every profile’s, and nothing else', async () => {
+    const { forgetNotes, notesKey, writeNotes } = await import('./notes');
+    const { forgetFeatureData } = await import('../forget');
+    localStorage.setItem('carevault.other', 'keep');
+    writeNotes('a', 'note a');
+    writeNotes('b', 'note b');
+    forgetNotes('a');
+    expect(localStorage.getItem(notesKey('a'))).toBeNull();
+    expect(localStorage.getItem(notesKey('b'))).toBe('note b');
+    forgetFeatureData(null);
+    expect(localStorage.getItem(notesKey('b'))).toBeNull();
+    expect(localStorage.getItem('carevault.other')).toBe('keep');
+  });
+});

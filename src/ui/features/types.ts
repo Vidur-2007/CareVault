@@ -26,4 +26,10 @@ export interface FeatureModule {
    * a tour bar). It must render nothing when it has nothing to show.
    */
   overlay?: ComponentType;
+  /**
+   * Removes what the module keeps in this browser outside the records (e.g. localStorage) for one
+   * profile, or for every profile when profileId is null. Called when a profile is deleted or the
+   * device is erased.
+   */
+  forget?: (profileId: string | null) => void;
 }
