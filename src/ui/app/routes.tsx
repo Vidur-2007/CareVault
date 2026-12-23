@@ -44,6 +44,7 @@ export const routes: RouteObject[] = [
         element: <AppShell />,
         children: [
           { path: '/', element: screen(() => import('../screens/HomeScreen'), (m) => m.HomeScreen) },
+          { path: '/doses', element: screen(() => import('../screens/DosesScreen'), (m) => m.DosesScreen) },
           { path: '/settings', element: screen(() => import('../screens/SettingsScreen'), (m) => m.SettingsScreen) },
           { path: '/settings/activity', element: screen(() => import('../screens/PrivacyActivityScreen'), (m) => m.PrivacyActivityScreen) },
           { path: '/records', element: screen(() => import('../screens/RecordsScreen'), (m) => m.RecordsScreen) },

@@ -40,6 +40,8 @@ export interface MockState {
   health: T.HealthEntry[];
   visits: T.Visit[];
   labResults: T.LabResult[];
+  doseLogs: T.DoseLog[];
+  supplies: T.MedicineSupply[];
   proposals: StoredProposal[];
   snapshots: T.PassportSnapshot[];
   shares: StoredShare[];
@@ -61,7 +63,7 @@ export interface MockCtx {
 export function emptyState(): MockState {
   return {
     profiles: [], prescribers: [], documents: [], files: new Map(), fileNames: new Map(), lines: [], evidence: [],
-    savedInput: new Map(), routine: [], events: [], health: [], visits: [], labResults: [], proposals: [], snapshots: [], shares: [],
+    savedInput: new Map(), routine: [], events: [], health: [], visits: [], labResults: [], doseLogs: [], supplies: [], proposals: [], snapshots: [], shares: [],
     revisions: new Map(), settings: { cloudReadingAllowed: false, assistantAllowed: false, cloudCodeSaved: false, lastBackupAt: null }, gmail: { connected: false, imported: new Set() },
   };
 }

@@ -26,6 +26,7 @@ Collect a record → read it on the device → you check what matters
 - **Emergency card.** Name, age, blood group, emergency contact, allergies, medicines, conditions and doctors on one small card that opens without a connection. Its QR code, when there is one, opens the latest saved passport through an active share link.
 - **Record completeness.** Ten plain checks on what has been recorded (allergies, emergency contact, blood group, how often each medicine is taken, values waiting for a check, undated or unfiled records, a recent result, the next visit), each with a link to fix it.
 - **Compare prescriptions.** Any prescription beside the same doctor's previous one (or any other): medicines changed, added, no longer listed or the same, with exactly what changed. It shows what was printed and never changes the routine.
+- **Doses and refills.** Each dose logged as taken, late or skipped; tablets left, the run-out date and the expiry date; optional reminders that never show a medicine's name.
 - **Discharge mode.** A discharge summary's medicines beside the list before admission and, if a record lists them, the medicines given in hospital: what was started, stopped and changed. It never changes the routine.
 - **Medical journey.** Records, medicine changes, results from paper reports, saved passports and the next visit in one timeline by month; anything without a date is listed apart with the reason.
 - **Possible conflicts.** Places where two sources disagree: the same medicine recorded twice with different strengths, two doctors writing the same medicine differently, two values for one test on one day, or one report filed twice. Both sources are shown; you decide.
@@ -105,6 +106,14 @@ Nobody is locked out of their own records: "Forgot the passphrase?" on the lock 
 ### Privacy activity
 
 Settings › Privacy activity ("What left this device") lists each time something was sent off the device: Ask (how many records, to which model), cloud reading (how many page images), share links made (with their expiry and whether they open once) and opened, and Gmail imports. Failed requests are listed too, since what was sent may still have reached the server. The list is kept on the device only and holds the time, whose records and counts: never a medical value, a question, record text, a file name, a link key, a token or a code ([src/contract/activity.ts](src/contract/activity.ts) builds every entry from those fields alone). Deleting a person deletes their lines; the list can also be cleared.
+
+### Doses and refills
+
+**Doses** (from Home, under today's medicines) logs each dose of a day as *taken*, *taken late* or *skipped*, for today and the six days before. A dose at a set time is one answer per medicine, day and time; pressing the same answer again clears it. Medicines taken only when needed are logged each time. A summary shows the last 7 days for each medicine: due, taken, late, skipped and not logged. Logging never changes the medicine list.
+
+Each medicine's page has **At home**: how many are left, the day they were counted and the expiry date on the pack. From these it estimates what is left today and the day of the last one, assuming it is taken as scheduled (and one each time when the instruction does not say). It marks **Refill soon** within 7 days of running out, and **Expires soon** or **Expired** within 30 days of the printed date. Doses and counts are stored on the device in their own tables, go into backups, and are deleted with the person.
+
+**Dose reminders** (Settings) are off until turned on, and turning them on asks the browser for permission. When a set time comes (times can be changed) and a medicine due then has no dose logged, a notification says only "A dose is due. After breakfast. Open CareVault to see which and log it." It never shows a medicine's or the person's name, so nothing private appears on a lock screen. There is no push server: reminders come only while CareVault is open in a tab or as an installed app. Caregiver alerts on another device would need syncing records, and are left out.
 
 ### Discharge mode
 

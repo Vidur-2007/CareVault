@@ -79,6 +79,20 @@ export interface CareVaultServices {
     ingredientTotals(profileId: T.ID): Promise<T.IngredientTotal[]>;
   };
 
+  // What the family records about each dose, and what is left at home (contract/doses.ts).
+  // Nothing here changes the medicine list.
+  doses: {
+    // The doses logged for the profile from one day to another, inclusive; oldest first.
+    list(profileId: T.ID, from: T.ISODate, to: T.ISODate): Promise<T.DoseLog[]>;
+    // Logs a dose of a medicine of the list. A dose at a set time replaces the earlier log of the
+    // same medicine, day and time; doses taken when needed are each kept. Not for a day after today.
+    log(medicineId: T.ID, input: { day: T.ISODate; slot: T.DoseSlot; status: T.DoseStatus }): Promise<T.DoseLog>;
+    remove(logId: T.ID): Promise<void>;
+    supplies(profileId: T.ID): Promise<T.MedicineSupply[]>;
+    // How many are left, the day they were counted (today when absent) and the expiry date.
+    setSupply(medicineId: T.ID, input: { unitsLeft: number | null; countedOn?: T.ISODate | null; expiresOn: T.ISODate | null }): Promise<T.MedicineSupply>;
+  };
+
   health: {
     list(profileId: T.ID): Promise<T.HealthEntry[]>;
     add(profileId: T.ID, input: Omit<T.HealthEntry, 'id' | 'profileId' | 'recordedAt'>): Promise<T.HealthEntry>;
