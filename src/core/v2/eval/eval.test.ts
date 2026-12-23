@@ -12,9 +12,9 @@ import { runEval, type EvalResults } from './runEval';
 //  only ever shrink, to [] (no record question goes to Gemini).
 const KNOWN_RECORD_TO_GEMINI: string[] = ['rec-76'];
 
-// Masking recall floors, in percent, just under the measured values (ID numbers 77.3% with every
-// PAN-style number missed; phones 96.4%; Aadhaar-style 90.9%).
-const FLOOR = { id: 77, phone: 96, aadhaar: 90 };
+// Masking recall floors, in percent, just under the measured values (every planted identifier in
+// scope masked: ID numbers, phones and Aadhaar-style numbers 100%).
+const FLOOR = { id: 99, phone: 99, aadhaar: 99, inScope: 99 };
 
 let r: EvalResults;
 beforeAll(async () => {
@@ -28,10 +28,11 @@ describe('Ask evaluation (synthetic sets)', () => {
     expect(r.routing.recordToGemini).toBe(KNOWN_RECORD_TO_GEMINI.length);
   });
 
-  it('masks ID numbers and phone numbers at least as well as measured', () => {
+  it('masks ID numbers, phone numbers and everything in scope at least as well as measured', () => {
     expect(r.masking.recallByKind.id.pct).toBeGreaterThanOrEqual(FLOOR.id);
     expect(r.masking.recallByKind.phone.pct).toBeGreaterThanOrEqual(FLOOR.phone);
     expect(r.masking.recallBySub['id/aadhaar'].pct).toBeGreaterThanOrEqual(FLOOR.aadhaar);
+    expect(r.masking.recallInScope.pct).toBeGreaterThanOrEqual(FLOOR.inScope);
   });
 
   it('uses sets of the promised size', () => {
