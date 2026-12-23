@@ -474,7 +474,7 @@ export function GeneralAssistant({ profileId, question, decision, guardMs, libra
 
 /** A web address as a link that sends nothing with it, or the source's name as written. */
 function Source({ text }: { text: string }) {
-  let url: URL | null = null;
+  let url: URL | null;
   try {
     url = /^https:\/\//i.test(text) ? new URL(text) : null;
   } catch {
