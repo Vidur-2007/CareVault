@@ -58,7 +58,7 @@ export function PrivacyActivityScreen() {
             <div className="flex flex-col gap-6">
               {[...days].map(([day, entries]) => (
                 <section key={day} aria-labelledby={`day-${day}`}>
-                  <h2 id={`day-${day}`} className="text-[15px] font-semibold uppercase tracking-wide text-ink-3">{formatLongDate(entries[0].at)}</h2>
+                  <h2 id={`day-${day}`} className="text-[length:calc(15px*var(--text-scale))] font-semibold uppercase tracking-wide text-ink-3">{formatLongDate(entries[0].at)}</h2>
                   <ul className="mt-2 flex flex-col gap-2">
                     {entries.map((e) => {
                       const { title, detail } = activityText(e, formatLocalDateTime);

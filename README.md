@@ -27,6 +27,7 @@ Collect a record → read it on the device → you check what matters
 - **Record completeness.** Ten plain checks on what has been recorded (allergies, emergency contact, blood group, how often each medicine is taken, values waiting for a check, undated or unfiled records, a recent result, the next visit), each with a link to fix it.
 - **Compare prescriptions.** Any prescription beside the same doctor's previous one (or any other): medicines changed, added, no longer listed or the same, with exactly what changed. It shows what was printed and never changes the routine.
 - **Doses and refills.** Each dose logged as taken, late or skipped; tablets left, the run-out date and the expiry date; optional reminders that never show a medicine's name.
+- **Large text and read aloud.** Text in three sizes, and the day's medicines read aloud with the browser's own voice.
 - **Discharge mode.** A discharge summary's medicines beside the list before admission and, if a record lists them, the medicines given in hospital: what was started, stopped and changed. It never changes the routine.
 - **Medical journey.** Records, medicine changes, results from paper reports, saved passports and the next visit in one timeline by month; anything without a date is listed apart with the reason.
 - **Possible conflicts.** Places where two sources disagree: the same medicine recorded twice with different strengths, two doctors writing the same medicine differently, two values for one test on one day, or one report filed twice. Both sources are shown; you decide.
@@ -114,6 +115,12 @@ Settings › Privacy activity ("What left this device") lists each time somethin
 Each medicine's page has **At home**: how many are left, the day they were counted and the expiry date on the pack. From these it estimates what is left today and the day of the last one, assuming it is taken as scheduled (and one each time when the instruction does not say). It marks **Refill soon** within 7 days of running out, and **Expires soon** or **Expired** within 30 days of the printed date. Doses and counts are stored on the device in their own tables, go into backups, and are deleted with the person.
 
 **Dose reminders** (Settings) are off until turned on, and turning them on asks the browser for permission. When a set time comes (times can be changed) and a medicine due then has no dose logged, a notification says only "A dose is due. After breakfast. Open CareVault to see which and log it." It never shows a medicine's or the person's name, so nothing private appears on a lock screen. There is no push server: reminders come only while CareVault is open in a tab or as an installed app. Caregiver alerts on another device would need syncing records, and are left out.
+
+### Large text and read aloud
+
+**Settings › Display** sets the text size: *Standard*, *Large* (15% larger) or *Larger* (30% larger). Every text size in the app (except the chart labels and the logo) is a multiple of one value (`--text-scale` in `src/ui/styles/index.css`), so all pages grow together while spacing and the layout stay as they are. The choice is kept in this browser and applies before the first paint; the printed passport keeps its usual size.
+
+**Read aloud** on Home's today's medicines and on the Doses page reads the day: each time, then each medicine due with its amount, and on the Doses page what was logged ("Metformin 500 mg, 1 tablet, taken late"). It uses the browser's built-in speech (the Web Speech API); CareVault sends nothing for it, though some browsers use an online voice of their own. In a browser without speech the button is not shown and Settings says so. The screens are in English only: machine-translated Hindi, Telugu or Tamil screens are left out, because a wrong translation of a medicine instruction is worse than none.
 
 ### Discharge mode
 

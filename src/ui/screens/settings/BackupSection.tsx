@@ -73,7 +73,7 @@ export function BackupSection({ today }: { today: string }) {
 
       <div className="mt-6 grid gap-8 wide:grid-cols-2">
         <form noValidate onSubmit={doExport} aria-labelledby="export-title" className="flex flex-col gap-4">
-          <h3 id="export-title" className="text-[18px]">
+          <h3 id="export-title" className="text-[length:calc(18px*var(--text-scale))]">
             Save a backup
           </h3>
           <Field

@@ -118,7 +118,7 @@ function EmergencyOnLock() {
   return (
     <section aria-labelledby="lock-emergency-title" className="rounded-card border-2 border-red-line bg-surface p-5 shadow-card">
       <h2 id="lock-emergency-title" className="text-secondary font-semibold uppercase tracking-wide text-red-ink">Emergency information</h2>
-      <p className="mt-1 text-[22px] font-semibold leading-tight text-ink">{profile.name}{age !== null ? `, ${age}` : ''}</p>
+      <p className="mt-1 text-[length:calc(22px*var(--text-scale))] font-semibold leading-tight text-ink">{profile.name}{age !== null ? `, ${age}` : ''}</p>
       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
         <div>
           <dt className="text-secondary font-semibold text-ink-3">Blood group</dt>

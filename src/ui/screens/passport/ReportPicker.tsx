@@ -26,7 +26,7 @@ export function ReportPicker({ reports, chosen, onChange, size, visitAt }: Repor
   return (
     <section aria-labelledby="share-reports-title">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 id="share-reports-title" className="text-[17px]">Reports to include</h3>
+        <h3 id="share-reports-title" className="text-[length:calc(17px*var(--text-scale))]">Reports to include</h3>
         {reports.length > 0 && (
           <span className="flex gap-3 text-secondary">
             <button type="button" className="min-h-11 font-semibold text-ink underline underline-offset-4" onClick={() => onChange(reports.map((r) => r.id))}>All</button>

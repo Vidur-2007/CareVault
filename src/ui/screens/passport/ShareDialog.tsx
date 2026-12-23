@@ -110,7 +110,7 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
           <>
             {snapshot && (
               <section aria-labelledby="share-contents-title">
-                <h3 id="share-contents-title" className="text-[17px]">What the link shows</h3>
+                <h3 id="share-contents-title" className="text-[length:calc(17px*var(--text-scale))]">What the link shows</h3>
                 <dl className="mt-2 max-h-72 overflow-y-auto rounded-panel border border-line px-4 py-2" tabIndex={0} aria-labelledby="share-contents-title">
                   {sharedContents(snapshot.passport, ids.length).map((c) => (
                     <div key={c.label} className="border-b border-line py-2 last:border-0 sm:grid sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-3">
@@ -196,7 +196,7 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
 
         {others.length > 0 && (
           <section aria-labelledby="snapshot-links-title" className="border-t border-line pt-5">
-            <h3 id="snapshot-links-title" className="text-[17px]">Other active links to this passport</h3>
+            <h3 id="snapshot-links-title" className="text-[length:calc(17px*var(--text-scale))]">Other active links to this passport</h3>
             <ul className="mt-3 flex flex-col gap-2">
               {others.map((l) => (
                 <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 rounded-panel bg-surface-muted px-4 py-2">

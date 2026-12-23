@@ -158,7 +158,7 @@ export function RecordDetailScreen() {
             onClick={() => void star.run(!d.starred)}
             disabled={star.pending}
             className={cx(
-              'inline-flex min-h-12 items-center gap-2 rounded-button border px-4 text-[15px] font-semibold transition-colors disabled:opacity-60',
+              'inline-flex min-h-12 items-center gap-2 rounded-button border px-4 text-[length:calc(15px*var(--text-scale))] font-semibold transition-colors disabled:opacity-60',
               d.starred ? 'border-amber-ink/50 bg-amber-tint text-amber-ink' : 'border-line-strong/70 bg-surface text-teal-ink shadow-card hover:border-teal hover:bg-surface-muted',
             )}
           >

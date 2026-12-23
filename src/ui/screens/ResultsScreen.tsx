@@ -97,8 +97,8 @@ function SeriesCard({ series: s, today, titleOf }: { series: Series; today: stri
         </h2>
         {where && where !== 'within' && <Pill tone="amber">{where === 'above' ? 'Above printed range' : 'Below printed range'}</Pill>}
       </div>
-      <p className="mt-2 text-[28px] font-semibold leading-tight text-ink">
-        {formatResult(s.latest)} <span className="text-[18px] font-normal text-ink-2">{s.unit}</span>
+      <p className="mt-2 text-[length:calc(28px*var(--text-scale))] font-semibold leading-tight text-ink">
+        {formatResult(s.latest)} <span className="text-[length:calc(18px*var(--text-scale))] font-normal text-ink-2">{s.unit}</span>
       </p>
       <p className="text-ink-2">{lastMeasured(s.latest.date, today)}</p>
       {change && <p className="text-ink-2">{change}</p>}

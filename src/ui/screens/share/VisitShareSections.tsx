@@ -15,7 +15,7 @@ import { ORIGINALS_NOTE, reportMeta, reportSummary, resultsOf } from './visitSha
 function Part({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="mx-auto mt-8 w-full max-w-[900px] bg-surface px-5 py-8 shadow-card md:rounded-card md:px-12 md:py-10 print:mt-4 print:break-before-page print:p-0 print:shadow-none">
-      <h2 id={id} className="text-page-sm md:text-[30px] print:text-[16pt]">{title}</h2>
+      <h2 id={id} className="text-page-sm md:text-[length:calc(30px*var(--text-scale))] print:text-[16pt]">{title}</h2>
       <div className="mt-4 text-ink-2">{children}</div>
     </section>
   );
@@ -24,7 +24,7 @@ function Part({ id, title, children }: { id: string; title: string; children: Re
 function Sub({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="mt-6 break-inside-avoid first:mt-0">
-      <h3 className="font-sans text-[18px] font-semibold text-ink">{title}</h3>
+      <h3 className="font-sans text-[length:calc(18px*var(--text-scale))] font-semibold text-ink">{title}</h3>
       <div className="mt-2">{children}</div>
     </div>
   );
@@ -189,7 +189,7 @@ function TrendCard({ series: s, titleOf }: { series: Series; titleOf: (id: strin
   const change = changeText(s);
   return (
     <article aria-labelledby={id}>
-      <h3 id={id} className="font-sans text-[18px] font-semibold text-ink">
+      <h3 id={id} className="font-sans text-[length:calc(18px*var(--text-scale))] font-semibold text-ink">
         {s.analyte}
         {s.otherUnits.length > 0 && <span className="text-secondary font-normal text-ink-3"> · in {s.unit}</span>}
       </h3>

@@ -8,6 +8,7 @@ import { SLOT_LABEL } from '../../contract/schedule';
 import type { DoseLog, DoseSlot, DoseStatus, ISODate, RoutineMedicine } from '../../contract/types';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
+import { ReadAloudButton } from '../components/ReadAloudButton';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { SkeletonList } from '../components/Skeleton';
 import { useProfile } from '../hooks/useContexts';
@@ -16,6 +17,7 @@ import { useServiceAction } from '../hooks/useServiceAction';
 import { useServiceQuery } from '../hooks/useServiceQuery';
 import { formatWeekdayDate } from '../lib/format';
 import { medicinesOn } from '../lib/medicinesOn';
+import { scheduleSpeech } from '../lib/scheduleSpeech';
 import { currentOrder } from './passport/passportText';
 import { SupplyPills } from './passport/SupplySection';
 import { supplyText } from './passport/supplyText';
@@ -62,7 +64,10 @@ export function DosesScreen() {
         </div>
 
         <section aria-labelledby="doses-day-title" className="flex flex-col gap-4">
-          <h2 id="doses-day-title" className="font-sans text-card-sm font-semibold">{day === today ? 'Today' : formatWeekdayDate(day)}</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="doses-day-title" className="font-sans text-card-sm font-semibold">{day === today ? 'Today' : formatWeekdayDate(day)}</h2>
+            <ReadAloudButton lines={() => scheduleSpeech(`${day === today ? 'Today' : formatWeekdayDate(day)}.`, { slots, asNeeded, unset }, onDay)} />
+          </div>
           {slots.length === 0 && <p className="text-ink-2">No medicine is due at a set time on this day.</p>}
           {slots.map(({ slot, medicines }) => (
             <div key={slot} className="rounded-panel border border-line bg-surface p-4">

@@ -57,7 +57,7 @@ function Section({ id, title, children, tone = 'plain', className }: { id: strin
         className,
       )}
     >
-      <h2 id={id} className="font-sans text-[20px] font-semibold text-ink print:text-[12.5pt]">{title}</h2>
+      <h2 id={id} className="font-sans text-[length:calc(20px*var(--text-scale))] font-semibold text-ink print:text-[12.5pt]">{title}</h2>
       <div className="mt-3 print:mt-1.5">{children}</div>
     </section>
   );
@@ -93,7 +93,7 @@ export function PassportView({ passport: p, revision, qr, headingLevel = 1, pape
       <header className="flex items-start justify-between gap-6">
         <div className="min-w-0">
           <Logo small />
-          <Title id="passport-title" className="mt-4 text-page-sm md:text-[36px] md:leading-tight print:mt-2 print:text-[20pt]">
+          <Title id="passport-title" className="mt-4 text-page-sm md:text-[length:calc(36px*var(--text-scale))] md:leading-tight print:mt-2 print:text-[20pt]">
             Health passport
           </Title>
           <p className="mt-1 font-semibold text-ink-3">{meta}</p>
@@ -111,7 +111,7 @@ export function PassportView({ passport: p, revision, qr, headingLevel = 1, pape
         ].map(([label, value]) => (
           <div key={label}>
             <dt className="text-secondary font-semibold text-ink-3 print:text-[8.5pt]">{label}</dt>
-            <dd className="mt-1 text-[17px] font-semibold text-ink print:text-[11pt]">{value}</dd>
+            <dd className="mt-1 text-[length:calc(17px*var(--text-scale))] font-semibold text-ink print:text-[11pt]">{value}</dd>
           </div>
         ))}
       </dl>

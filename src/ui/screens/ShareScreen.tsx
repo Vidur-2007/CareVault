@@ -27,7 +27,7 @@ function StateMessage({ icon, title, children }: { icon: ReactNode; title: strin
       <header><Logo /></header>
       <main className="mt-10 rounded-card border border-line bg-surface p-7 shadow-card md:p-10">
         <div className="flex size-14 items-center justify-center rounded-full bg-grey-tint text-ink-2 [&_svg]:size-7">{icon}</div>
-        <h1 className="mt-5 text-page-sm md:text-[36px]">{title}</h1>
+        <h1 className="mt-5 text-page-sm md:text-[length:calc(36px*var(--text-scale))]">{title}</h1>
         <div className="mt-3 max-w-xl text-ink-2">{children}</div>
       </main>
     </Frame>
