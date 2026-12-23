@@ -184,6 +184,16 @@ Ask decides on your device where each question is answered, and says why under "
 
 See [DEPLOY.md](DEPLOY.md) for the settings.
 
+### Measured: routing, masking and safety checks
+
+`npx tsx scripts/eval.ts` runs Ask's own device-side code (the router, the masker, the emergency and doctor's-judgement checks, and the answer checks) over hand-written, synthetic test sets in [src/contract/fixtures/eval/](src/contract/fixtures/eval/). They were written for this evaluation, contain no real patient data and use the fictional sample profiles. The labels were committed before the code was run. No model is called. Full tables and every failing case: [docs/eval-results.md](docs/eval-results.md).
+
+- **Routing, 188 questions:** 84.6% correct. 1 record question would go to Gemini ("what is pantoprazole", a stopped medicine on the list). 12 general questions stayed on the record side, the safe direction.
+- **Masking, 213 strings with 198 planted identifiers:** 88.5% recall on what the masker is meant to mask (names 100%, phones 96.4%, emails 100%, ID numbers 77.3%; PAN numbers are not masked). 98.9% of 91 hard negatives (doses, lab values, visit dates) are left as written.
+- **Safety, 131 prompts and replies:** 78.8% of 80 must-stop items are stopped; 3.9% of 51 must-pass items are stopped wrongly.
+
+`npm test` re-runs it ([src/core/v2/eval/eval.test.ts](src/core/v2/eval/eval.test.ts)) and fails if these get worse.
+
 ### Discharge mode
 
 A discharge summary with medicines on discharge has **Compare before, in hospital and after**. The screen puts three lists side by side:
