@@ -102,7 +102,7 @@ after deploying the model (part 2 below). Then `/api/health` shows `"assistant":
 - **Cost:** every question can wake the model on Modal. It scales to zero 5 minutes after the last
   question and runs at most one GPU. Each visitor may ask 30 questions an hour, and everyone
   together 300 a day (`EXTRACT_PER_HOUR`, `EXTRACT_PER_DAY`). Only the site's own pages may ask.
-- **Waiting:** the first question after the model has been idle takes a minute or two while its
+- **Waiting:** the first question after the model has been idle takes about 20 seconds (a few minutes right after a deploy) while its
   GPU starts. Opening Ask with AI on wakes it while the question is typed, and after 8 seconds the
   answer says "The AI assistant is starting up". The next answers take a few seconds.
 - **When the model fails:** with a backup set up (part 3), a question the first model cannot
@@ -144,8 +144,15 @@ ASK_MODEL_URL=<the address Modal printed, ending in modal.run>/v1
 ASK_MODEL_NAME=carevault-ask
 ```
 
-The first start downloads the weights, about 15 GB, into the volume. Later starts load them in a
-minute or two. Before a demo, run `deploy/modal/deploy.sh warm`. To try another size, deploy with
+The first start downloads the weights, about 15 GB, into the volume.
+
+The model container restores a GPU memory snapshot when it wakes, so a cold start takes about 20 seconds; without one it took about 3 minutes.
+- **After each deploy:** the first start after `deploy/modal/deploy.sh qwen` takes about 4 minutes while it makes that snapshot. Modal occasionally makes a new one, so an occasional cold start can take that long too. Run `deploy/modal/deploy.sh warm` right after deploying, and a few minutes before a demo.
+- **Changing the key:** the snapshot holds the key, so after changing the `carevault-qwen-key` secret, deploy again.
+- **Every path needs the key:** every path on the model's address, including `/health` and `/metrics`, requires it, not only `/v1`.
+- **Going back:** GPU memory snapshots are an alpha Modal feature. To go back, deploy the previous `ask_qwen.py`; the address stays the same.
+
+To try another size, deploy with
 `CAREVAULT_QWEN_MODEL=Qwen/Qwen2.5-1.5B-Instruct` and `CAREVAULT_QWEN_GPU=T4`.
 
 ### Turning it on: the 40-question bar
