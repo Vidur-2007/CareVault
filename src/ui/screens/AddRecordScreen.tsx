@@ -1,4 +1,4 @@
-// Add a record, UI spec 4.4: one flow for camera, file and Gmail. The original is saved first
+// Add a record, UI spec 4.4: one flow for the camera and a chosen file. The original is saved first
 // (documents.add), so leaving at any later step keeps it as "Not added yet".
 //   capture → saved (duplicate?) → reading (consent? locked?) → details → check the values →
 //   prescription: save prescription | pack photo: add to the routine? | other: file it → done
@@ -37,14 +37,12 @@ import { CheckValues } from './records/CheckValues';
 import { CaptureStep } from './records/add/CaptureStep';
 import { DetailsStep } from './records/add/DetailsStep';
 import type { DetailsNotice } from './records/add/DetailsStep';
-import { GmailStep } from './records/add/GmailStep';
 
 type Added = { record: DocumentRecord; duplicate: DuplicateInfo | null };
 type After = 'prescription' | 'pack' | 'file';
 
 type Step =
   | { name: 'capture' }
-  | { name: 'gmail' }
   | { name: 'saving' }
   | { name: 'duplicate'; added: Added }
   | { name: 'reading'; record: DocumentRecord; cloud: boolean }
@@ -72,8 +70,7 @@ export function AddRecordScreen() {
   const they = pronounsFor(profile!.relation);
   const [params] = useSearchParams();
 
-  // "Check for new reports" (Home, Settings) arrives with ?from=gmail and opens the Gmail step.
-  const [step, setStep] = useState<Step>(() => (params.get('from') === 'gmail' ? { name: 'gmail' } : { name: 'capture' }));
+  const [step, setStep] = useState<Step>({ name: 'capture' });
   const prescriptionId = step.name === 'prescription' ? step.record.id : null;
   const history = useServiceQuery((s) => s.documents.list(pid), [pid, prescriptionId], { enabled: !!prescriptionId });
   const health = useServiceQuery((s) => s.health.list(pid), [pid]);
@@ -233,10 +230,7 @@ export function AddRecordScreen() {
 
   switch (step.name) {
     case 'capture':
-      body = <CaptureStep retakeTitle={retake?.title ?? null} onFile={(f, s) => void addFile(f, s)} onGmail={() => setStep({ name: 'gmail' })} />;
-      break;
-    case 'gmail':
-      body = <GmailStep onCancel={() => setStep({ name: 'capture' })} onImported={(results) => startNext(results)} />;
+      body = <CaptureStep retakeTitle={retake?.title ?? null} onFile={(f, s) => void addFile(f, s)} />;
       break;
     case 'saving':
       body = <p role="status" className="text-ink-2">Saving the original on this device…</p>;
