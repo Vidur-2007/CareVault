@@ -8,8 +8,10 @@ import { BACKUP_TOO_LARGE, MAX_BACKUP_BYTES } from '../../../contract/review';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Field } from '../../components/Field';
 import { FileDrop } from '../../components/FileDrop';
+import { forgetFeatureData } from '../../features/forget';
 import { toServiceError } from '../../hooks/toServiceError';
 import { useServices, useToast } from '../../hooks/useContexts';
+import { forgetLocalData } from './forgetLocal';
 
 export function RestoreForm({ onRestored, emptyDevice = false }: { onRestored: () => void; emptyDevice?: boolean }) {
   const Title = emptyDevice ? 'h1' : 'h3';
@@ -21,11 +23,25 @@ export function RestoreForm({ onRestored, emptyDevice = false }: { onRestored: (
   const [confirming, setConfirming] = useState(false);
   const [importing, setImporting] = useState(false);
 
+  // Who is on this device now, with their records' ids, read before the restore replaces them.
+  const peopleNow = async () => {
+    const profiles = await services.profiles.list().catch(() => []);
+    return Promise.all(profiles.map(async (p) => ({ id: p.id, documentIds: await services.documents.list(p.id).then((ds) => ds.map((d) => d.id), () => []) })));
+  };
+
   const doImport = async () => {
     if (!file) return;
     setImporting(true);
     try {
+      const before = await peopleNow();
       await services.backup.import(file, importPass);
+      // What this browser kept outside the records about anyone the backup does not hold (home
+      // readings, handover notes, held review choices) goes too, as when they are deleted.
+      const after = await services.profiles.list().then((ps) => new Set(ps.map((p) => p.id)), () => null);
+      for (const gone of after ? before.filter((p) => !after.has(p.id)) : []) {
+        forgetFeatureData(gone.id);
+        forgetLocalData(gone.id, gone.documentIds);
+      }
       setConfirming(false);
       setFile(null);
       setImportPass('');

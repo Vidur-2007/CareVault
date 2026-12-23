@@ -359,6 +359,33 @@ describe('Settings', () => {
     await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
   });
 
+  it('restoring a backup without a person forgets what this browser kept about them, and keeps the rest', async () => {
+    const old = make();
+    await old.profiles.remove(IDS.lakshmi, { leaveLinks: true });
+    const file = new File([await old.backup.export('a long phrase')], 'carevault.cvbackup');
+    const readings = (pid: string) => `carevault.readings.v1.${pid}`;
+    const notes = (pid: string) => `carevault.handoff.notes.v1.${pid}`;
+    for (const pid of [IDS.ramesh, IDS.lakshmi]) {
+      localStorage.setItem(readings(pid), JSON.stringify([{ id: 'r1', at: '2026-12-01T08:00', weightKg: 60 }]));
+      localStorage.setItem(notes(pid), `Notes about ${pid}`);
+    }
+    try {
+      renderAt('/settings', make());
+      const backup = await screen.findByRole('region', { name: 'Backup' });
+      await userEvent.upload(backup.querySelector<HTMLInputElement>('input[type=file]')!, file, { applyAccept: false });
+      await userEvent.type(within(backup).getByLabelText('Passphrase of the backup'), 'a long phrase');
+      await userEvent.click(within(backup).getByRole('button', { name: 'Restore backup' }));
+      await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Replace and restore' }));
+      expect(await screen.findByText('The backup was restored on this device.')).toBeInTheDocument();
+      expect(localStorage.getItem(readings(IDS.lakshmi))).toBeNull();
+      expect(localStorage.getItem(notes(IDS.lakshmi))).toBeNull();
+      expect(localStorage.getItem(readings(IDS.ramesh))).not.toBeNull();
+      expect(localStorage.getItem(notes(IDS.ramesh))).toBe(`Notes about ${IDS.ramesh}`);
+    } finally {
+      for (const pid of [IDS.ramesh, IDS.lakshmi]) [readings(pid), notes(pid)].forEach((k) => localStorage.removeItem(k));
+    }
+  });
+
   it('shows when the last backup was made, and opens at it from Home', async () => {
     const s = make();
     URL.createObjectURL ??= () => 'blob:x';
