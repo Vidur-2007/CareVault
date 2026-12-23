@@ -174,6 +174,13 @@ export function createApp(options: AppOptions): Hono {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.res.headers.set(name, value);
   });
 
+  // API answers hold answers about records, encrypted passports and revoke tokens: never kept by a
+  // browser, a proxy or a shared computer's cache, errors included.
+  app.use('/api/*', async (c, next) => {
+    await next();
+    c.res.headers.set('cache-control', 'no-store');
+  });
+
   app.use('/api/*', async (c, next) => {
     if (!allow(address(c))) {
       c.header('retry-after', '60');
