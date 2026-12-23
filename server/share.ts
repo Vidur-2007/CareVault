@@ -53,6 +53,10 @@ export interface ShareStore {
 /** The minimum of the Supabase client this file uses, so tests can pass a fake. */
 export type SupabaseLike = Pick<SupabaseClient, 'from'>;
 
+/** Postgres's undefined_column, or the same said in words. */
+const missingColumn = (error: { code?: string; message?: string }) =>
+  error.code === '42703' || /column .* does not exist/i.test(error.message ?? '');
+
 /** How long "the table has no open tracking yet" is believed, so the update is noticed without a restart. */
 const RECHECK_TRACKING_MS = 10 * 60 * 1000;
 
@@ -64,9 +68,13 @@ export function createSupabaseShareStore(client: SupabaseLike, clock: () => numb
     const { error } = await client.from('shares').delete().lt('expires_at', before);
     if (error) throw new Error('Expired shares could not be deleted.');
   };
+  // Only "the column does not exist" means a table made before open-once links. Any other error
+  // (the database waking up, a network blip) says nothing about the table and is not believed: an
+  // open-once link read without its once column would open for everyone.
   const openTracking = async () => {
     if (tracking && (tracking.value || clock() - tracking.at < RECHECK_TRACKING_MS)) return tracking.value;
     const { error } = await client.from('shares').select('once, opened_at').limit(1);
+    if (error && !missingColumn(error)) throw new Error('The share store could not be reached.');
     tracking = { value: !error, at: clock() };
     return tracking.value;
   };

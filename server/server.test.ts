@@ -9,7 +9,7 @@ import { createSupabaseShareStore, hashToken, MAX_CIPHERTEXT_CHARS, shareRoutes,
 function fakeSupabase(rows: ShareRow[] = [], { tracking = true } = {}) {
   let failing = false;
   // A table made before open-once links has no once or opened_at column.
-  const missing = (columns = '') => (!tracking && /\b(once|opened_at)\b/.test(columns) ? { message: 'column shares.once does not exist' } : null);
+  const missing = (columns = '') => (!tracking && /\b(once|opened_at)\b/.test(columns) ? { code: '42703', message: 'column shares.once does not exist' } : null);
   let nextId = 0;
   const uuid = () => `00000000-0000-4000-8000-${String((nextId += 1)).padStart(12, '0')}`;
   const error = () => (failing ? { message: 'database is down' } : null);
@@ -34,7 +34,12 @@ function fakeSupabase(rows: ShareRow[] = [], { tracking = true } = {}) {
         select(columns = '') {
           return {
             eq: (_column: string, id: string) => ({
-              maybeSingle: async () => ({ data: failing || missing(columns) ? null : (rows.find((r) => r.id === id) ?? null), error: error() ?? missing(columns) }),
+              maybeSingle: async () => {
+                const row = failing || missing(columns) ? null : (rows.find((r) => r.id === id) ?? null);
+                // Only the columns asked for, as Supabase answers.
+                const picked = row && Object.fromEntries(columns.split(',').map((c) => c.trim()).filter((c) => c in row).map((c) => [c, row[c as keyof ShareRow]]));
+                return { data: picked, error: error() ?? missing(columns) };
+              },
             }),
             limit: async () => ({ data: failing || missing(columns) ? null : rows.slice(0, 1), error: error() ?? missing(columns) }),
           };
@@ -207,6 +212,25 @@ describe('share routes', () => {
     expect((await json('GET', `/api/share/${id}`)).status).toBe(200);
     expect((await json('GET', `/api/share/${id}`)).status).toBe(200);
     expect(await (await json('GET', `/api/share/${id}/status`, undefined, { 'x-revoke-token': revokeToken })).json()).toEqual({ openedAt: null, once: false, tracked: false });
+  });
+
+  it('an open-once link stays open-once when the database was briefly unreachable at start', async () => {
+    const db = fakeSupabase();
+    const time = new Date('2026-11-14T10:00:00.000Z');
+    const app = (store = createSupabaseShareStore(db.client, () => time.getTime())) =>
+      createApp({ extractor: null, shareStore: store, now: () => time, rateLimit: 1000, staticRoot: null });
+    const made = await app().request('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...share(), once: true }) });
+    const { id } = (await made.json()) as { id: string };
+    // A restart, and the first request finds the database waking up.
+    const restarted = app();
+    db.fail(true);
+    expect((await restarted.request(`/api/share/${id}`)).status).toBe(500);
+    db.fail(false);
+    // Once it answers again, the link is still one that opens once: no passport until View passport, then never again.
+    expect(await (await restarted.request(`/api/share/${id}`)).json()).toEqual({ once: true, expiresAt: '2026-11-14T18:00:00.000Z' });
+    expect((await restarted.request(`/api/share/${id}/open`, { method: 'POST' })).status).toBe(200);
+    expect((await restarted.request(`/api/share/${id}/open`, { method: 'POST' })).status).toBe(410);
+    expect((await restarted.request(`/api/share/${id}`)).status).toBe(410);
   });
 
   it('a link lasts at least ten minutes', async () => {
