@@ -68,20 +68,49 @@ export interface RouteDecision {
 
 // ---------- which kind of question ----------
 
-// "What is…", "What causes…", "Side effects of…", "How does … work": about a condition, a test or
-// a medicine in general.
-const GENERAL_FORM = /^(?:what is|whats|what s|what are|what does|what do|what causes|what can cause|how does|how do|how is .+ (?:treated|diagnosed|spread|caused|prevented)|how are .+ (?:treated|diagnosed|spread|caused|prevented)|explain|tell me about|define|meaning of|information about|info on|is \w+ (?:contagious|infectious|hereditary|genetic|curable)|can \w+ be (?:cured|prevented)|side effects of|symptoms of|signs of|causes of|risk factors for)\b\s*(.+)$/;
-// About this person: their own results, reports and medicines, a pronoun or a relation.
-const PERSONAL = /\b(?:my|his|her|their|our|me|him|he|she|they|i|we|us|dad|mom|mum|father|mother|papa|amma|appa|son|daughter|wife|husband|grandma|grandpa|patient|last|latest|recent|previous|current|result|results|report|reports|record|records|value|values|reading|readings|was|were|prescriptions?|prescribed|saved|visit|visits|say|says|said|taking|taken|took)\b/;
+// "What is…", "Tell me about…", "Side effects of…", "How does … work": about a condition, a test
+// or a medicine in general, with the topic after the opening words.
+const GENERAL_LEAD = /^(?:what is|whats|what s|what are|what does|what do|what causes|what can cause|how does|how do|explain|tell me about|define|meaning of|information about|info on|side effects of|symptoms of|signs of|causes of|risk factors (?:for|of))\b\s*(.+)$/;
+// "How is dengue treated?", "Is TB contagious?", "Can diabetes be cured?": the topic inside.
+const GENERAL_ABOUT = /^(?:how (?:is|are) (.+) (?:treated|diagnosed|spread|caused|prevented|managed|transmitted|passed on)|(?:is|are) (.+) (?:contagious|infectious|hereditary|genetic|curable|preventable)|can (.+) be (?:cured|prevented|treated|reversed|controlled|managed|avoided))$/;
+// Forms that only ever ask how a condition behaves, never for anyone's own value: a test found in
+// the records ("can high cholesterol be prevented") does not make them about this person.
+const ABOUT_A_CONDITION = /^(?:what causes|what can cause|symptoms of|signs of|causes of|risk factors (?:for|of))\b/;
+// About this person: their own results, reports and medicines, a pronoun or a relation, in English
+// or Hinglish ("uski", "papa", "mera").
+const PERSONAL = /\b(?:my|his|her|their|our|me|him|he|she|they|i|we|us|dad|mom|mum|father|mother|papa|mummy|amma|appa|nana|nani|dada|dadi|son|daughter|wife|husband|grandma|grandpa|patient|uska|uski|uske|unka|unki|unke|mera|meri|mere|hamara|hamari|hamare|iska|iski|iske|inka|inki|inke|apna|apni|apne|aapka|aapki|aapke|last|latest|recent|previous|current|result|results|report|reports|record|records|value|values|reading|readings|was|were|prescriptions?|prescribed|saved|visit|visits|say|says|said|taking|taken|took)\b/;
 const normalize = (text: string) => text.toLowerCase().replace(/[’']s\b/g, '').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// Texting spellings of the opening words, and the Hinglish "BP kya hota hai" ("what is BP").
+const OPENING_SPELLINGS: readonly [RegExp, string][] = [
+  [/^(?:wat|wht|whta|waht|wut) (?=is|are|does|do|causes)/, 'what '],
+  [/^(?:wats|whts) /, 'whats '],
+  [/^(?:hw|hou) (?=is|are|does|do)/, 'how '],
+];
+const HINGLISH_DEFINITION = /^(.+?) (?:kya|kyaa|kia) (?:hota|hoti|hote) (?:hai|he|h|hain|hai\?)$|^(.+?) (?:ka|ki|ke) (?:matlab|meaning) (?:kya|kyaa) (?:hai|he|h|hota hai)$|^(.+?) (?:kise|kisko) (?:kehte|kahte) (?:hain|hai|he)$/;
+
+/**
+ * The question in the general form the device knows, when it is one: "wat is hba1c" → "what is
+ * hba1c", "BP kya hota hai" → "what is bp". Anything else is returned as it was (normalised).
+ */
+export function asGeneralQuestion(question: string): string {
+  let text = normalize(question);
+  for (const [pattern, by] of OPENING_SPELLINGS) text = text.replace(pattern, by);
+  const hinglish = HINGLISH_DEFINITION.exec(text);
+  const topic = hinglish ? (hinglish[1] ?? hinglish[2] ?? hinglish[3]) : null;
+  return topic ? `what is ${topic}` : text;
+}
+
 /** Worded as a general health question, with nothing that points at this person. */
 export function looksGeneral(question: string, ctx: { firstName?: string } = {}): boolean {
-  const text = normalize(question);
-  const form = GENERAL_FORM.exec(text);
-  if (!form || !form[1]?.trim()) return false;
-  if (PERSONAL.test(text)) return false;
+  const text = asGeneralQuestion(question);
+  const lead = GENERAL_LEAD.exec(text);
+  const about = lead ? null : GENERAL_ABOUT.exec(text);
+  const topic = lead?.[1] ?? about?.slice(1).find(Boolean);
+  if (!topic?.trim()) return false;
+  // "Tell me about…" is not about "me".
+  if (PERSONAL.test(text.replace(/^tell me about\b/, ''))) return false;
   return !(ctx.firstName && normalize(ctx.firstName) && new RegExp(`\\b${escape(normalize(ctx.firstName))}\\b`).test(text));
 }
 
@@ -96,16 +125,22 @@ function foundInRecords(local: AskAnswer): boolean {
 }
 
 /**
- * A record question or a general one. The library's answer on this device decides first (it already
- * knows the person's name and medicines); then the wording, when the search here found nothing in
- * the records ("What is metformin used for?" stays with the records when metformin is on the list).
- * Anything unclear is a record question: it stays with this person's own records and is never sent
- * to Gemini.
+ * A record question or a general one. A question that names something on this person's records (a
+ * medicine on the list, taken or stopped, a saved doctor, a place on a record: the device search
+ * says so in onRecords) is a record question however it is worded: "what is pantoprazole" says
+ * what the person took. Then the wording: only a general form with nothing pointing at the person
+ * is general, and the library's answer on this device counts only then. A general "what is…" the
+ * search found in the records ("what is the hba1c") stays with them, unless it only asks how a
+ * condition behaves ("how is dengue treated", "can high cholesterol be prevented"). Anything
+ * unclear is a record question: it stays with this person's own records and is never sent to Gemini.
  */
 export function classifyQuestion(question: string, local: AskAnswer | null | undefined, ctx: { firstName?: string } = {}): QuestionKind {
-  if (local?.kind === 'library') return 'general';
+  if (local?.onRecords?.length) return 'record';
   if (!looksGeneral(question, ctx)) return 'record';
-  return local && foundInRecords(local) ? 'record' : 'general';
+  if (local?.kind === 'library') return 'general';
+  if (!local || !foundInRecords(local)) return 'general';
+  const text = asGeneralQuestion(question);
+  return GENERAL_ABOUT.test(text) || ABOUT_A_CONDITION.test(text) ? 'general' : 'record';
 }
 
 /** The library has something to show for this general question: at least one card. */

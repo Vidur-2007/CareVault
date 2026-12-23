@@ -10,7 +10,7 @@ import { runEval, type EvalResults } from './runEval';
 //  rec-76 "what is pantoprazole": Pantoprazole 40 mg is on Ramesh's list (stopped), yet the question
 //  is classed general. When it is fixed this test fails until the id is taken out: the list must
 //  only ever shrink, to [] (no record question goes to Gemini).
-const KNOWN_RECORD_TO_GEMINI: string[] = ['rec-76'];
+const KNOWN_RECORD_TO_GEMINI: string[] = [];
 
 // Masking recall floors, in percent, just under the measured values (every planted identifier in
 // scope masked: ID numbers, phones and Aadhaar-style numbers 100%).

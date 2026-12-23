@@ -20,6 +20,12 @@ describe('two tests for one word (check b)', () => {
     expect(clarifyQuestion('heart test from last year', ctx)?.choices.map((c) => c.question)).toEqual(['ECG test from last year', 'echocardiogram test from last year']);
   });
 
+  it('does not ask for a general question, which names no test of this person’s', () => {
+    for (const q of ['what is sugar', 'sugar kya hota hai', 'what causes high sugar']) expect(clarifyQuestion(q, ctx), q).toBeNull();
+    expect(clarifyQuestion('what is his sugar', ctx)?.choices).toHaveLength(2);
+    expect(clarifyQuestion('uski sugar kya hoti hai', ctx)?.choices).toHaveLength(2);
+  });
+
   it('does not ask when the words name one test, or no test', () => {
     for (const q of ['Latest blood sugar', 'fasting sugar report', 'last three HbA1c reports', 'glucose test', 'Diabetes prescription',
       'reports from Sunrise Heart and Diabetes Clinic', 'heart doctor prescription', 'ECG', 'Latest lipid profile']) {

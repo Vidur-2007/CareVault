@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { IDS, SAMPLE_TODAY, sampleDocuments, samplePrescribers, samplePrescriptionLines, sampleRoutine } from '../../../contract/fixtures/sampleCase';
 import type { RecordQuery } from '../../../contract/types';
-import { documentsText, formatDate, normalizeQuestion, parseQuestion, questionsAnswer, routineAnswer, type AskContext } from './ask';
+import { documentsText, formatDate, normalizeQuestion, parseQuestion, questionsAnswer, recordNamesIn, routineAnswer, type AskContext } from './ask';
 import { attentionItems } from './attention';
 import { newestFirst, oldestFirst, searchRecords } from './search';
 
@@ -176,5 +176,27 @@ describe('search and attention: ties and odd input', () => {
     });
     expect(items.filter((i) => i.kind === 'unverified_fields').map((i) => i.documentId)).toEqual(['a', 'b']);
     expect(items.find((i) => i.kind === 'legacy_routine_review')!.medicineIds).toEqual(['x', 'y']);
+  });
+});
+
+describe('Ask: names on this person’s records', () => {
+  it('finds a medicine on the list, taken or stopped, by product or ingredient name, misspelt by a letter or two', () => {
+    expect(recordNamesIn('what is pantoprazole', ctx)).toEqual(['pantoprazole']);
+    expect(recordNamesIn('what is pantoprazol', ctx)).toEqual(['pantoprazole']);
+    expect(recordNamesIn('how does metfromin work', ctx)).toEqual(['metformin']);
+    expect(recordNamesIn('side effects of paracetamol', ctx)).toEqual(['paracetamol']);
+    expect(recordNamesIn('tell me about dolo', ctx)).toEqual(['dolo']);
+  });
+
+  it('finds a saved doctor and a place on a record', () => {
+    expect(recordNamesIn('who is dr menon', ctx)).toEqual(['Dr. Suresh Menon']);
+    expect(recordNamesIn('what is lakeside diagnostics', ctx)).toEqual([LAKESIDE]);
+    expect(recordNamesIn('is sunrise clinic open', ctx)).toEqual([SUNRISE]);
+  });
+
+  it('finds nothing in a general question about something else', () => {
+    for (const q of ['what is ibuprofen', 'what is a lipid profile', 'how is dengue treated', 'what is advance care', 'what is a clinic', '']) {
+      expect(recordNamesIn(q, ctx), q).toEqual([]);
+    }
   });
 });

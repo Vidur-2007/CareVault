@@ -7,6 +7,8 @@
 // Pure and deterministic. Each choice is the whole question again with only that part changed, so
 // the month, the order and the rest of the wording are kept.
 
+import { looksGeneral } from './askRouter';
+
 export interface AskChoice {
   label: string;
   question: string;
@@ -98,7 +100,10 @@ export function clarifyQuestion(question: string, ctx: ClarifyContext): AskClari
     }
   }
 
-  for (const ambiguous of AMBIGUOUS_TESTS) {
+  // "What is sugar?", "sugar kya hota hai": a general question names no test of this person's, so
+  // there is nothing to choose between.
+  const general = looksGeneral(question, { firstName: ctx.profileName.split(' ')[0] });
+  for (const ambiguous of general ? [] : AMBIGUOUS_TESTS) {
     const said = text.match(ambiguous.word)?.[0];
     if (!said) continue;
     return {
