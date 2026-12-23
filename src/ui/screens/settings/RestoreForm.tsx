@@ -4,6 +4,7 @@ import { Upload } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button } from '../../components/Button';
+import { BACKUP_TOO_LARGE, MAX_BACKUP_BYTES } from '../../../contract/review';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Field } from '../../components/Field';
 import { FileDrop } from '../../components/FileDrop';
@@ -37,7 +38,7 @@ export function RestoreForm({ onRestored, emptyDevice = false }: { onRestored: (
         setImportErrors({ pass: 'The passphrase does not match this backup.' });
         document.getElementById('restore-pass')?.focus();
       } else if (e.code === 'unsupported_file') {
-        setImportErrors({ file: 'This is not a CareVault backup file.' });
+        setImportErrors({ file: e.message === BACKUP_TOO_LARGE ? BACKUP_TOO_LARGE : 'This is not a CareVault backup file.' });
       } else {
         toast.show({ message: `The backup could not be restored. ${e.message}`, tone: 'error' });
       }
@@ -71,8 +72,11 @@ export function RestoreForm({ onRestored, emptyDevice = false }: { onRestored: (
             hint={emptyDevice ? 'Its name ends in .cvbackup.' : 'Restoring replaces everything on this device.'}
             selectedName={file?.name ?? null}
             onFiles={(files) => {
-              setFile(files[0] ?? null);
-              setImportErrors((e) => ({ ...e, file: undefined }));
+              const chosen = files[0] ?? null;
+              // Refused by its size alone, before it is read: no backup can be this large.
+              const tooLarge = !!chosen && chosen.size > MAX_BACKUP_BYTES;
+              setFile(tooLarge ? null : chosen);
+              setImportErrors((e) => ({ ...e, file: tooLarge ? BACKUP_TOO_LARGE : undefined }));
             }}
           />
           {importErrors.file && (

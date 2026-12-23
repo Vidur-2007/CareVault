@@ -15,6 +15,7 @@ import type { ReposV2 } from '../db/repos';
 import { READING_RULES, reevaluate, type StoredReadings } from '../rules/reevaluate';
 import { dropStaleLinks, findBrokenReference, findWrongShape } from './shape';
 import { restoredType } from '../../../contract/fileType';
+import { BACKUP_TOO_LARGE, MAX_BACKUP_BYTES } from '../../../contract/review';
 import { TABLE_NAMES_V2, type StoredFile, type TableNameV2 } from '../db/schema';
 
 export const BACKUP_FORMAT = 'carevault-backup';
@@ -128,6 +129,9 @@ export async function exportBackupV2(repos: ReposV2, passphrase: string, options
   return new Blob([JSON.stringify(header), '\n', ciphertext], { type: BACKUP_MIME_TYPE });
 }
 
+/** The header line is a few hundred bytes; anything longer is not one. */
+const HEADER_MAX_BYTES = 2048;
+
 const notABackup = () => new ServiceError('unsupported_file', 'This file is not a CareVault backup.');
 const unreadable = (why: string) => new ServiceError('unsupported_file', `This backup could not be read: ${why}`);
 
@@ -161,20 +165,25 @@ export function payloadToV2(version: 1 | 2, payload: unknown, options: BackupOpt
  * Nothing changes unless the whole backup is valid; the replacement is one transaction.
  */
 export async function importBackupV2(repos: ReposV2, file: Blob, passphrase: string, options: BackupOptions = {}): Promise<void> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const newline = bytes.indexOf(0x0a);
+  // Refused before anything is read: a file this large would exhaust the tab's memory.
+  if (file.size > MAX_BACKUP_BYTES) throw new ServiceError('unsupported_file', BACKUP_TOO_LARGE);
+  // The header comes from the start of the file alone, so a file that is not a backup is refused
+  // without reading the rest.
+  const head = new Uint8Array(await file.slice(0, HEADER_MAX_BYTES + 1).arrayBuffer());
+  const newline = head.indexOf(0x0a);
   let header: Header;
   try {
-    if (newline < 0 || newline > 2048) throw new Error('no header');
-    header = headerSchema.parse(JSON.parse(new TextDecoder().decode(bytes.subarray(0, newline))));
+    if (newline < 0 || newline > HEADER_MAX_BYTES) throw new Error('no header');
+    header = headerSchema.parse(JSON.parse(new TextDecoder().decode(head.subarray(0, newline))));
   } catch {
     throw notABackup();
   }
+  const ciphertext = await file.slice(newline + 1).arrayBuffer();
 
   let text: string;
   try {
     const key = await deriveKey(passphrase, fromBase64Url(header.salt), header.iterations);
-    const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(header.iv) }, key, bytes.subarray(newline + 1));
+    const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(header.iv) }, key, ciphertext);
     text = new TextDecoder().decode(plaintext);
   } catch {
     // AES-GCM fails the same way for a wrong passphrase and for a damaged file.

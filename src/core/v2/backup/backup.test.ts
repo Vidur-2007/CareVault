@@ -182,6 +182,16 @@ describe('refusals leave the device untouched', () => {
     expect(await dump(repos)).toEqual(before);
   });
 
+  it('a file over 2 GB is refused by its size, before any of it is read', async () => {
+    const { repos, before } = await deviceWithData();
+    let read = false;
+    const huge = { size: 2 * 1024 ** 3 + 1, slice: () => { read = true; return new Blob([]); }, arrayBuffer: async () => { read = true; return new ArrayBuffer(0); } } as unknown as Blob;
+    const error = await importBackupV2(repos, huge, 'pw').catch((e: ServiceError) => e);
+    expect(error).toMatchObject({ code: 'unsupported_file', message: expect.stringContaining('over 2 GB') });
+    expect(read).toBe(false);
+    expect(await dump(repos)).toEqual(before);
+  });
+
   it('a backup whose references do not resolve → unsupported_file', async () => {
     const source = await populated();
     // A prescription line pointing at a document that is not there, written past the repos.
