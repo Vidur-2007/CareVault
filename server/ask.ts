@@ -15,7 +15,18 @@ export const ASK_TIMEOUT_MS = 30_000;
 export const MAX_QUESTION = 500;
 export const MAX_RECORDS = 80;
 export const MAX_RECORD_TEXT = 1_500;
-const MAX_BODY = 160 * 1024;
+/**
+ * The largest body a valid record question can be, as the device writes it (JSON.stringify), and a
+ * kilobyte more: the question and every record at their longest, each character at its longest in
+ * JSON. That is 3 bytes for Devanagari, Tamil and most of the Basic Multilingual Plane, and 6 for a
+ * control character or half an emoji cut off at the limit, which are written as \uXXXX. About
+ * 709 KB, above the 256 KB every other route may send, so this route has its own limit.
+ */
+const JSON_BYTES_PER_CHAR = 6;
+export const MAX_ASK_BODY =
+  '{"question":"","records":[]}'.length + MAX_QUESTION * JSON_BYTES_PER_CHAR
+  + MAX_RECORDS * ('{"id":"a1234","text":""},'.length + MAX_RECORD_TEXT * JSON_BYTES_PER_CHAR)
+  + 1024;
 /** A general question is a question alone: 500 characters, each at most a few bytes in JSON. */
 export const MAX_GENERAL_BODY = 8 * 1024;
 
@@ -456,7 +467,7 @@ export function askRoutes({
   const recordAccess = requireAiAccess(access, endpoints.length > 0);
   const generalAccess = requireAiAccess(access, Boolean(general));
   const tooMuch = (c: Context) => c.json({ error: 'Too much was sent at once.' }, 413);
-  const limit = bodyLimit({ maxSize: MAX_BODY, onError: tooMuch });
+  const limit = bodyLimit({ maxSize: MAX_ASK_BODY, onError: tooMuch });
   const generalLimit = bodyLimit({ maxSize: MAX_GENERAL_BODY, onError: tooMuch });
   const overBudget = (c: Context) => {
     const wait = budget(c);

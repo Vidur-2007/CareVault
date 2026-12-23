@@ -72,7 +72,10 @@ export interface AppOptions {
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-/** The most any API route reads, except a page sent to the cloud reader: above a share (200 KB) and a question with its records (160 KB). */
+/**
+ * The most any API route reads, above a share (200 KB), except two with their own limits: a page
+ * sent to the cloud reader (extract.ts) and a question with its records (MAX_ASK_BODY in ask.ts).
+ */
 export const MAX_API_BODY = 256 * 1024;
 
 /**
@@ -217,10 +220,12 @@ export function createApp(options: AppOptions): Hono {
   });
 
   // A backstop for every route without a limit of its own: no request may make the server hold a
-  // large body in memory. Reading a page has its own, larger limit (extract.ts).
+  // large body in memory. Reading a page (extract.ts) and a record question (ask.ts) have their
+  // own, larger limits.
   const tooLarge = (c: Context) => c.json({ error: 'Too much was sent at once.' }, 413);
   const backstop = bodyLimit({ maxSize: MAX_API_BODY, onError: tooLarge });
-  app.use('/api/*', (c, next) => (c.req.path === '/api/extract' ? next() : backstop(c, next)));
+  const ownLimit = new Set(['/api/extract', '/api/ask']);
+  app.use('/api/*', (c, next) => (ownLimit.has(c.req.path) ? next() : backstop(c, next)));
 
   app.get('/api/health', async (c) => {
     const shareStore = options.shareStore ? await options.shareStore.ping().catch(() => false) : false;

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ASK_INSTRUCTION, askPrompt, createGeminiAnswerer, GENERAL_INSTRUCTION, GENERAL_SCHEMA, generalAnswererFromEnv, generalPrompt, MAX_GENERAL_BODY, MAX_QUESTION, TRIAGE_SCHEMA } from './ask.ts';
+import { ASK_INSTRUCTION, askPrompt, createGeminiAnswerer, GENERAL_INSTRUCTION, GENERAL_SCHEMA, generalAnswererFromEnv, generalPrompt, MAX_ASK_BODY, MAX_GENERAL_BODY, MAX_QUESTION, MAX_RECORD_TEXT, MAX_RECORDS, TRIAGE_SCHEMA } from './ask.ts';
 import { answererFromEnv } from './askModel.ts';
 import { cloudReadingFromEnv, createApp, limitsFromEnv } from './index.ts';
 
@@ -23,6 +23,26 @@ describe('POST /api/ask', () => {
     expect(body).toEqual({ answer: 'Dolo 650 is listed "1 tablet, SOS".', usedRecordIds: ['m1'], route: expect.any(Object) });
     expect(body.route).toEqual({ provider: 'gemini', model: 'gemini', ms: expect.any(Number), attempts: [{ endpoint: 'gemini', outcome: 'ok', ms: expect.any(Number) }] });
     expect(answerer).toHaveBeenCalledWith('What is Dolo for?', RECORDS, expect.any(AbortSignal));
+  });
+
+  it('takes the largest valid question in any script, and refuses a body larger than any valid one', async () => {
+    const { ask, answerer } = setup();
+    const longest = (char: string) => ({
+      question: char.repeat(MAX_QUESTION),
+      records: Array.from({ length: MAX_RECORDS }, (_, i) => ({ id: `d${1000 + i}`, text: char.repeat(MAX_RECORD_TEXT) })),
+    });
+    // Devanagari and Tamil take 3 bytes a character; a control character 6, written as \u0001.
+    for (const char of ['ह', 'த', '\u0001']) {
+      const body = JSON.stringify(longest(char));
+      expect(Buffer.byteLength(body)).toBeGreaterThan(256 * 1024);
+      expect(Buffer.byteLength(body)).toBeLessThanOrEqual(MAX_ASK_BODY);
+      expect((await ask(longest(char))).status, char).toBe(200);
+    }
+    expect(answerer).toHaveBeenCalledTimes(3);
+    expect(MAX_ASK_BODY).toBeLessThan(720 * 1024);
+    const over = { ...longest('\u0001'), padding: 'x'.repeat(2048) };
+    expect((await ask(over)).status).toBe(413);
+    expect(answerer).toHaveBeenCalledTimes(3);
   });
 
   it('refuses without the access code, and when no model is set up', async () => {
