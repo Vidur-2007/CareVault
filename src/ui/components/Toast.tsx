@@ -1,8 +1,8 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { CircleAlert, CircleCheck, Info, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ToastContext } from '../app/contexts';
+import { AppLockContext, ToastContext } from '../app/contexts';
 import type { ToastInput, ToastTone } from '../app/contexts';
 import { useMotionPresets } from '../app/motion';
 import { cx } from '../lib/cx';
@@ -19,8 +19,13 @@ const ICON: Record<ToastTone, ReactNode> = {
   info: <Info aria-hidden className="size-5 shrink-0 text-blue-tint" />,
 };
 
-/** Toasts sit in one polite live region, above the phone tab bar. */
+/**
+ * Toasts sit in one polite live region, above the phone tab bar. While the app is locked none is
+ * shown or announced: a toast can name a person or a medicine. Their timers run on, so one that
+ * has not expired by the time the app is unlocked is shown then.
+ */
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const locked = useContext(AppLockContext)?.locked ?? false;
   const [items, setItems] = useState<ToastItem[]>([]);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const nextId = useRef(0);
@@ -66,14 +71,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <ToastViewport
+      {/* Unmounted, not emptied: an emptied list would stay on screen while it animated out. */}
+      {!locked && <ToastViewport
         items={items}
         onAction={(item) => {
           remove(item.id, false);
           item.action?.onClick();
         }}
         onClose={(item) => remove(item.id, true)}
-      />
+      />}
     </ToastContext.Provider>
   );
 }
