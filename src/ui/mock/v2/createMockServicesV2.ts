@@ -787,10 +787,12 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
           if (chars > MAX_SHARE_CHARS) throw new T.ServiceError('unknown', tooLargeMessage(chars));
           const id = ctx.newId();
           const key = ctx.newId().replace(/-/g, '');
+          // One reading of the clock, so the link lasts exactly the chosen time.
+          const createdAt = ctx.now();
           const link: T.ShareLink = {
             id, profileId: snapshot.profileId, snapshotId,
             url: `${globalThis.location?.origin ?? 'http://localhost'}/share/${id}#${key}`,
-            createdAt: ctx.now(), expiresAt: new Date(Date.now() + hours * 3_600_000).toISOString(), revoked: false,
+            createdAt, expiresAt: new Date(Date.parse(createdAt) + hours * 3_600_000).toISOString(), revoked: false,
             once: createOptions?.once === true, openedAt: null,
           };
           state.shares.push({ link, key, ...(reports ? { reports } : {}) });
