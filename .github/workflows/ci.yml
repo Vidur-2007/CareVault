@@ -7,6 +7,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the older run for that pull request. Push runs (main
+# included, whose passing run the Render deploy waits for) each get their own group, so they are
+# never cancelled or queued.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
+
 # Every action is pinned to a full commit SHA, its version in the comment, so a moved or hijacked
 # tag cannot change what runs here. Dependabot (github-actions) proposes new SHAs.
 # No job pushes, so checkout keeps no token in .git/config (persist-credentials: false).
