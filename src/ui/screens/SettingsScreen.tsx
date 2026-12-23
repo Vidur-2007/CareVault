@@ -12,7 +12,7 @@ import { DisplaySection } from './settings/DisplaySection';
 import { DoseRemindersSection } from './settings/DoseRemindersSection';
 import { FhirExportSection } from './settings/FhirExportSection';
 import {
-  CloudReadingSection, DoctorsSection, GmailSection, OlderLinksSection, ProfilesSection, SampleSection,
+  CloudReadingSection, DoctorsSection, OlderLinksSection, ProfilesSection, SampleSection,
 } from './settings/SettingsSections';
 
 export function SettingsScreen() {
@@ -50,7 +50,6 @@ export function SettingsScreen() {
         <DisplaySection />
         <DoctorsSection />
         <CloudReadingSection />
-        <GmailSection />
         <BackupSection today={today} />
         <FhirExportSection />
         <AppLockSection />
