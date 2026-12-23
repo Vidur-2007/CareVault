@@ -25,13 +25,13 @@ One line per pull request merged overnight: what it does and how to take it out.
 | #92 Lighthouse budgets | `npm run lighthouse` and a CI job: accessibility, best practices, SEO and performance budgets on three pages. | Revert #92. |
 | #93 Security: server and share links | 10 fixes, one commit each. The worst: an open-once link could open for everyone after a database hiccup at start; IPv6 callers got around the limits. Adds `docs/SECURITY.md`. | Revert #93, or any one commit in it. |
 | #94 Security: device storage | 5 fixes, one commit each. The worst: a crafted backup could store a file that runs as a page in the app. Names out of page titles; a deleted person's leftovers in browser storage removed; stronger lock hash. | Revert #94, or any one commit in it. |
+| #95 Docs | This log through #94 and the device side of `docs/SECURITY.md`. | Revert #95. |
+| #96 Security: CI and supply chain | 10 fixes, one commit each: every action pinned to a commit SHA (CI fails on an unpinned one), no token kept by checkout, `npm ci --ignore-scripts`, CodeQL, the six dev-only `npm audit` advisories fixed with overrides (0 left), env and key files git-ignored and checked, Dependabot cooldown. | Revert #96, or any one commit in it. |
+| #97 Security: what Ask sends and shows | 8 fixes, one commit each: the emergency contact and other people's carers masked; invisible characters and other-script digits no longer hide numbers; a doctor named in part masked for Gemini; what is sent is exactly the preview shown; Gemini sources linked only on public-health sites; a record cannot pass for another record or a prompt heading. Evaluation numbers unchanged. | Revert #97, or any one commit in it. |
 
-## In progress
+## Done since the switch to security
 
-From Chatur's direction ("We should focus more on security than features"), no new features after #90; the rest of the night goes to security and privacy:
-
-- What is sent to the AI models and how their output is shown (masking before send, preview equals payload, prompt injection, links in answers, server logs).
-- CI and supply chain (actions pinned to commit SHAs, least-privilege permissions, CodeQL, the dev-only `npm audit` advisories).
+From Chatur's direction ("We should focus more on security than features"), no new features were started after #90. Four security audits ran: server and share links (#93), device storage (#94), CI and supply chain (#96), and what Ask sends to AI models (#97). `main` deploys itself to Render after CI passes, so these are live; the live site was checked to send the new headers.
 
 ## Skipped: needs Chatur
 
@@ -40,10 +40,14 @@ From Chatur's direction ("We should focus more on security than features"), no n
 - **Licence:** owner's choice (MIT is the usual pick).
 - **Supabase:** the alter-table lines in DEPLOY.md still need running.
 - `hackathon-strategy.md` is not reachable from this machine (`/mnt/project-files/carevault/` does not exist), so features were picked from the judging criteria directly.
-- **Render redeploy** so the model's safety check (#91) reaches Modal and Gemini. Modal itself needs no redeploy for it.
 - **Supabase:** re-run `server/schema.sql` in the SQL editor so the table rights are taken from `anon` and `authenticated` (#93).
-- **GitHub:** Settings → Code security → enable **Private vulnerability reporting** (`docs/SECURITY.md` links to it).
+- **GitHub settings (repository admin, Vidur-2007):**
+  - Settings → Code security: enable **Private vulnerability reporting** (`docs/SECURITY.md` links to it), **Secret Protection** with **Push protection**, and **Dependabot alerts** and **security updates**.
+  - Code scanning: keep CodeQL on the advanced workflow (#96), not "Default" setup.
+  - Branches: protect `main`. Require a pull request and the `check`, `e2e`, `lighthouse`, `security` and `analyze` checks, and block force pushes.
 - **Render logs:** confirm the rightmost `X-Forwarded-For` entry is the visitor's address; if a CDN sits in front, set `TRUSTED_PROXIES` to the real number of proxies.
 - **On-device model:** on a WebGPU device on the live site, turn it on once and check it downloads with no CSP errors (the allowed paths were narrowed in #93).
 - **App lock decisions (#94):** whether "Forgot the passphrase?" should stay as is, erase the device, or wait 24 hours; whether to encrypt records on the device with the lock key (then forgetting it means restoring a backup); whether the lock-screen emergency card stays on by default; whether a restored backup should bring its consent switches.
 - **Translations (#90):** a native speaker should check the card's labels in each language.
+- **Gemini's tier (#97):** before general questions or cloud reading are turned on, make sure the AI Studio project behind `GEMINI_API_KEY` has billing on, since on the unpaid tier Google may use prompts and answers. The live server sends record questions to Qwen (`assistantModel: qwen`).
+- **Optional:** add `--ignore-scripts` to the Render build command in `render.yaml`, as CI already does (#96).

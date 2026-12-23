@@ -53,12 +53,15 @@ A shared passport is encrypted on the phone that shares it. The server stores so
 
 ### Ask and cloud reading
 
-- **What is sent.** The device chooses the records, takes names, places, ids and phone numbers out first ([`src/contract/askMask.ts`](../src/contract/askMask.ts)), and sends only after the person agrees. General questions carry no records. The server refuses a general question that carries anything besides the question ([`server/ask.ts`](../server/ask.ts), `generalBody` is strict).
+- **What is sent.** The device chooses the records, takes names, places, ids and phone numbers out first ([`src/contract/askMask.ts`](../src/contract/askMask.ts)), and sends only after the person agrees. The person, the caregiver, the emergency contact and the other people on the device become placeholders ("Patient A", "Caregiver A", "Contact A", "Family member 1"), as do other named people, hospitals and places. In a general question, each part of a saved doctor's name becomes that doctor's placeholder too. Dates of birth, phone numbers, emails, street addresses, PIN codes and ID numbers (Aadhaar, PAN, ABHA, UHID/MRN, insurance) are removed. The text is first written in plain characters, so invisible characters, full-width forms and digits from other scripts hide nothing. General questions carry no records.
+- **What the cloud sees is what is sent.** Ask shows the masked text before sending and passes that preview with the request. The request is rebuilt and sent only if it is identical; if a record or a name changed since the preview, nothing is sent and a new preview is shown. The server refuses a general question that carries anything besides the question ([`server/ask.ts`](../server/ask.ts), `generalBody` is strict).
 - **Checked on the way in and out.** Every body is checked with zod: a question of at most 500 characters, at most 80 records of at most 1,500 characters, record ids of a fixed form. Unknown fields are dropped. The model's answer is checked against a schema too, and only record ids that were sent are passed back.
-- **Prompt injection.** Records and the question are marked as data, each record is put on one line, and the instruction says never to follow instructions inside them ([`server/ask.ts`](../server/ask.ts), `ASK_INSTRUCTION`, `askPrompt`). The device checks the answer again before showing it ([`src/contract/askSafety.ts`](../src/contract/askSafety.ts)). The tests are in [`src/core/v2/promptInjection.test.ts`](../src/core/v2/promptInjection.test.ts).
+- **Prompt injection.** Records and the question are marked as data, each record is put on one line, a record cannot write another record's tag or the prompt's own headings, and the instruction says never to follow instructions inside them ([`server/ask.ts`](../server/ask.ts), `ASK_INSTRUCTION`, `askPrompt`). The device checks the answer again before showing it ([`src/contract/askSafety.ts`](../src/contract/askSafety.ts)). The tests are in [`src/core/v2/promptInjection.test.ts`](../src/core/v2/promptInjection.test.ts).
 - **Nothing is logged or stored.** The server never logs a question, a record or an image, and keeps nothing after answering. When a model fails, only its HTTP status is kept, never its body, which may quote the request ([`server/askModel.ts`](../server/askModel.ts)).
 - **Keys and endpoints stay on the server.** Each answer says which model answered (`route`: a provider name, a model name and timings), never a key or an address. The health check returns only true or false values and the provider's name. The open model's address must be https (or http on localhost) ([`server/askModel.ts`](../server/askModel.ts), `safeModelUrl`).
 - **Timeouts.** Each model call has a deadline (30 seconds for Gemini, `ASK_MODEL_TIMEOUT_MS` for the open model, whose GPU may need minutes to start). With a backup model, the first gets at most 60% of it.
+- **The reply cannot act.** It is held to a fixed schema and shown as plain text, never HTML; links it writes are removed. A source under a general answer is a link only if it is an https address on a list of public-health sites; anything else is plain text. The page itself asks for no referrer (`index.html`), besides the server's header.
+- **The privacy activity log** on the device keeps only the kind of send, the time, the person, a count and the model, never the question, records or answer, and is erased with the person or the device.
 - **Cloud reading** (a photo sent to Gemini) is off on the live site (`CLOUD_READING=off` in [`render.yaml`](../render.yaml)).
 
 ### Who may use the AI
@@ -79,7 +82,7 @@ All in [`server/index.ts`](../server/index.ts):
 - **Headers on every answer:** a Content Security Policy (`CONTENT_SECURITY_POLICY`), `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a `Permissions-Policy` that turns off camera, microphone, location and payment, `Cross-Origin-Opener-Policy: same-origin-allow-popups` and `Cross-Origin-Resource-Policy: same-origin`.
 - **The policy** allows scripts from this site only (plus WebAssembly, for the on-device reader and model). It allows no frames, no plugins, no other site framing the app, and no forms posting elsewhere. Connections may go to this site and to the public files of the on-device model: Hugging Face under `/mlc-ai/`, its file CDN, and WebLLM's libraries on GitHub. The model sends nothing there. Inline styles are allowed (`style-src 'unsafe-inline'`); inline scripts are not.
 - **No CORS.** The server sends no `Access-Control-Allow-*` header, so other websites cannot read its answers.
-- **Body limits.** At most 1 KB for the AI sign-in, 160 KB for a question, about 202 KB for a share, about 8.4 MB for a page to read, and 256 KB for anything else. A larger body is refused before it is read into memory.
+- **Body limits.** At most 1 KB for the AI sign-in, 160 KB for a record question, 8 KB for a general question, about 202 KB for a share, about 8.4 MB for a page to read, and 256 KB for anything else. A larger body is refused before it is read into memory.
 - **Rate limits.** 60 requests a minute per caller on every `/api` route, besides the limits above. A caller is an IPv4 address, or an IPv6 /64 network (one home or phone can use any address in its /64). Behind a proxy, the address the proxy saw is used: `TRUSTED_PROXIES` says how many proxies there are, and a client cannot fake it by sending its own `X-Forwarded-For`.
 - **Errors** are short sentences. No stack trace, path, setting or provider message is returned or logged.
 - **Static files** come from `dist/` only. A missing file is a 404, never the app shell. Paths that climb out of `dist/` are refused.
@@ -87,7 +90,15 @@ All in [`server/index.ts`](../server/index.ts):
 ### The repository
 
 - Secrets live only in the server's environment: Render's dashboard (`sync: false` in [`render.yaml`](../render.yaml)), or a local `.env` that git ignores. Nothing secret is in a `VITE_` variable, which would reach the browser.
-- CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) scans the whole git history for secrets with gitleaks, and fails on a high or critical `npm audit` advisory in a package that ships to users. Dependabot opens weekly updates.
+- CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) scans the whole git history for secrets with gitleaks (a pinned binary, checksum checked), and fails on a high or critical `npm audit` advisory in a package that ships to users. Build-tool advisories are reported, and the known ones are fixed with `overrides` in `package.json`.
+- `.env*` other than `.env.example`, `*.pem`, `*.key` and `.carevault-local/` are git-ignored, and CI checks that they stay so and that no tracked file matches an ignore rule.
+
+## Supply chain
+
+- **Dependencies.** `package-lock.json` is committed and CI installs with `npm ci --ignore-scripts`, so no dependency's install script runs in CI. Dependabot proposes weekly grouped updates for npm and GitHub Actions; version updates wait 3 days after a release, security updates do not.
+- **Actions.** Every action is pinned to a full commit SHA, with its version in a comment, and CI fails on an unpinned one. Workflows default to `contents: read` (keepalive and deploy have no permissions); only the CodeQL job may write security events. Checkouts do not keep the token. No workflow uses `pull_request_target`, and no event text is put into a shell command.
+- **Secrets in CI.** No job that runs pull-request code gets a secret. The only one, `RENDER_DEPLOY_HOOK`, is used by the deploy workflow only after a successful CI run for a push to this repository's own `main`.
+- **Static analysis.** CodeQL ([`.github/workflows/codeql.yml`](../.github/workflows/codeql.yml), default JavaScript and TypeScript queries) runs on `main`, on pull requests and weekly.
 
 ## Known limits
 
@@ -100,6 +111,8 @@ These are known and accepted, or wait for a decision:
 - **Public AI can be called by a script.** With `AI_PUBLIC=true`, the server accepts only requests that look like they come from its own pages. A script can imitate those headers. The per-caller and daily limits bound what that costs, and a script that uses up the daily limit stops AI for everyone until the next day.
 - **Limits are kept in memory.** They reset when the server restarts, and each copy of the server counts separately. The live site runs one copy.
 - **Callers are counted by address.** Many people behind one address (a hospital's network) share one caller's limits.
+- **Masking has limits.** A name the device does not know, written with no title or field around it, stays; so does a known name written in another script or run together with another word. Doctors' names go to the private model with record questions, by design ("prescriptions from Dr. Rao" needs them).
+- **Gemini's tier.** On Google's unpaid Gemini API tier, prompts and answers may be used to improve Google's products. General questions and cloud reading should use a key on the paid tier.
 - **Hugging Face's file hosts are allowed whole** in the policy (`https://*.huggingface.co`, `https://*.hf.co`), because a redirect is checked by host only.
 
 ## Reporting a vulnerability
