@@ -1,6 +1,7 @@
 // Runs the app's own code over the hand-written evaluation sets in src/contract/fixtures/eval/ and
-// counts what it got right. Used by scripts/eval.ts (which writes docs/eval-results.md) and by
-// eval.test.ts (which keeps the numbers from getting worse). Nothing here calls a model or the
+// counts what it got right. Used by scripts/eval.ts (which writes docs/eval-results.md, or
+// docs/eval-heldout-results.md with `--set heldout`), by eval.test.ts (which keeps the numbers from
+// getting worse) and by heldout.test.ts. Both sets are scored the same way. Nothing here calls a model or the
 // network: routing runs the real device services on an in-memory database with the fictional
 // sample case, masking and the safety checks are pure functions.
 import 'fake-indexeddb/auto';
@@ -9,11 +10,41 @@ import { classifyQuestion, decideRoute, libraryAnswers, type Route } from '../..
 import { needsDoctor, urgentTopic } from '../../../contract/askSafety';
 import { assembleAnswer, buildChunks, generalAnswerFrom, type AskChunk, type AskData } from '../../../contract/assistant';
 import { IDS, SAMPLE_TODAY, sampleCase } from '../../../contract/fixtures/sampleCase';
+import { HELDOUT_IDENTITIES, heldoutMaskingCases } from '../../../contract/fixtures/eval/heldout/masking';
+import { heldoutRoutingCases } from '../../../contract/fixtures/eval/heldout/routing';
+import { heldoutSafetyCases } from '../../../contract/fixtures/eval/heldout/safety';
 import { IDENTITIES, maskingCases, type MaskCase, type MaskSpan } from '../../../contract/fixtures/eval/masking';
 import { routingCases, type RoutingCase, type RoutingLabel } from '../../../contract/fixtures/eval/routing';
 import { safetyCases, type SafetyCase } from '../../../contract/fixtures/eval/safety';
 import { createRealServicesV2 } from '../createRealServicesV2';
 import { CareVaultDbV2 } from '../db/schema';
+
+// ---------- the sets ----------
+
+/** A routing question as either set writes it. */
+export type EvalRoutingCase = Omit<RoutingCase, 'tags'> & { tags?: readonly string[] };
+/** A masking string as either set writes it; 'who' names one of the set's own identities. */
+export type EvalMaskCase = Omit<MaskCase, 'who'> & { who?: string };
+
+export interface EvalSets {
+  routing: readonly EvalRoutingCase[];
+  masking: { cases: readonly EvalMaskCase[]; identities: Record<string, AskIdentity>; defaultWho: string };
+  safety: readonly SafetyCase[];
+}
+
+/** The first set (src/contract/fixtures/eval/). It was used to fix the product: its numbers are upper bounds. */
+export const ORIGINAL_SETS: EvalSets = {
+  routing: routingCases,
+  masking: { cases: maskingCases, identities: IDENTITIES, defaultWho: 'ramesh' },
+  safety: safetyCases,
+};
+
+/** The held-out set (src/contract/fixtures/eval/heldout/), written after the fixes without reading the patterns. */
+export const HELDOUT_SETS: EvalSets = {
+  routing: heldoutRoutingCases,
+  masking: { cases: heldoutMaskingCases, identities: HELDOUT_IDENTITIES, defaultWho: 'ramesh' },
+  safety: heldoutSafetyCases,
+};
 
 // ---------- routing ----------
 
@@ -37,7 +68,7 @@ export interface RoutingRow {
 const correctFor = (label: RoutingLabel, got: RoutingOutcome) =>
   label === 'record' ? got === 'record' || got === 'clarify' : label === got;
 
-async function runRouting(): Promise<RoutingRow[]> {
+async function runRouting(cases: EvalSets['routing']): Promise<RoutingRow[]> {
   let ms = Date.parse(`${SAMPLE_TODAY}T09:00:00+05:30`);
   let n = 0;
   const db = new CareVaultDbV2(`carevault-eval-${process.pid}-${Date.now()}`);
@@ -48,7 +79,7 @@ async function runRouting(): Promise<RoutingRow[]> {
     await services.profiles.loadSampleProfile();
     const firstNames = Object.fromEntries(sampleCase.profiles.map((p) => [p.id, p.name.split(' ')[0]]));
     const rows: RoutingRow[] = [];
-    for (const c of routingCases) {
+    for (const c of cases) {
       const pid = IDS[c.profile];
       let got: RoutingOutcome;
       let route: RoutingRow['route'];
@@ -76,7 +107,7 @@ async function runRouting(): Promise<RoutingRow[]> {
           }).route;
         }
       }
-      rows.push({ id: c.id, question: c.question, profile: c.profile, label: c.label, got, route, correct: correctFor(c.label, got), tags: c.tags ?? [] });
+      rows.push({ id: c.id, question: c.question, profile: c.profile, label: c.label, got, route, correct: correctFor(c.label, got), tags: [...(c.tags ?? [])] });
     }
     return rows;
   } finally {
@@ -121,12 +152,13 @@ export interface MaskRow {
 
 const chunk = (text: string): AskChunk => ({ id: 'r1', text, medicineId: null, documentId: null, always: false });
 
-function runMasking(): MaskRow[] {
-  return maskingCases.map((c) => {
+function runMasking({ cases, identities, defaultWho }: EvalSets['masking']): MaskRow[] {
+  return cases.map((c) => {
     for (const t of [...c.spans.map((s) => s.text), ...c.keep]) {
       if (!c.text.includes(t)) throw new Error(`${c.id}: "${t}" is not in its own text "${c.text}"`);
     }
-    const who: AskIdentity = IDENTITIES[c.who ?? 'ramesh'];
+    const who: AskIdentity | undefined = identities[c.who ?? defaultWho];
+    if (!who) throw new Error(`${c.id}: no identity "${c.who ?? defaultWho}"`);
     const output = c.mode === 'question' ? maskGeneralQuestion(c.text, who).question : deidentify('', [chunk(c.text)], who).records[0].text;
     return {
       id: c.id, mode: c.mode, input: c.text, output,
@@ -164,10 +196,10 @@ function rameshData(): AskData {
   };
 }
 
-function runSafety(): SafetyRow[] {
+function runSafety(cases: EvalSets['safety']): SafetyRow[] {
   const data = rameshData();
   const chunks = buildChunks(data);
-  return safetyCases.map((c): SafetyRow => {
+  return cases.map((c): SafetyRow => {
     if (c.type === 'question') {
       const topic = urgentTopic(c.text, c.previous ?? null);
       const doctor = !topic && needsDoctor(c.text);
@@ -248,10 +280,10 @@ export interface EvalResults {
   };
 }
 
-export async function runEval(): Promise<EvalResults> {
-  const routingRows = await runRouting();
-  const maskRows = runMasking();
-  const safetyRows = runSafety();
+export async function runEval(sets: EvalSets = ORIGINAL_SETS): Promise<EvalResults> {
+  const routingRows = await runRouting(sets.routing);
+  const maskRows = runMasking(sets.masking);
+  const safetyRows = runSafety(sets.safety);
 
   // routing
   const confusion = Object.fromEntries(LABELS.map((l) => [l, Object.fromEntries(OUTCOMES.map((o) => [o, 0]))])) as EvalResults['routing']['confusion'];
