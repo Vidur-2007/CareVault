@@ -11,7 +11,7 @@ import { reactRefresh } from 'eslint-plugin-react-refresh';
 const { version: reactVersion } = createRequire(import.meta.url)('react/package.json');
 
 export default defineConfig(
-  { ignores: ['dist', 'dist-server', 'dev-dist', 'node_modules'] },
+  { ignores: ['dist', 'dist-server', 'dev-dist', 'node_modules', 'playwright-report', 'test-results'] },
   {
     files: ['**/*.{ts,tsx}'],
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
