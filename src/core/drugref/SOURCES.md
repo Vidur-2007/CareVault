@@ -79,3 +79,11 @@ Each entry is a generic name at one strength the list prints, for example "Warfa
 ## Synonyms
 
 The `synonyms` map in `table.json` holds 26 naming pairs, each an international nonproprietary name against its older British or United States name (acetaminophen and paracetamol, albuterol and salbutamol, frusemide and furosemide, and so on). These come from standard naming, not from a web source, and were not checked individually. Salt forms (hydrochloride, besylate, sodium) are handled in `src/core/rules/normalize.ts`.
+
+## Medicine cautions
+
+The cautions in `src/contract/medicineSafety.ts` come from these free sources, read on 2026-12-22:
+
+- **2023 AGS Beers Criteria** (American Geriatrics Society, J Am Geriatr Soc 2023;71:2052–2081), the free author manuscript at https://pmc.ncbi.nlm.nih.gov/articles/PMC12478568/. Tables 2, 5 and 6 were read from the article's XML through NCBI's public E-utilities service. The wording in the app is a short paraphrase. The source's own limits (ages, creatinine clearance) are kept, and the eGFR stands in for creatinine clearance, as each caution says. Left out: the anticholinergic-burden and "three or more CNS-active medicines" rows of Table 5, warfarin and rivaroxaban as a first choice, and sliding-scale insulin.
+- **US FDA labels on DailyMed**, read through the openFDA API (api.fda.gov): warfarin (section 7.3, drugs that increase bleeding risk), clopidogrel (7.2 and 7.4), sildenafil (4.1), simvastatin (4), methotrexate (7.1), spironolactone (7.1), metformin (2.3), and the opioid boxed warning on concomitant benzodiazepines (oxycodone label). Each caution links to the label it cites.
+- **WHO ATC classification** (https://atcddd.fhi.no/atc_ddd_index/), for the classes in the same-kind check. Each class's members were checked against its ATC group (C10AA, A02BC, A02BA, C09AA, C09CA, C07A, C08CA, A10BB, A10BH, A10BK, M01A, N05BA, N06AB, N02A, B01AA/B01AF, C03CA). Antiplatelets and insulins are left out of that check, because two of them are often prescribed together on purpose.

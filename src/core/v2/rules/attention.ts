@@ -2,7 +2,8 @@
 // derived from what causes it, so it stays the same while the condition lasts.
 // Reviews of prescriptions are never listed: a skipped or dismissed review stays on its document.
 import { allergyItems } from '../../../contract/allergy';
-import type { AttentionItem, DocumentRecord, FieldEvidence, HealthEntry, RoutineMedicine } from '../../../contract/types';
+import { safetyItems } from '../../../contract/medicineSafety';
+import type { AttentionItem, DocumentRecord, FieldEvidence, HealthEntry, LabResult, RoutineMedicine } from '../../../contract/types';
 import { isOwnerPending } from '../../../contract/review';
 import { duplicateGroups } from '../../rules/totals';
 
@@ -27,6 +28,9 @@ export function attentionItems(input: {
   evidence: readonly FieldEvidence[];
   routine: readonly RoutineMedicine[];
   health?: readonly HealthEntry[];
+  /** For the medicine cautions: the profile's age (null when not known) and its lab results. */
+  age?: number | null;
+  labs?: readonly LabResult[];
 }): AttentionItem[] {
   const items: AttentionItem[] = allergyItems(input.routine, input.health ?? []);
   const documents = [...input.documents].sort((a, b) => Date.parse(b.addedAt) - Date.parse(a.addedAt) || a.id.localeCompare(b.id));
@@ -89,5 +93,7 @@ export function attentionItems(input: {
       medicineIds: ids,
     });
   }
+  // The medicine cautions come last: same kind twice, high-risk pairs, older adults, kidney.
+  items.push(...safetyItems({ routine: input.routine, age: input.age ?? null, labs: input.labs ?? [] }));
   return items;
 }

@@ -4,7 +4,7 @@
 import type { AttentionItem, AttentionKind, DocumentRecord, Profile } from '../../../contract/types';
 import { stillTakes } from '../passport/passportText';
 
-export const HOME_KINDS: readonly AttentionKind[] = ['allergy_match', 'unverified_fields', 'unassigned_import', 'possible_duplicate_ingredient', 'legacy_routine_review'];
+export const HOME_KINDS: readonly AttentionKind[] = ['allergy_match', 'unverified_fields', 'unassigned_import', 'possible_duplicate_ingredient', 'medicine_caution', 'legacy_routine_review'];
 
 /** The attention items Home shows: these kinds only, whatever else the list holds. */
 export const homeItems = (items: AttentionItem[]) => items.filter((i) => HOME_KINDS.includes(i.kind));
@@ -22,6 +22,8 @@ export function attentionAction(item: AttentionItem, profile: Pick<Profile, 'rel
       return { label: 'Review the products', dialog: 'duplicates' };
     case 'allergy_match':
       return { label: 'Open the medicine', to: item.medicineIds[0] ? `/passport/medicines/${item.medicineIds[0]}` : '/passport#medicines' };
+    case 'medicine_caution':
+      return { label: 'See why and the source', to: '/passport/conflicts' };
     default:
       return { label: `Choose the medicines ${stillTakes(profile)}`, dialog: 'legacy' };
   }
