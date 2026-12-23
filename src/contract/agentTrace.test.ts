@@ -51,7 +51,7 @@ describe('agent trace', () => {
     const steps = assistantSteps(a, 2400);
     expect(steps[0].detail).toContain('3 records');
     expect(steps[1].detail).toContain('2.4 s');
-    expect(outcomes(steps)).toEqual(['Records chosen on the device:used', 'AI model:used', 'Checked before it was shown:flagged', 'Quotes and links:used', 'Same ingredient twice:flagged', 'What left the device:flagged']);
+    expect(outcomes(steps)).toEqual(['Records chosen on the device:used', 'AI model:used', 'Model’s safety check:skipped', 'Checked before it was shown:flagged', 'Quotes and links:used', 'Same ingredient twice:flagged', 'What left the device:flagged']);
     expect(steps.filter((s) => s.agent === 'checker')).toHaveLength(1);
   });
 });

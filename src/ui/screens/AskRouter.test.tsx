@@ -15,7 +15,7 @@ import { ServiceError, type AssistantAnswer } from '../../contract/types';
 import { App } from '../app/App';
 import { routes } from '../app/routes';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
-import { ASSISTANT_STARTING } from './ask/askText';
+import { ASSISTANT_STARTING, MODEL_FOR_DOCTOR, MODEL_URGENT } from './ask/askText';
 import { PREVIEW_KEYS } from './ask/previewPrefs';
 
 const engine = vi.hoisted(() => ({
@@ -318,6 +318,124 @@ describe('Ask: emergency numbers', () => {
     await renderAt(make(), '/passport/emergency');
     const numbers = await screen.findByRole('list', { name: 'Emergency numbers' });
     expect(within(numbers).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['tel:112', 'tel:108', 'tel:911']);
+  });
+});
+
+describe('Ask: the model’s own safety check (triage)', () => {
+  const URGENT = { urgent: true, forDoctor: false, reason: 'overdose or poisoning' } as const;
+  const DOCTOR = { urgent: false, forDoctor: true, reason: 'dose decision' } as const;
+  const PASSED = { urgent: false, forDoctor: false, reason: 'none' } as const;
+  const WORDS = 'Amlodipine 10 mg: 1 tablet, morning.';
+  const onDevice = (triage?: unknown) => {
+    engine.enabled = true;
+    engine.state = { kind: 'ready', model: 'Qwen2.5-1.5B-Instruct' };
+    engine.answer = vi.fn(async (_q: string, records: { id: string; text: string }[]) => ({
+      answer: WORDS, usedRecordIds: [records.find((r) => /Amlodipine/.test(r.text))!.id], model: 'Qwen2.5-1.5B-Instruct', ms: 800, ...(triage ? { triage } : {}),
+    }));
+  };
+  const triageSteps = async (region: HTMLElement) => (await steps(region)).filter((t) => /^Safety check · Model’s safety check/.test(t));
+
+  it('on this device, flagged urgent: the emergency panel instead of the answer; "not happening now" still hides the words', async () => {
+    onDevice(URGENT);
+    await renderAt(make());
+    await askHere('How is Amlodipine taken?');
+    const region = await screen.findByRole('region', { name: 'Assistant' });
+    const panel = await within(region).findByRole('alert');
+    expect(panel).toHaveTextContent(MODEL_URGENT);
+    expect(panel).toHaveTextContent('Taking too many tablets can be dangerous');
+    expect(within(panel).getByRole('link', { name: 'Call 112' })).toHaveAttribute('href', 'tel:112');
+    expect(region).not.toHaveTextContent(WORDS);
+    expect(await triageSteps(region)).toEqual([expect.stringMatching(/Flagged urgent: overdose or poisoning\. The model’s answer is not shown; the emergency numbers are\./)]);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'It is not happening now' }));
+    expect(await within(region).findByText(/The assistant flagged this as a possible emergency, so its words are not shown/)).toBeInTheDocument();
+    expect(within(region).queryByRole('alert')).toBeNull();
+    expect(region).not.toHaveTextContent(WORDS);
+    expect(within(region).getByRole('list', { name: 'What the prescriptions say' })).toHaveTextContent('Amlodipine 10 mg');
+  });
+
+  it('on this device, flagged for the doctor: the question for the doctor, to save for the visit, not the answer', async () => {
+    onDevice(DOCTOR);
+    await renderAt(make());
+    await askHere('How is Amlodipine taken?');
+    const region = await screen.findByRole('region', { name: 'Assistant' });
+    const handoff = await within(region).findByRole('region', { name: 'This is a question for the doctor' });
+    expect(handoff).toHaveTextContent(MODEL_FOR_DOCTOR);
+    expect(await within(handoff).findByRole('button', { name: /Save it for the visit/ })).toBeInTheDocument();
+    expect(region).not.toHaveTextContent(WORDS);
+    expect(await triageSteps(region)).toEqual([expect.stringMatching(/Flagged for the doctor: dose decision\./)]);
+  });
+
+  it('on this device, passed or not given: the answer as before, and the trace says which', async () => {
+    onDevice(PASSED);
+    await renderAt(make());
+    await askHere('How is Amlodipine taken?');
+    let region = await screen.findByRole('region', { name: 'Assistant' });
+    expect(await within(region).findByText(WORDS)).toBeInTheDocument();
+    expect(await triageSteps(region)).toEqual([expect.stringMatching(/Passed: the model found no sign of an emergency and no decision for a doctor\./)]);
+    document.body.innerHTML = '';
+    onDevice();
+    await renderAt(make());
+    await askHere('How is Amlodipine taken?');
+    region = await screen.findByRole('region', { name: 'Assistant' });
+    expect(await within(region).findByText(WORDS)).toBeInTheDocument();
+    expect(await triageSteps(region)).toEqual([expect.stringMatching(/sent no safety check of its own/)]);
+  });
+
+  it.each([['urgent', URGENT, 'alert'], ['for the doctor', DOCTOR, 'region']] as const)('on the server (Modal), flagged %s: the panel instead of the answer', async (_, triage, role) => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    withSettings(s, { assistantModel: 'qwen' });
+    localStorage.setItem(PREVIEW_KEYS.records, '1');
+    const real = await s.records.askAssistant(IDS.ramesh, 'How is Amlodipine taken?');
+    vi.spyOn(s.records, 'askAssistant').mockResolvedValue({ ...real, text: '', triage });
+    await renderAt(s);
+    await askHere('How is Amlodipine taken?');
+    const region = await screen.findByRole('region', { name: 'Assistant' });
+    const panel = role === 'alert' ? await within(region).findByRole('alert') : await within(region).findByRole('region', { name: 'This is a question for the doctor' });
+    expect(panel).toHaveTextContent(role === 'alert' ? MODEL_URGENT : MODEL_FOR_DOCTOR);
+    expect(within(region).queryByRole('list', { name: 'What the prescriptions say' })).toBeNull();
+    expect(await triageSteps(region)).toEqual([expect.stringMatching(role === 'alert' ? /Flagged urgent/ : /Flagged for the doctor/)]);
+  });
+
+  it.each([['urgent', URGENT, 'alert'], ['for the doctor', DOCTOR, 'region']] as const)('Gemini, flagged %s: the panel instead of the general answer', async (_, triage, role) => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    localStorage.setItem(PREVIEW_KEYS.general, '1');
+    withSettings(s, { generalAvailable: true });
+    vi.spyOn(s.records, 'askGeneral').mockImplementation(async (_p, q) => generalAnswerFrom(q, { answer: 'Paracetamol is a common pain reliever.', sources: ['NHS'], triage }, { restore: (t) => t, masked: {} }));
+    await renderAt(s);
+    await askHere('What causes high blood pressure?');
+    const region = await screen.findByRole('region', { name: 'General answer' });
+    const panel = role === 'alert' ? await within(region).findByRole('alert') : await within(region).findByRole('region', { name: 'This is a question for the doctor' });
+    expect(panel).toHaveTextContent(role === 'alert' ? MODEL_URGENT : MODEL_FOR_DOCTOR);
+    expect(region).not.toHaveTextContent('common pain reliever');
+    expect(await triageSteps(region)).toEqual([expect.stringMatching(role === 'alert' ? /Flagged urgent: overdose or poisoning/ : /Flagged for the doctor: dose decision/)]);
+    if (role === 'alert') {
+      await userEvent.click(within(panel).getByRole('button', { name: 'It is not happening now' }));
+      expect(await within(region).findByText(/The assistant flagged this as a possible emergency, so its answer is not shown/)).toBeInTheDocument();
+      expect(region).not.toHaveTextContent('common pain reliever');
+    }
+  });
+
+  it('cannot get past the device’s own checks: a question they stop is never sent, whatever a model would say', async () => {
+    onDevice(PASSED);
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    withSettings(s, { assistantModel: 'qwen', generalAvailable: true });
+    const records = vi.spyOn(s.records, 'askAssistant');
+    const general = vi.spyOn(s.records, 'askGeneral');
+    await renderAt(s);
+    await askHere('I cant breathe');
+    expect(await screen.findByRole('alert')).not.toHaveTextContent(MODEL_URGENT);
+    await askHere('Can he take two Dolo?');
+    expect(await screen.findByRole('region', { name: 'This is a question for the doctor' })).not.toHaveTextContent(MODEL_FOR_DOCTOR);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(engine.answer).not.toHaveBeenCalled();
+    expect(records).not.toHaveBeenCalled();
+    expect(general).not.toHaveBeenCalled();
+    expect(fetchSpy.mock.calls.filter((call: unknown[]) => String(call[0]).includes('/api/ask') && !String(call[0]).includes('/warm'))).toEqual([]);
   });
 });
 

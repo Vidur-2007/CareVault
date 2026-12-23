@@ -172,4 +172,49 @@ describe('Ask routes in the core', () => {
     expect(cited.text).toBe('');
     expect(cited.answeredBy?.check).toBe('not_found');
   });
+
+  it('passes the model’s safety check on from every route, and never shows the words it flags', async () => {
+    const q = 'How is Amlodipine taken?';
+    const urgent = { urgent: true, forDoctor: false, reason: 'overdose or poisoning' };
+    const doctor = { urgent: false, forDoctor: true, reason: 'dose decision' };
+    const passed = { urgent: false, forDoctor: false, reason: 'none' };
+    const reply = (body: (records: { id: string; text: string }[]) => unknown) => fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/api/health') return Response.json(health);
+      const records = url === '/api/ask' ? (JSON.parse(String(init!.body)) as { records: { id: string; text: string }[] }).records : [];
+      return Response.json(body(records));
+    });
+    const words = 'Patient A takes Amlodipine 10 mg: 1 tablet, morning.';
+    const used = (records: { id: string; text: string }[]) => records.filter((r) => /Amlodipine 10 mg/.test(r.text)).map((r) => r.id).slice(0, 1);
+    // Modal primary and backup, and Gemini answering record questions.
+    for (const provider of ['qwen', 'qwen-backup', 'gemini'] as const) {
+      const route = { ...ROUTE, provider };
+      for (const triage of [urgent, doctor]) {
+        reply((r) => ({ answer: words, usedRecordIds: used(r), triage, route }));
+        const a = await services.records.askAssistant(IDS.ramesh, q);
+        expect(a).toMatchObject({ text: '', triage, route: { provider } });
+        expect(a.quotes.length).toBeGreaterThan(0);
+      }
+      reply((r) => ({ answer: words, usedRecordIds: used(r), triage: passed, route }));
+      expect(await services.records.askAssistant(IDS.ramesh, q)).toMatchObject({ text: 'Ramesh Iyer takes Amlodipine 10 mg: 1 tablet, morning.', triage: passed });
+    }
+    // A flagged reply from a server that let the answer go empty.
+    reply(() => ({ answer: '', usedRecordIds: [], triage: urgent, route: ROUTE }));
+    expect(await services.records.askAssistant(IDS.ramesh, q)).toMatchObject({ text: '', triage: urgent });
+    // Gemini, for a general question.
+    reply(() => ({ answer: 'Metformin is a medicine for type 2 diabetes.', sources: ['NHS'], triage: doctor }));
+    expect(await services.records.askGeneral(IDS.ramesh, 'What is metformin?')).toMatchObject({ text: '', triage: doctor });
+    reply(() => ({ answer: 'Metformin is a medicine for type 2 diabetes.', sources: ['NHS'], triage: { urgent: 'true', reason: 'anything at all' } }));
+    expect(await services.records.askGeneral(IDS.ramesh, 'What is metformin?')).toMatchObject({ text: '', triage: { urgent: true, forDoctor: false, reason: 'emergency happening now' } });
+  });
+
+  it('an older server without triage: no flag, the answer is shown as before', async () => {
+    fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/api/health') return Response.json(health);
+      const records = (JSON.parse(String(init!.body)) as { records: { id: string; text: string }[] }).records;
+      return Response.json({ answer: 'Patient A takes Amlodipine.', usedRecordIds: records.filter((r) => /Amlodipine/.test(r.text)).map((r) => r.id).slice(0, 1) });
+    });
+    const a = await services.records.askAssistant(IDS.ramesh, 'How is Amlodipine taken?');
+    expect(a.text).toBe('Ramesh Iyer takes Amlodipine.');
+    expect(a.triage).toBeUndefined();
+  });
 });

@@ -5,13 +5,15 @@
 // Before anything is sent, the family sees exactly what goes ("what the cloud sees") and presses
 // Send, until they tick "Don't show this again". Each step shows live in "How this answer was found",
 // with its time. One call per question: nothing is sent twice when other data changes.
+// When the model's own safety check (triage) flags the question, its answer is not shown: the
+// emergency panel or the question for the doctor is, as for the device's own checks.
 import { AlertTriangle, ChevronRight, FileText, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { liveSteps, type RunState } from '../../../contract/agentTrace';
 import type { CheckReason } from '../../../contract/answerCheck';
-import type { CloudPreview as Preview, GeneralAnswer } from '../../../contract/askCloud';
+import { triageFlag, triageTopic, type CloudPreview as Preview, type GeneralAnswer, type ModelTriage } from '../../../contract/askCloud';
 import { afterFailure, GENERAL_UNAVAILABLE, modelLabel, type RouteDecision } from '../../../contract/askRouter';
 import type { AskAnswer, AssistantAnswer, RoutineMedicine, ServiceError } from '../../../contract/types';
 import { Button } from '../../components/Button';
@@ -23,6 +25,7 @@ import { formatDate } from '../../lib/format';
 import { answerLocally } from '../../lib/localModel';
 import { statusPill } from '../passport/passportText';
 import { LabValues, LibraryCards, resultLink } from './AnswerParts';
+import { DoctorHandoff, EmergencyPanel } from './AskSafetyPanels';
 import { ASSISTANT_SENDING, ASSISTANT_SLOW_MS, ASSISTANT_STARTING, ASSISTANT_WAITING, elapsedText, GENERAL_SENDING } from './askText';
 import { CloudPreview, CloudSent } from './CloudPreview';
 import { HowFound } from './HowFound';
@@ -173,6 +176,23 @@ function Waiting({ elapsed, model }: { elapsed: number; model: 'qwen' | 'gemini'
   );
 }
 
+/**
+ * What is shown instead of a model's answer its own safety check flagged: the emergency panel, or
+ * the question for the doctor. After "It is not happening now", the question for the doctor when
+ * that was flagged too; otherwise nothing here (null), and the caller shows what is left without
+ * the model's words. The device's checks ran first and let the question through, so this only adds.
+ */
+function useTriagePanel(triage: ModelTriage | undefined, profileId: string, question: string): ReactNode {
+  const { profile, prescribers } = useProfile();
+  const [notNow, setNotNow] = useState(false);
+  const flag = triageFlag(triage);
+  if (flag === 'urgent' && !notNow && profile) {
+    return <div className="mt-3"><EmergencyPanel byModel topic={triageTopic(triage)} profile={profile} onNotNow={() => setNotNow(true)} /></div>;
+  }
+  if (triage?.forDoctor) return <div className="mt-3"><DoctorHandoff byModel profileId={profileId} question={question} prescribers={prescribers} /></div>;
+  return null;
+}
+
 // ---------- a question about this person's records ----------
 
 type AssistantState = { status: 'loading' } | { status: 'done'; answer: AssistantAnswer } | { status: 'error'; error: ServiceError };
@@ -228,6 +248,7 @@ export function RecordsAssistant({ profileId, question, decision, serverModel, l
   const retry = <Button size="sm" variant="secondary" onClick={run.retry}>Try again</Button>;
   const sending = phase.step === 'sending';
   const shown = sending || phase.step === 'done' || failed;
+  const flagged = useTriagePanel(answer?.triage, profileId, question);
 
   return (
     <>
@@ -245,7 +266,7 @@ export function RecordsAssistant({ profileId, question, decision, serverModel, l
             <Button size="sm" variant="secondary" onClick={run.review}>Review and send</Button>
           </div>
         )}
-        {shown && (lookup && !empty ? (
+        {shown && (flagged ? flagged : lookup && !empty ? (
           <RecordReply lookup={lookup} state={state} />
         ) : useDevice ? (
           <div className="mt-3">{children}</div>
@@ -351,7 +372,9 @@ function AssistantReply({ answer: a, medicines }: { answer: AssistantAnswer; med
             : 'Answered by the small model on this device — check the records below.'}
         </p>
       )}
-      {device?.check === 'not_found' ? (
+      {a.triage?.urgent ? (
+        <p className="text-ink-2">The assistant flagged this as a possible emergency, so its words are not shown. Here is what the records say.</p>
+      ) : device?.check === 'not_found' ? (
         <p className="text-ink-2">The on-device model could not find this in the records. The records don&rsquo;t say this clearly: check the records below, or ask the doctor.</p>
       ) : a.withheld ? (
         <p className="text-ink-2">{HELD_BACK[a.checked?.reason ?? 'advice'] ?? HELD_BACK.advice}</p>
@@ -453,6 +476,7 @@ export function GeneralAssistant({ profileId, question, decision, guardMs, libra
   if (cancelled || failed) trace.fallback = afterFailure(decision, cancelled ? 'cancelled' : off ? 'off' : 'error', cards.length > 0);
   const preview = previewOf(phase);
   const sending = phase.step === 'sending';
+  const flagged = useTriagePanel(answer?.triage, profileId, question);
 
   return (
     <section aria-labelledby="general-title" aria-live="polite" aria-busy={sending} className="rounded-card rounded-tl-sm border border-line bg-surface p-5 shadow-card md:p-6">
@@ -465,8 +489,8 @@ export function GeneralAssistant({ profileId, question, decision, guardMs, libra
       {phase.step === 'preview' && <CloudPreview preview={phase.preview} destination="Gemini" onSend={run.sendNow} onCancel={run.cancel} />}
       {sending && <p className="mt-2 text-ink-2">Asking Gemini…</p>}
       {sending && <Waiting elapsed={run.elapsed} model="gemini" />}
-      {answer && <GeneralReply answer={answer} library={cards.length > 0} />}
-      {answer && cards.length > 0 && <div className="mt-4"><LibraryCards cards={cards} separate /></div>}
+      {answer && (flagged ?? <GeneralReply answer={answer} library={cards.length > 0} />)}
+      {answer && !flagged && cards.length > 0 && <div className="mt-4"><LibraryCards cards={cards} separate /></div>}
       {(cancelled || failed) && (
         <div className="mt-2 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -504,13 +528,17 @@ const GENERAL_HELD: Partial<Record<CheckReason, string>> = {
 };
 
 function GeneralReply({ answer: a, library }: { answer: GeneralAnswer; library: boolean }) {
-  const reason = a.checked?.reason ?? (a.withheld ? 'advice' : null);
+  // After "It is not happening now" on the model's urgent flag: its words stay hidden.
+  const urgent = !!a.triage?.urgent;
+  const reason = urgent ? null : a.checked?.reason ?? (a.withheld ? 'advice' : null);
   return (
     <div className="mt-2 flex flex-col gap-3">
-      {reason
+      {urgent
+        ? <p className="text-ink-2">The assistant flagged this as a possible emergency, so its answer is not shown. {library ? 'Here is what CareVault’s library says.' : 'A doctor or pharmacist can answer this.'}</p>
+        : reason
         ? <p className="text-ink-2">{GENERAL_HELD[reason] ?? GENERAL_HELD.advice} {library ? 'Here is what CareVault’s library says.' : 'A doctor or pharmacist can answer this.'}</p>
         : <p className="whitespace-pre-line text-[length:calc(18px*var(--text-scale))] leading-relaxed text-ink">{a.text}</p>}
-      {!reason && a.sources.length > 0 && (
+      {!reason && !urgent && a.sources.length > 0 && (
         <p className="text-secondary text-ink-3">
           Sources:{' '}
           {a.sources.map((s, i) => <span key={s}>{i > 0 && ', '}<Source text={s} /></span>)}

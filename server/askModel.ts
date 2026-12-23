@@ -39,12 +39,13 @@ export function createOpenAiAnswerer({ baseUrl, apiKey, model, fetcher = fetch, 
       body: JSON.stringify({
         model,
         temperature: 0,
-        max_tokens: 300,
+        // The answer (at most 60 words and its ids) and the safety check before it (triage).
+        max_tokens: 360,
         messages: [
           { role: 'system', content: ASK_INSTRUCTION },
           { role: 'user', content: askPrompt(question, records) },
         ],
-        // Constrained decoding: the reply is the same JSON shape Gemini gives.
+        // Constrained decoding: the reply is the same JSON shape Gemini gives, triage first.
         response_format: { type: 'json_schema', json_schema: { name: 'carevault_answer', schema: ASK_SCHEMA, strict: true } },
       }),
     });

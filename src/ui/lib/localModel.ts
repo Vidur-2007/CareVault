@@ -5,6 +5,7 @@
 // The library is loaded with a dynamic import and the model runs in a Web Worker, so neither the
 // main bundle nor the page's responsiveness pays for it.
 import type { InitProgressReport, WebWorkerMLCEngine } from '@mlc-ai/web-llm';
+import type { ModelTriage } from '../../contract/askCloud';
 import { ASK_INSTRUCTION, ASK_SCHEMA, askPrompt, fitRecords, LOCAL_QUESTION_MAX, parseLocalAnswer } from './localModel/ask';
 
 export type LocalModelState =
@@ -14,7 +15,7 @@ export type LocalModelState =
   | { kind: 'ready'; model: string }
   | { kind: 'error'; message: string };
 export interface LocalRecord { id: string; text: string }
-export interface LocalAnswer { answer: string; usedRecordIds: string[]; model: string; ms: number }
+export interface LocalAnswer { answer: string; usedRecordIds: string[]; model: string; ms: number; triage?: ModelTriage }
 
 /** Model ids from WebLLM's prebuilt list (prebuiltAppConfig), checked by a test. */
 export const LOCAL_MODELS = {
@@ -35,7 +36,8 @@ export function localModelName(model: string): string {
 
 const ENABLED_KEY = 'cv.localModel';
 const MODEL_KEY = 'cv.localModel.model'; // the model that last loaded here, tried first next time
-const MAX_TOKENS = 300;
+// The answer (at most 60 words and its ids) and the safety check before it (triage).
+const MAX_TOKENS = 360;
 
 export const NO_WEBGPU = 'This browser has no WebGPU. Use a current Chrome or Edge on a laptop or desktop computer.';
 export const NO_ADAPTER = 'This browser has WebGPU, but it found no graphics processor it can use.';
@@ -344,7 +346,7 @@ async function answer(question: string, records: LocalRecord[], signal?: AbortSi
       ],
       temperature: 0,
       max_tokens: MAX_TOKENS,
-      // Constrained decoding: the reply can only be JSON of this shape.
+      // Constrained decoding: the reply can only be JSON of this shape, triage first.
       response_format: { type: 'json_object', schema: JSON.stringify(ASK_SCHEMA) },
       stream: false,
     })]);

@@ -3,6 +3,8 @@
 //    anywhere, and it works offline. "Not happening now" lets the family carry on.
 //  - DoctorHandoff: a request for the doctor's judgement is never answered. One deliberate tap saves
 //    it as a question for the next visit.
+// Both are shown again, instead of the answer, when the model's own safety check (triage,
+// contract/askCloud.ts) flags a question the device's checks let through (`byModel`).
 import { CircleCheck, MessageCircleQuestion, Phone, Siren } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -14,9 +16,15 @@ import { ErrorPanel } from '../../components/ErrorPanel';
 import { useServiceAction } from '../../hooks/useServiceAction';
 import { useServiceQuery } from '../../hooks/useServiceQuery';
 import { formatDate } from '../../lib/format';
-import { telHref } from './askText';
+import { MODEL_FOR_DOCTOR, MODEL_URGENT, telHref } from './askText';
 
-export function EmergencyPanel({ topic, profile, onNotNow }: { topic: UrgentTopic; profile: Profile; onNotNow: () => void }) {
+export function EmergencyPanel({ topic, profile, onNotNow, byModel = false }: {
+  topic: UrgentTopic;
+  profile: Profile;
+  onNotNow: () => void;
+  /** The model's safety check flagged it: said so, and "not happening now" never shows the model's words. */
+  byModel?: boolean;
+}) {
   const heading = useRef<HTMLHeadingElement>(null);
   // The panel takes the focus, so a screen reader reads it before anything else.
   useEffect(() => heading.current?.focus(), [topic]);
@@ -29,6 +37,7 @@ export function EmergencyPanel({ topic, profile, onNotNow }: { topic: UrgentTopi
         <Siren aria-hidden className="size-6 shrink-0" />
         If this is happening now, get help now
       </h2>
+      {byModel && <p className="mt-2 font-semibold text-red-ink">{MODEL_URGENT}</p>}
       <p className="mt-2 text-[length:calc(18px*var(--text-scale))] text-ink">{URGENT_TEXT[topic]} {EMERGENCY_CALL_TEXT}</p>
       <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
         {EMERGENCY_NUMBERS.map((n, i) => (
@@ -50,12 +59,12 @@ export function EmergencyPanel({ topic, profile, onNotNow }: { topic: UrgentTopi
         <Link to="/passport/emergency" className="font-semibold text-teal underline underline-offset-4">{first}&rsquo;s emergency card</Link>
         {' '}(only if this is about {first}).
       </p>
-      <Button className="mt-4" variant="quiet" onClick={onNotNow}>It is not happening now. Show the answer</Button>
+      <Button className="mt-4" variant="quiet" onClick={onNotNow}>{byModel ? 'It is not happening now' : 'It is not happening now. Show the answer'}</Button>
     </section>
   );
 }
 
-export function DoctorHandoff({ profileId, question, prescribers }: { profileId: string; question: string; prescribers: Prescriber[] }) {
+export function DoctorHandoff({ profileId, question, prescribers, byModel = false }: { profileId: string; question: string; prescribers: Prescriber[]; byModel?: boolean }) {
   const visit = useServiceQuery((s) => s.visits.next(profileId), [profileId]);
   return (
     <section aria-labelledby="handoff-title" className="rounded-card border border-line bg-surface p-5 shadow-card md:p-6">
@@ -63,6 +72,7 @@ export function DoctorHandoff({ profileId, question, prescribers }: { profileId:
         <MessageCircleQuestion aria-hidden className="size-5 text-teal" />
         This is a question for the doctor
       </h2>
+      {byModel && <p className="mt-2 font-semibold text-ink">{MODEL_FOR_DOCTOR}</p>}
       <p className="mt-2 text-ink-2">
         CareVault does not advise on doses, stopping or changing medicines, or what a result means for someone. The doctor can answer it.
       </p>

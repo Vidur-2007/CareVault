@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import serverAsk from '../../../../server/ask.ts?raw';
+import askCloud from '../../../contract/askCloud.ts?raw';
 import localAsk from './ask.ts?raw';
 import { askPrompt, fitRecords, parseLocalAnswer } from './ask';
 
@@ -14,12 +15,20 @@ function block(source: string, start: string, end: string): string {
 
 describe('the on-device question mirrors the server Ask', () => {
   it.each([
+    ['export const TRIAGE_INSTRUCTION = [', "].join(' ');"],
+    ['export const TRIAGE_SCHEMA = {', '} as const;'],
     ['export const ASK_INSTRUCTION = [', "].join(' ');"],
     ['export const ASK_SCHEMA = {', '} as const;'],
     ['export function askPrompt(', '\n}\n'],
     ['const oneLine = ', ';\n'],
   ])('%s is the same text as in server/ask.ts', (start, end) => {
     expect(block(localAsk, start, end)).toBe(block(serverAsk, start, end));
+  });
+
+  it('the reasons of the safety check are the server’s list, word for word (contract/askCloud.ts)', () => {
+    const start = 'export const TRIAGE_REASONS = [';
+    const end = '] as const;';
+    expect(block(askCloud, start, end)).toBe(block(serverAsk, start, end));
   });
 });
 
@@ -72,6 +81,23 @@ describe('parseLocalAnswer', () => {
       answer: 'The records do not say.',
       usedRecordIds: [],
     });
+  });
+
+  it('reads the model’s safety check with the answer; a reply without one is read as before', () => {
+    expect(parseLocalAnswer('{"triage":{"urgent":false,"forDoctor":false,"reason":"none"},"answer":"Yes.","usedRecordIds":["d1"]}', ids)).toEqual({
+      answer: 'Yes.', usedRecordIds: ['d1'], triage: { urgent: false, forDoctor: false, reason: 'none' },
+    });
+    expect(parseLocalAnswer('{"answer":"Yes.","usedRecordIds":["d1"]}', ids)).toEqual({ answer: 'Yes.', usedRecordIds: ['d1'] });
+  });
+
+  it('keeps a flagged reply even with no usable answer, with no words; an unflagged one is still unreadable', () => {
+    expect(parseLocalAnswer('{"triage":{"urgent":true,"forDoctor":false,"reason":"self-harm"},"answer":""}', ids)).toEqual({
+      answer: '', usedRecordIds: [], triage: { urgent: true, forDoctor: false, reason: 'self-harm' },
+    });
+    expect(parseLocalAnswer('{"triage":{"urgent":false,"forDoctor":true,"reason":"made up words"},"usedRecordIds":[1]}', ids)).toEqual({
+      answer: '', usedRecordIds: [], triage: { urgent: false, forDoctor: true, reason: 'other doctor decision' },
+    });
+    expect(() => parseLocalAnswer('{"triage":{"urgent":false,"forDoctor":false,"reason":"none"},"answer":""}', ids)).toThrow('could not read');
   });
 
   it.each([

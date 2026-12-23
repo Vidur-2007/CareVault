@@ -7,7 +7,7 @@
 // mock): the two safety checks in the screen, the question asked back, the bundled library, the
 // question parser, one record tool, then the lab values and the library cards added to the answer.
 import type { CheckReason, CheckSummary } from './answerCheck';
-import type { GeneralAnswer, MaskCounts, ServerRoute } from './askCloud';
+import type { GeneralAnswer, MaskCounts, ModelTriage, ServerRoute } from './askCloud';
 import { maskedText } from './askMask';
 import { attemptsText, formatDuration, type RouteDecision } from './askRouter';
 import type { AskAnswer, AssistantAnswer } from './types';
@@ -122,6 +122,22 @@ export function checkerStep(kind: 'record' | 'general', checked: CheckSummary | 
   return { agent: 'checker', title: CHECKED, detail, outcome: 'passed' };
 }
 
+// ---------- the model's own safety check (triage, contract/askCloud.ts) ----------
+
+export const TRIAGE_TITLE = 'Model’s safety check';
+
+/**
+ * The model's own safety check, after the device's: passed, flagged urgent or flagged for the
+ * doctor, with its reason from the fixed list (never words the model wrote). Without one (an older
+ * server or model), skipped: the device's own checks still applied.
+ */
+export function triageStep(triage: ModelTriage | undefined): TraceStep {
+  if (!triage) return { agent: 'guardrail', title: TRIAGE_TITLE, detail: 'The model sent no safety check of its own (an older server or model), so the device’s own checks above are the ones that applied.', outcome: 'skipped' };
+  if (triage.urgent) return { agent: 'guardrail', title: TRIAGE_TITLE, detail: `Flagged urgent: ${triage.reason}. The model’s answer is not shown; the emergency numbers are.`, outcome: 'flagged' };
+  if (triage.forDoctor) return { agent: 'guardrail', title: TRIAGE_TITLE, detail: `Flagged for the doctor: ${triage.reason}. The model’s answer is not shown; the question can be saved for the next visit.`, outcome: 'flagged' };
+  return { agent: 'guardrail', title: TRIAGE_TITLE, detail: 'Passed: the model found no sign of an emergency and no decision for a doctor.', outcome: 'passed' };
+}
+
 /** The checker's step for library cards: each passed, or some were held back. */
 function libraryChecker(library: AskAnswer['library']): TraceStep {
   const shown = library?.cards.length ?? 0;
@@ -146,6 +162,7 @@ export function assistantSteps(a: AssistantAnswer, ms: number | null): TraceStep
   const steps: TraceStep[] = [
     { agent: 'records', title: 'Records chosen on the device', detail: sent === null ? 'The device chose the records that match the question.' : `The device chose ${plural(sent, 'record')} that match the question; the rest stayed here.`, outcome: 'used' },
     { agent: 'model', title: 'AI model', detail: `Answered${ms === null ? '' : ` in ${(ms / 1000).toFixed(1)} s`}, in a fixed JSON shape that the server checks before passing it on.`, outcome: 'used' },
+    triageStep(a.triage),
     checkerStep('record', a.checked, a.withheld),
     { agent: 'quotes', title: 'Quotes and links', detail: `${plural(a.quotes.length, 'prescription quote')} and ${plural(a.documents.length, 'record link')} were added from the records themselves, not written by the model.`, outcome: 'used' },
   ];
@@ -272,14 +289,18 @@ export function liveSteps(run: RunState): LiveStep[] {
 
   if (run.answer) {
     const a = run.answer;
-    steps.push(done(a.answeredBy?.check === 'records_do_not_say'
-      ? { agent: 'checker', title: CHECKED, detail: 'No record mentions it, so the device said so itself and the model was not asked.', outcome: 'passed' }
-      : checkerStep('record', a.checked, a.withheld)));
+    const asked = a.answeredBy?.check !== 'records_do_not_say';
+    // The model's own safety check, when the model was asked: after the device's, before the checker.
+    if (asked) steps.push(done(triageStep(a.triage)));
+    steps.push(done(asked
+      ? checkerStep('record', a.checked, a.withheld)
+      : { agent: 'checker', title: CHECKED, detail: 'No record mentions it, so the device said so itself and the model was not asked.', outcome: 'passed' }));
     steps.push(done({ agent: 'quotes', title: 'Quotes and links', detail: `${plural(a.quotes.length, 'prescription quote')} and ${plural(a.documents.length, 'record link')} were added from the records themselves, not written by the model.`, outcome: 'used' }));
     if (a.duplicates.length > 0) {
       steps.push(done({ agent: 'quotes', title: 'Same ingredient twice', detail: `${plural(a.duplicates.length, 'ingredient')} found in more than one medicine. Shown for the family to ask about.`, outcome: 'flagged' }));
     }
   } else if (run.general) {
+    steps.push(done(triageStep(run.general.triage)));
     steps.push(done(checkerStep('general', run.general.checked, run.general.withheld)));
   }
   return [...steps, ...closing(run)];
