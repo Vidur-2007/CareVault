@@ -31,6 +31,8 @@ case "${1:-}" in
     fi
     modal deploy deploy/modal/ask_qwen.py
     echo
+    echo "The first start after a deploy takes about 4 minutes: it makes the memory snapshot that"
+    echo "later cold starts restore in about 20 seconds. Run '$0 warm' now so no visitor waits for it."
     echo "Next, in .env:"
     echo "  ASK_MODEL_URL=<the address printed above, ending in modal.run>/v1"
     echo "  ASK_MODEL_NAME=carevault-ask"
