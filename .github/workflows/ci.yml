@@ -58,6 +58,31 @@ jobs:
             test-results/
           retention-days: 14
 
+  # Lighthouse scores of the production build (npm run lighthouse, budgets in lighthouserc.cjs),
+  # once the check job has built it. The runner's preinstalled Google Chrome runs the audits; the
+  # reports are kept as an artifact and uploaded nowhere else.
+  lighthouse:
+    needs: check
+    runs-on: ubuntu-latest
+    env:
+      CHROME_PATH: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lighthouse
+      - name: Upload the Lighthouse reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lighthouse-reports
+          path: .lighthouseci/
+          include-hidden-files: true
+          retention-days: 14
+
   security:
     runs-on: ubuntu-latest
     env:

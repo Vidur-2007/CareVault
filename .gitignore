@@ -10,3 +10,4 @@ dev-dist
 __pycache__/
 playwright-report/
 test-results/
+.lighthouseci/

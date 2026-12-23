@@ -16,7 +16,8 @@
     "test": "vitest run",
     "lint": "eslint .",
     "e2e": "playwright test",
-    "check": "npm run typecheck && npm run test && npm run build"
+    "check": "npm run typecheck && npm run test && npm run build",
+    "lighthouse": "lhci autorun"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.2",
@@ -39,6 +40,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@lhci/cli": "0.18.0",
     "@paddleocr/paddleocr-js": "^0.4.2",
     "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "^4.3.5",
