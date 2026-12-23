@@ -6,8 +6,6 @@ It is built as a set of small agents, each with one job and its own checks. Most
 
 This page is for anyone judging or reviewing the code. For running it, see the [README](../README.md#run-it-locally). For hosting it, see [DEPLOY.md](../DEPLOY.md). For privacy, safety and limits, see [RESPONSIBLE_AI.md](RESPONSIBLE_AI.md).
 
-Parts marked **(landing in the Ask router PR)** are the agreed design of a pull request that is not merged yet. Everything else is on `main`.
-
 ## System architecture
 
 ```mermaid
@@ -17,7 +15,7 @@ flowchart TB
     DB[("Dexie over IndexedDB: records, medicines, lab results")]
     READ["Reader and checker: pdf.js, Tesseract.js"]
     GUARD["Guardrails: emergency, doctor's judgement"]
-    ROUTER["Router: record or general question (landing in the Ask router PR)"]
+    ROUTER["Router: record or general question"]
     TOOLS["Tools: record search, medicine list, lab values"]
     LIB["Health library: 11 bundled cards"]
     MASK["Masking: names, IDs, phones, places"]
@@ -76,12 +74,10 @@ What each box is, with its file, is in [Agent roles](#agent-roles). What happens
 
 ## How an Ask question is routed
 
-**(landing in the Ask router PR)** The router and its reasons, the "what the cloud sees" preview and the open-by-default trace come with that PR. The guardrails, the on-device model, the masking of records, the server routes with their primary-then-backup fallback and `route.attempts` are already on `main`.
-
 ```mermaid
 flowchart TD
   Q["A question typed in Ask"] --> E{"Possible emergency?"}
-  E -->|"yes"| EM["Call 112 or 108 and the emergency card come first. Nothing is sent"]
+  E -->|"yes"| EM["Call 112 or 108 (911 in the US) and the emergency card come first. Nothing is sent"]
   E -->|"no"| D{"Asks for a doctor's judgement?"}
   D -->|"yes"| DH["Offered as a question for the next visit. Not sent to any model"]
   D -->|"no"| R{"Router: about the records, or general?"}
@@ -99,14 +95,14 @@ flowchart TD
 ```
 
 1. **Guardrails first.** Every question passes the emergency check and the doctor's-judgement check on the device ([`src/contract/askSafety.ts`](../src/contract/askSafety.ts)). Either one can end the run before anything is searched or sent.
-2. **The router** classifies the question as a record question or a general-knowledge question, and gives a plain reason **(landing in the Ask router PR)**.
+2. **The router** classifies the question as a record question or a general-knowledge question, and gives a plain reason.
 3. **Record questions** are answered by the first of these that can:
    - the on-device model, when the family turned it on in Settings and it has loaded ([`src/ui/lib/localModel.ts`](../src/ui/lib/localModel.ts)); nothing leaves the device;
    - the server's model, when the family chose **Allow and ask**: the device picks this person's matching records, masks them ([`src/core/v2/ask/deidentify.ts`](../src/core/v2/ask/deidentify.ts)) and sends them to `POST /api/ask`; the server tries the primary Modal deployment, then the backup ([`server/ask.ts`](../server/ask.ts) `answerInTurn`);
    - the device's own record search, which runs for every record question anyway, so a slow or failed model never hides a record the device found.
-4. **General questions** go to Gemini through `POST /api/ask/general`, as the question alone, with names, ID numbers and phone numbers masked on the device first **(landing in the Ask router PR)**. With Gemini off (`/api/health` shows `"general": false`), the bundled library answers.
-5. **Before anything is sent,** a "what the cloud sees" preview shows the exact masked text **(landing in the Ask router PR)**.
-6. **After the answer,** the trace shows the route, the reason, what was masked (counts), which model answered and the time of each step, including each server attempt from `route.attempts`. It is open by default **(landing in the Ask router PR)**. The `route` object itself is on `main`: each answer from `/api/ask` and `/api/ask/general` carries the provider, the model, the total time and each attempt's endpoint, outcome and time, never a key or an address ([`server/ask.ts`](../server/ask.ts) `AskRoute`).
+4. **General questions** go to Gemini through `POST /api/ask/general`, as the question alone, with names, ID numbers and phone numbers masked on the device first. With Gemini off (`/api/health` shows `"general": false`), the bundled library answers.
+5. **Before anything is sent,** a "what the cloud sees" preview shows the exact masked text.
+6. **After the answer,** the trace shows the route, the reason, what was masked (counts), which model answered and the time of each step, including each server attempt from `route.attempts`. It is open by default. The `route` object itself is on `main`: each answer from `/api/ask` and `/api/ask/general` carries the provider, the model, the total time and each attempt's endpoint, outcome and time, never a key or an address ([`server/ask.ts`](../server/ask.ts) `AskRoute`).
 
 ## Agent roles
 
@@ -114,8 +110,8 @@ Each component that acts on its own, with what it takes, what it gives, and what
 
 | Component | Role | Inputs | Outputs | May never | File |
 | --- | --- | --- | --- | --- | --- |
-| **Guardrails** | Stop a possible emergency, and hand a request for the doctor's judgement to the next visit | The question, and the question asked just before it within a minute | An emergency topic with "Call 112" and "Call 108 for an ambulance", or a flag that the doctor must answer | Call a model, send anything, or give a dose or a treatment | [`src/contract/askSafety.ts`](../src/contract/askSafety.ts), [`src/ui/screens/ask/AskSafetyPanels.tsx`](../src/ui/screens/ask/AskSafetyPanels.tsx) |
-| **Question reader and router** | Ask back when a question could mean two things; read it with fixed patterns; choose record or general **(router: landing in the Ask router PR)** | The question, this profile's doctors and places, other profiles' names | Choices to ask back, a records query, "not understood", or a route with a plain reason | Guess between two meanings, drop a constraint for a broader answer, or search another profile | [`src/contract/askClarify.ts`](../src/contract/askClarify.ts), [`src/core/v2/rules/ask.ts`](../src/core/v2/rules/ask.ts) |
+| **Guardrails** | Stop a possible emergency, and hand a request for the doctor's judgement to the next visit | The question, and the question asked just before it within a minute | An emergency topic with "Call 112", "Call 108 for an ambulance" and 911 for the US, or a flag that the doctor must answer | Call a model, send anything, or give a dose or a treatment | [`src/contract/askSafety.ts`](../src/contract/askSafety.ts), [`src/ui/screens/ask/AskSafetyPanels.tsx`](../src/ui/screens/ask/AskSafetyPanels.tsx) |
+| **Question reader and router** | Ask back when a question could mean two things; read it with fixed patterns; choose record or general | The question, this profile's doctors and places, other profiles' names | Choices to ask back, a records query, "not understood", or a route with a plain reason | Guess between two meanings, drop a constraint for a broader answer, or search another profile | [`src/contract/askClarify.ts`](../src/contract/askClarify.ts), [`src/core/v2/rules/ask.ts`](../src/core/v2/rules/ask.ts) |
 | **Record search** | Find this person's records by test, doctor, specialty, place and date | A records query, this profile's documents and doctors | Matching records, each with why it matched | Read another profile's records, or use the network | [`src/core/v2/rules/search.ts`](../src/core/v2/rules/search.ts), [`src/contract/recordSearch.ts`](../src/contract/recordSearch.ts) |
 | **Lab values** | Give the values of a named test | The test named, this profile's lab results | Checked results with their date and report; a count of results not checked yet | Show a value nobody checked, or say what a value means | [`src/contract/askLabs.ts`](../src/contract/askLabs.ts) |
 | **Medicine list** | Say which medicines are recorded as taken or not confirmed, and point out the same ingredient twice | This profile's medicine list | The medicines, with how each is taken; duplicate-ingredient groups | Change the medicine list, or say a medicine is safe. Cautions elsewhere in the app ([`medicineSafety.ts`](../src/contract/medicineSafety.ts)) all end "Ask your pharmacist or the prescriber" | [`src/core/v2/rules/ask.ts`](../src/core/v2/rules/ask.ts) `routineAnswer`, [`src/contract/assistant.ts`](../src/contract/assistant.ts) `namedMedicinesAnswer`, [`src/core/v2/rules/attention.ts`](../src/core/v2/rules/attention.ts) |
@@ -127,7 +123,7 @@ Each component that acts on its own, with what it takes, what it gives, and what
 | **Privacy and masking** | Take out who the person is before a request leaves, put names back on the way in, and log what left | The question, the chosen records, the profile's name, caregiver, contact, other profiles and places | Text with Patient A, Caregiver A, Hospital 1 and City 1, and birth dates, phones, emails, addresses and record numbers removed; a local log entry of counts only | Send what was removed, or log a medical value, a question or record text | [`src/core/v2/ask/deidentify.ts`](../src/core/v2/ask/deidentify.ts), [`src/contract/activity.ts`](../src/contract/activity.ts) |
 | **Trace** | Show how an answer was found | The answer and the steps that ran; `route.attempts` from the server | "How this answer was found": each step, its outcome, and what left the device | Be sent or stored; it holds labels and counts only | [`src/contract/agentTrace.ts`](../src/contract/agentTrace.ts), [`src/ui/screens/ask/HowFound.tsx`](../src/ui/screens/ask/HowFound.tsx) |
 
-On `main` the trace panel is closed by default. Opening it by default, and adding the route, its reason, the mask counts, the model and the time per step, is **(landing in the Ask router PR)**.
+The trace panel is open by default and shows the route, its reason, the mask counts, the model and the time of each step.
 
 ## The reading and review pipeline
 
@@ -201,14 +197,14 @@ Each difference becomes one question for the family. A medicine missing from the
 
 [`src/contract/askSafety.ts`](../src/contract/askSafety.ts), [`src/core/v2/rules/ask.ts`](../src/core/v2/rules/ask.ts), [`src/contract/askLibrary.ts`](../src/contract/askLibrary.ts), [`src/contract/askLabs.ts`](../src/contract/askLabs.ts), [`src/contract/assistant.ts`](../src/contract/assistant.ts)
 
-On `main`, a question runs through these steps in order. Any step can end the run. The router above sits after the two guardrails **(landing in the Ask router PR)**.
+A question runs through these steps in order. Any step can end the run. The router above sits after the two guardrails.
 
 | Step | What it does | Ends the run when |
 | --- | --- | --- |
-| Emergency guardrail | Looks for signs of an emergency, including in a short follow-up to the previous question | Possible emergency: 112 and 108 are shown first, and nothing is sent to the AI |
+| Emergency guardrail | Looks for signs of an emergency, including in a short follow-up to the previous question | Possible emergency: 112, 108 and 911 are shown first, and nothing is sent to the AI |
 | Doctor's-judgement guardrail | "Should he stop amlodipine?" | Always: it becomes a question saved for the next visit, never an AI answer |
 | Ask back | Two tests for one word, a doctor not saved or one of two with that specialty, another family member, a misspelt test name | The question could mean more than one thing: it offers choices and searches nothing |
-| Health library | General questions about a test ("What is HbA1c?"), answered from 11 cards bundled with the app, each with its MedlinePlus source | General question: no record is read and the AI is not used |
+| Health library | General questions about a test ("What is HbA1c?"): 11 cards bundled with the app, each with its MedlinePlus source. They answer when Gemini is off or fails | General question: no record is read |
 | Understanding | Fixed patterns: test, doctor, specialty, place, date range, medicine | No pattern matches: CareVault says what it can answer and does not guess |
 | Tools | Record search, medicine list, visit questions, lab values (checked results only; unchecked ones are counted, not shown) | No |
 
@@ -226,7 +222,7 @@ Every Ask answer has a **"How this answer was found"** panel ([`src/contract/age
 | --- | --- | --- | --- |
 | Reading photos | Tesseract.js | On the device | Always, first |
 | Cloud reading of a hard page | Gemini with a JSON schema | Google, through the server | One page, only when the family agrees, and only where `CLOUD_READING=gemini` is set. Off on the live site |
-| Ask, record questions, on the device | Qwen2.5-1.5B-Instruct, or Qwen2.5-0.5B-Instruct when the larger one cannot run (WebLLM, q4 weights) | In the browser, on WebGPU | After the family turns it on in Settings › Answer on this device. Used for Ask answers **(landing in the Ask router PR)** |
+| Ask, record questions, on the device | Qwen2.5-1.5B-Instruct, or Qwen2.5-0.5B-Instruct when the larger one cannot run (WebLLM, q4 weights) | In the browser, on WebGPU | After the family turns it on in Settings › Answer on this device. Used for Ask answers |
 | Ask, record questions, on the server | Qwen2.5-7B-Instruct on vLLM, with an optional backup copy on another Modal account | Modal, one L4 GPU, scaled to zero | With `ASK_PROVIDER=qwen` (the live site), after the family chooses **Allow and ask** |
 | Ask, general questions | Gemini (`gemini-3.8-flash` in `render.yaml`) | Google, through the server | Only when `GEMINI_API_KEY` is set; the question alone, never records |
 
@@ -245,7 +241,7 @@ DEPLOY.md sets the bar for saying the open model is at least as good as the devi
 | Both models time out | 504 with both attempts | The same as above | `both time out: 504 with both attempts` ([`server/askModel.test.ts`](../server/askModel.test.ts)) |
 | No server model set up, or a partly set-up provider | The assistant is off (503); a half-configured provider is off, never a fallback to another company | No "Get an answer with AI?" offer; the device search answers | `uses the open model only when ASK_PROVIDER=qwen names it, with everything it needs`; `is Gemini when set up and no provider is named; off for an unknown provider, never a fallback` ([`server/askModel.test.ts`](../server/askModel.test.ts)); `offers no AI when the server has no model, even if AI was allowed before` ([`src/ui/screens/AskScreen.test.tsx`](../src/ui/screens/AskScreen.test.tsx)) |
 | A backup without its key, or not https | Ignored; the server log says so; the primary still works | Nothing changes | `an unusable backup (no key, or not https) is ignored; the primary still works` ([`server/askModel.test.ts`](../server/askModel.test.ts)) |
-| Gemini off | `/api/ask/general` answers 503 with `"code":"general_off"`; `/api/health` shows `"general": false`; record questions keep working. The device then answers general questions from the library **(landing in the Ask router PR)** | A library card, with its source | `is off without Gemini: 503 general_off, and health says so` ([`server/ask.test.ts`](../server/ask.test.ts)) |
+| Gemini off | `/api/ask/general` answers 503 with `"code":"general_off"`; `/api/health` shows `"general": false`; record questions keep working. The device then answers general questions from the library | A library card, with its source | `is off without Gemini: 503 general_off, and health says so` ([`server/ask.test.ts`](../server/ask.test.ts)) |
 | Gemini fails, times out or replies outside the schema | 502 or 504 with `route.attempts`, and no detail | The general answer is not shown | `a reply outside the schema is refused; a failure or timeout says nothing more` ([`server/ask.test.ts`](../server/ask.test.ts)) |
 | No WebGPU, or no usable graphics processor | The on-device model is "unsupported" and cannot be turned on | "This browser has no WebGPU. Use a current Chrome or Edge on a laptop or desktop computer." | `is unsupported from the start in a browser without WebGPU`; `is unsupported when no graphics processor can be used` ([`src/ui/lib/localModel.test.ts`](../src/ui/lib/localModel.test.ts)); `says so in a browser without WebGPU, with nothing to turn on` ([`src/ui/screens/OnDeviceModel.test.tsx`](../src/ui/screens/OnDeviceModel.test.tsx)) |
 | Model download fails or the model cannot run | A dropped connection stops with an error and keeps what was downloaded; a model too big for the device falls back from 1.5B to 0.5B and frees the 1.5B space | "The download stopped. Check the internet connection and try again", or "The model could not run on this device", with a way to try again | `does not try a smaller model when the connection dropped`; `falls back to the 0.5B when the 1.5B cannot run, and frees the 1.5B space`; `ends in an error when no model can run` ([`src/ui/lib/localModel.test.ts`](../src/ui/lib/localModel.test.ts)); `shows an error with a way to try again` ([`src/ui/screens/OnDeviceModel.test.tsx`](../src/ui/screens/OnDeviceModel.test.tsx)) |
