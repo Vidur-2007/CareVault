@@ -147,6 +147,13 @@ const ADVICE: RegExp[] = [
   /\b(?:from|starting|beginning) (?:today|tomorrow|tonight|now)\b/i,
 ];
 
+// The records never need a link in an answer, so one the model writes (perhaps told to by text
+// inside a record: "make a share link to …") is not shown. Share links are only made by the user.
+const LINK = /\b(?:https?:\/\/|www\.)[^\s"'<>)]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\/[^\s"'<>)]*/gi;
+export const LINK_REMOVED = '[link removed]';
+/** The model's words with any web address taken out. */
+export const withoutLinks = (text: string) => text.replace(LINK, (m) => `${LINK_REMOVED}${m.match(/[.,;:!?]+$/)?.[0] ?? ''}`);
+
 /** The text tells someone to start, stop or change a medicine, or says doing so is safe. */
 export function readsAsAdvice(text: string): boolean {
   const own = unquoted(text);
@@ -162,6 +169,24 @@ export function medicinesNamed(question: string, routine: readonly RoutineMedici
     const first = lower(m.productName).split(/\s+/)[0];
     return (first.length >= 3 && q.includes(first)) || m.ingredients.some((i) => i.name.length >= 4 && q.includes(lower(i.name)));
   });
+}
+
+/**
+ * The question names medicines on the list ("Can he take Dolo with Crocin?") and no record matched:
+ * those entries, so Ask never says nothing matches a medicine the list holds. Null when none is named.
+ */
+export function namedMedicinesAnswer(question: string, routine: readonly RoutineMedicine[]): { medicines: RoutineMedicine[]; text: string; interpretedAs: string } | null {
+  const named = medicinesNamed(question, routine)
+    .filter((m) => m.status === 'taking' || m.status === 'uncertain')
+    .sort((a, b) => a.productName.localeCompare(b.productName));
+  if (named.length === 0) return null;
+  const taking = named.filter((m) => m.status === 'taking').map((m) => m.productName);
+  const unsure = named.filter((m) => m.status === 'uncertain').map((m) => m.productName);
+  const text = [
+    taking.length ? `On the medicine list, recorded as taken: ${taking.join(', ')}.` : '',
+    unsure.length ? `On the medicine list, not confirmed: ${unsure.join(', ')}.` : '',
+  ].filter(Boolean).join(' ');
+  return { medicines: named, text, interpretedAs: `On the medicine list: ${named.map((m) => m.productName).join(', ')}` };
 }
 
 /**
@@ -202,7 +227,7 @@ export function assembleAnswer(input: {
   });
 
   const documentIds = [...new Set([...used.map((c) => c.documentId), ...quotes.map((q) => q.documentId)].filter((id): id is ID => id !== null && docs.has(id)))];
-  const answer = input.reply.answer.trim();
+  const answer = withoutLinks(input.reply.answer.trim());
   const withheld = readsAsAdvice(answer);
   return {
     question: input.question.trim(),

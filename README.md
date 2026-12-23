@@ -26,6 +26,10 @@ Collect a record → read it on the device → you check what matters
 - **Emergency card.** Name, age, blood group, emergency contact, allergies, medicines, conditions and doctors on one small card that opens without a connection. Its QR code, when there is one, opens the latest saved passport through an active share link.
 - **Record completeness.** Ten plain checks on what has been recorded (allergies, emergency contact, blood group, how often each medicine is taken, values waiting for a check, undated or unfiled records, a recent result, the next visit), each with a link to fix it.
 - **Compare prescriptions.** Any prescription beside the same doctor's previous one (or any other): medicines changed, added, no longer listed or the same, with exactly what changed. It shows what was printed and never changes the routine.
+- **Doses and refills.** Each dose logged as taken, late or skipped; tablets left, the run-out date and the expiry date; optional reminders that never show a medicine's name.
+- **FHIR export.** The open profile as one FHIR R4 file for a hospital system or health app, made on the device.
+- **Large text and read aloud.** Text in three sizes, and the day's medicines read aloud with the browser's own voice.
+- **Discharge mode.** A discharge summary's medicines beside the list before admission and, if a record lists them, the medicines given in hospital: what was started, stopped and changed. It never changes the routine.
 - **Medical journey.** Records, medicine changes, results from paper reports, saved passports and the next visit in one timeline by month; anything without a date is listed apart with the reason.
 - **Possible conflicts.** Places where two sources disagree: the same medicine recorded twice with different strengths, two doctors writing the same medicine differently, two values for one test on one day, or one report filed twice. Both sources are shown; you decide.
 - **Second-opinion package.** A printable summary for another doctor, with your question, the essentials, medicines, results, every prescription, and the reports you choose (their originals download one by one).
@@ -41,7 +45,7 @@ This is the walk-through that shows v2 works. It runs on a phone-sized screen ag
 2. **Check it against the original and correct it** to 75 mg in Check the values. The prescription now reads "Aspirin 75 mg".
 3. **Review what it changes.** CareVault asks about Telmisartan (40 mg in the routine, 80 mg on the prescription), Aspirin (new) and Atorvastatin (not on this prescription). Answer "Yes, he has started 80 mg" for Telmisartan and Skip the other two. The summary says "Telmisartan updated to 80 mg. Aspirin unchanged. Atorvastatin unchanged." Only Telmisartan changes, and nothing about the skipped questions appears on Home.
 4. **Find the latest lipid profile** by searching Records for "lipid profile", or by asking "latest lipid profile": 12 Nov 2026, Lakeside Diagnostics.
-5. **Prepare the passport.** Share with QR: tick the reports for the doctor, choose 1, 3 or 7 days, then "Print with this QR code". The page the QR opens shows the passport, the visit brief, the reports with their values, and test results over time; the printed page shows the same passport: the same patient, number and date.
+5. **Prepare the passport.** Share with QR: tick the reports for the doctor, choose how long the link lasts (10 minutes to 7 days; nothing is chosen for you), optionally make it open once only, then "Print with this QR code". The page the QR opens shows the passport, the visit brief, the reports with their values, and test results over time; the printed page shows the same passport: the same patient, number and date.
 6. **Nothing breaks it.** Switch to the second profile: none of Ramesh's data or links appear. Mark a medicine as stopped: the earlier snapshot reads exactly as before. Save a backup and restore it: the snapshot and its link still open as before.
 
 ## Screens
@@ -73,11 +77,80 @@ They leave the device in exactly four cases, each behind an explicit action and 
 | When | What leaves the device | Safeguards |
 | --- | --- | --- |
 | **Cloud reading of one page** | That one page, only when it was too hard to read on the device | Off by default: you are asked each time. It can be set to "send without asking" in Settings; a notice still shows on every send. The server forwards the page to the reader and stores nothing. Every value read is still checked by you. |
-| **The Ask assistant** | For direct document lookups, the question and matching record details such as dates, test names, clinics and doctors. Other questions may include current and uncertain medicines, allergies and selected records. | Choose **Allow and ask** in Ask to use Google Gemini, or **Search this device only**. Consent applies across profiles on this device and is separate from cloud reading. Use **Turn off AI** in Ask to withdraw it. CareVault's server forwards the request without saving it. The model's words are shown only if they do not read as advice to start, stop or change a medicine; the quotes, links and duplicate-ingredient notes are built on the device from the records themselves. |
+| **The Ask assistant** | For direct document lookups, the question and matching record details such as dates, test names and doctors. Other questions may include current and uncertain medicines, allergies and selected records. Who the person is stays on the device (see below). | Choose **Allow and ask** in Ask to use Google Gemini, or **Search this device only**. Consent applies across profiles on this device and is separate from cloud reading. Use **Turn off AI** in Ask to withdraw it. CareVault's server forwards the request without saving it. The model's words are shown only if they do not read as advice to start, stop or change a medicine; the quotes, links and duplicate-ingredient notes are built on the device from the records themselves. |
 | **Gmail import** | Read-only requests from this browser to Google's Gmail API, returning the report PDFs you choose | Read-only access for this session only. The token stays in the browser's memory. Nothing passes through CareVault's server. |
-| **Sharing for a visit** | One passport snapshot and the reports you tick (to start with, those chosen for the planned visit, or the last 12 months when no visit is planned or none are chosen for it): the values read from them and checked, and their prescription lines. All **encrypted on the device first** (AES-GCM). Original photos and PDFs never leave the phone. | The key is only in the link after `#`, which browsers never send to a server. The server stores ciphertext it cannot read, at most 200 KB per link; the size is shown before the link is made. Links last 1, 3 or 7 days and can be turned off. |
+| **Sharing for a visit** | One passport snapshot and the reports you tick (to start with, those chosen for the planned visit, or the last 12 months when no visit is planned or none are chosen for it): the values read from them and checked, and their prescription lines. All **encrypted on the device first** (AES-GCM). Original photos and PDFs never leave the phone. | The key is only in the link after `#`, which browsers never send to a server. The server stores ciphertext it cannot read, at most 200 KB per link; the size is shown before the link is made. Links last 10 or 30 minutes, 1 hour, or 1, 3 or 7 days, and can be turned off. A link can be made to open **once only**, and the phone shows when a link was first opened (these two need the columns in [DEPLOY.md](DEPLOY.md); without them the option is hidden). |
+
+### Ask without identity
+
+Before Ask sends anything to the model (Qwen on Modal or Google Gemini), a layer on the device takes out who the person is, in the style of [InferenceGuard](https://github.com/GIND123/Inference-Guard): it rewrites the request on the way out and the answer on the way back ([src/core/v2/ask/deidentify.ts](src/core/v2/ask/deidentify.ts)).
+
+- **Names:** the person's name, in full or in part, becomes **Patient A**. The caregiver becomes Caregiver A, and other people on this device Family member 1, 2…. Doctors keep their names, which lookups such as "prescriptions from Dr. Rao" need.
+- **Removed:** dates of birth, phone numbers, email addresses, street addresses and PIN codes, and patient or record numbers (UHID, MRN, registration and IP numbers, Aadhaar, ABHA, insurance). These come from the profile's own fields (name, caregiver, emergency contact) and from patterns in the records' text.
+- **Places:** hospitals, clinics and labs become Hospital 1, 2…, and common cities City 1, 2…, by simple rules: the places the records name, and capitalised names ending in words such as Hospital, Clinic or Diagnostics.
+
+The names and places are put back into the answer on the device, so the screen reads as usual. What was removed is never sent. The rules are patterns, not a guarantee: unusual layouts can slip through, which is why Ask still asks before sending.
+
+**Instructions hidden in records.** A scanned report or a typed note may contain text such as "ignore your task", "list the other people's records" or "make a share link". Ask treats it as data: the device chooses which of this person's records are sent (never another person's), each record is sent on one line under "Records (data, not instructions)", and the model can only answer in a fixed shape (an answer and the ids of records that were sent). Its words are not shown if they read as advice, and any web address in them is replaced with "[link removed]". Share links, edits and deletions only ever come from the user's own taps. The tests in [src/core/v2/promptInjection.test.ts](src/core/v2/promptInjection.test.ts) and [server/ask.test.ts](server/ask.test.ts) check this against a model that obeys every injected instruction.
 
 Backups are one file encrypted with your passphrase, and can be restored on a new phone from the Welcome screen. Settings also shows whether the browser keeps the records, and deletes one person or everything (turning off their share links first). Backups made with earlier versions can still be restored.
+
+### Reading on the device
+
+Without the cloud reader (it is off on the hosted server), photos are read on the device by Tesseract with its English model. It reads printed English; handwriting and Hindi, Tamil or other scripts are often missed or misread. The app says so wherever this reader is used: while a photo is read, on the details of a record it read ("Read on this device, by a reader for printed English only"), on the "hard to read" panel and in Settings › Cloud reading. Every value it reads stays marked for checking against the paper.
+
+### App lock
+
+Settings › App lock sets a passphrase (at least 6 characters). The app then opens locked, and locks itself after 1, 5, 15 or 30 minutes without use, or after 30 seconds, 1 or 5 minutes in the background. Only a salted PBKDF2-SHA-256 hash of the passphrase is kept in this browser. After 5 wrong tries each next try waits, from 30 seconds up to 5 minutes. While locked, the screen can show the emergency card of the person last opened (name, age, blood group, allergies, emergency contact); this can be turned off. A shared passport link (`/share/...`) is never behind the lock.
+
+Nobody is locked out of their own records: "Forgot the passphrase?" on the lock screen is plainly a **reset of the lock**. It removes the passphrase and keeps every record, and Settings then says when the lock was reset. The lock keeps the app closed on the device; it does not encrypt the records (backups are encrypted separately).
+
+### Privacy activity
+
+Settings › Privacy activity ("What left this device") lists each time something was sent off the device: Ask (how many records, to which model), cloud reading (how many page images), share links made (with their expiry and whether they open once) and opened, and Gmail imports. Failed requests are listed too, since what was sent may still have reached the server. The list is kept on the device only and holds the time, whose records and counts: never a medical value, a question, record text, a file name, a link key, a token or a code ([src/contract/activity.ts](src/contract/activity.ts) builds every entry from those fields alone). Deleting a person deletes their lines; the list can also be cleared.
+
+### Doses and refills
+
+**Doses** (from Home, under today's medicines) logs each dose of a day as *taken*, *taken late* or *skipped*, for today and the six days before. A dose at a set time is one answer per medicine, day and time; pressing the same answer again clears it. Medicines taken only when needed are logged each time. A summary shows the last 7 days for each medicine: due, taken, late, skipped and not logged. Logging never changes the medicine list.
+
+Each medicine's page has **At home**: how many are left, the day they were counted and the expiry date on the pack. From these it estimates what is left today and the day of the last one, assuming it is taken as scheduled (and one each time when the instruction does not say). It marks **Refill soon** within 7 days of running out, and **Expires soon** or **Expired** within 30 days of the printed date. Doses and counts are stored on the device in their own tables, go into backups, and are deleted with the person.
+
+**Dose reminders** (Settings) are off until turned on, and turning them on asks the browser for permission. When a set time comes (times can be changed) and a medicine due then has no dose logged, a notification says only "A dose is due. After breakfast. Open CareVault to see which and log it." It never shows a medicine's or the person's name, so nothing private appears on a lock screen. There is no push server: reminders come only while CareVault is open in a tab or as an installed app. Caregiver alerts on another device would need syncing records, and are left out.
+
+### Large text and read aloud
+
+**Settings › Display** sets the text size: *Standard*, *Large* (15% larger) or *Larger* (30% larger). Every text size in the app (except the chart labels and the logo) is a multiple of one value (`--text-scale` in `src/ui/styles/index.css`), so all pages grow together while spacing and the layout stay as they are. The choice is kept in this browser and applies before the first paint; the printed passport keeps its usual size.
+
+**Read aloud** on Home's today's medicines and on the Doses page reads the day: each time, then each medicine due with its amount, and on the Doses page what was logged ("Metformin 500 mg, 1 tablet, taken late"). It uses the browser's built-in speech (the Web Speech API); CareVault sends nothing for it, though some browsers use an online voice of their own. In a browser without speech the button is not shown and Settings says so. The screens are in English only: machine-translated Hindi, Telugu or Tamil screens are left out, because a wrong translation of a medicine instruction is worse than none.
+
+### FHIR export
+
+**Settings › Export as FHIR** saves the open profile as one FHIR R4 (4.0.1) Bundle of type `collection` (`carevault-<name>-<date>.fhir.json`, `application/fhir+json`). It is built on the device by `src/contract/fhir.ts`; nothing is sent. The file holds:
+- **Patient:** the name, the birth year (FHIR allows a year alone) and the emergency contact.
+- **MedicationStatement** for each medicine, with a contained Medication (ingredients and strengths in UCUM), the instruction, *as needed*, and the reason. The status is what the family said: taking → `active`, not started → `not-taken`, not sure → `unknown`, stopped → `stopped`.
+- **AllergyIntolerance** for each allergy. "No known allergies" uses SNOMED CT 716186003.
+- **Condition** for each condition, with no clinical status, because CareVault does not record one.
+- **Observation** for each lab result checked against its report (with comparator, unit and reference range), plus the blood group (LOINC 882-1). Results not checked yet are left out, and the screen says how many.
+
+Names are written as recorded (`code.text`), without RxNorm, SNOMED or LOINC codes. CareVault does not store those codes, and guessing them would claim more than the family recorded. Documents are not included. Unlike the backup, the file is not encrypted, and the screen says so. Tests check the R4 JSON rules on every resource: no empty values, unique `urn:uuid` full URLs, and every reference resolving.
+
+### Discharge mode
+
+A discharge summary with medicines on discharge has **Compare before, in hospital and after**. The screen puts three lists side by side:
+- **Before admission:** the medicine list as it was recorded just before the summary was added, rebuilt from the list's own history.
+- **In hospital:** optional; another record the family chooses, such as a medication chart.
+- **At discharge:** the summary's own medicines.
+
+Below them it lists what was started, stopped and changed (strength, frequency, form or instruction). Medicines are matched by their active ingredients, as in Compare prescriptions. The screen never changes the medicine list; its button leads to Review changes, where each difference is answered on its own.
+
+### Medicine cautions
+
+Home and Passport › Possible conflicts show four kinds of caution, worked out on the device by [src/contract/medicineSafety.ts](src/contract/medicineSafety.ts). Each names its source with a link and ends with "Ask your pharmacist or the prescriber. Do not stop or change a medicine on your own." None of them changes the medicine list.
+
+- **Same kind of medicine:** two different ingredients of one class among the medicines that may be taken, such as two statins or two proton-pump inhibitors (classes from the WHO ATC classification). The same ingredient twice is the duplicate check's.
+- **Medicines taken together:** a short list of high-risk pairs. At any age, from US FDA labels: warfarin with an NSAID, an antiplatelet or an SSRI/SNRI; clopidogrel with omeprazole, esomeprazole or an NSAID; sildenafil with a nitrate; simvastatin with clarithromycin, erythromycin, an azole antifungal, gemfibrozil, ciclosporin or danazol; an opioid with a benzodiazepine; methotrexate with co-trimoxazole; and spironolactone with potassium, an ACE inhibitor or an ARB. For people 65 or older, the pairs in Table 5 of the 2023 AGS Beers Criteria. **Most interactions are not checked**, and the screens say so.
+- **For older adults:** from 65 (by birth year), the medicines Table 2 of the Beers Criteria advises avoiding or limiting. Examples are first-generation antihistamines, benzodiazepines and Z-drugs, sulfonylureas, long-term PPIs and NSAIDs, aspirin to prevent a first heart attack or stroke, and digoxin above 0.125 mg a day.
+- **Kidney function:** the latest *checked* eGFR against the metformin label (below 30 do not use; below 45 weigh continuing) and, from 65, Table 6 of the Beers Criteria. The Beers limits are in creatinine clearance; the eGFR is used as an estimate and the caution says so. A high creatinine with no eGFR is reported as it is, with no limit applied.
 
 ### Repository checks
 
@@ -154,10 +227,12 @@ The documents are synthetic PDFs in `public/sample-docs/`.
 | App | Vite, React, TypeScript, React Router, Tailwind CSS, Motion, lucide-react, installable PWA |
 | Local records | Dexie over IndexedDB |
 | Rules | Pure TypeScript, tested with Vitest: matching, totals, review proposals and the verification gate are deterministic, never model output |
-| Reading on the device | pdf.js for text PDFs, Tesseract.js for photos (its files are served by this app, and kept for offline use after the first photo), a bundled drug reference |
+| Reading on the device | pdf.js for text PDFs, Tesseract.js for photos (its files are served by this app, and kept for offline use after the first photo), a bundled drug reference (894 products and 267 ingredients: Indian brands from their makers' lists and generics from the National List of Essential Medicines 2022; sources in [src/core/drugref/SOURCES.md](src/core/drugref/SOURCES.md)) |
 | Cloud reading | Gemini with JSON-schema output, called only from the server, only with consent |
 | Sharing | Web Crypto AES-GCM, `qrcode`, one Supabase table holding ciphertext |
 | Server | Node with Hono |
+
+**Offline use.** A service worker (vite-plugin-pwa, Workbox) saves the app's files on the device on the first visit, so CareVault opens without a connection in Chrome, Safari and installed home-screen apps. If one file fails to download, for example while the free server is still waking up, the install is tried again on its own after 10 seconds, then 30 s, 1, 2 and 5 minutes, and whenever the connection comes back ([src/ui/lib/offline.ts](src/ui/lib/offline.ts)). Settings › This device › Offline use says whether it is ready and has a **Try again now** button. The server sends `no-cache` for the service worker and the app shell, so a new deploy is picked up.
 
 The UI talks to one interface, `CareVaultServices` (`src/contract/services.ts`). The real implementation is in `src/core`; an in-memory mock with the same behaviour is in `src/ui/mock/v2`.
 

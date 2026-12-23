@@ -10,6 +10,7 @@ import { PassportView } from '../components/PassportView';
 import { SkeletonList } from '../components/Skeleton';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceQuery } from '../hooks/useServiceQuery';
+import { LINK_USED_MESSAGE } from '../../contract/visitShare';
 import { SharedReports, SharedTrends, SharedVisitBrief } from './share/VisitShareSections';
 
 function Frame({ children }: { children: ReactNode }) {
@@ -26,7 +27,7 @@ function StateMessage({ icon, title, children }: { icon: ReactNode; title: strin
       <header><Logo /></header>
       <main className="mt-10 rounded-card border border-line bg-surface p-7 shadow-card md:p-10">
         <div className="flex size-14 items-center justify-center rounded-full bg-grey-tint text-ink-2 [&_svg]:size-7">{icon}</div>
-        <h1 className="mt-5 text-page-sm md:text-[36px]">{title}</h1>
+        <h1 className="mt-5 text-page-sm md:text-[length:calc(36px*var(--text-scale))]">{title}</h1>
         <div className="mt-3 max-w-xl text-ink-2">{children}</div>
       </main>
     </Frame>
@@ -67,6 +68,13 @@ export function ShareScreen() {
   if (shared.error) {
     switch (shared.error.code) {
       case 'expired':
+        if (shared.error.message === LINK_USED_MESSAGE) {
+          return (
+            <StateMessage icon={<Link2Off />} title="This link has already been opened">
+              It could be opened only once, and it has been. Ask the person who shared it for a new link.
+            </StateMessage>
+          );
+        }
         return (
           <StateMessage icon={<Clock />} title="This passport link has expired">
             Shared passports can be opened for a limited time only. Ask for a new link.

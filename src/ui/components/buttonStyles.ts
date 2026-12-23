@@ -34,7 +34,7 @@ export function buttonClasses({
       ? 'min-h-11 text-secondary'
       : size === 'sm'
         ? 'min-h-11 px-4 text-secondary'
-        : 'min-h-12 px-4 text-[15px] md:px-5',
+        : 'min-h-12 px-4 text-[length:calc(15px*var(--text-scale))] md:px-5',
     cta ? 'rounded-cta md:min-h-[52px] md:px-6' : 'rounded-button',
     VARIANT[variant],
     fullWidth && 'w-full',

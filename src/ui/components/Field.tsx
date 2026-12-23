@@ -69,7 +69,7 @@ export function Field(props: FieldProps) {
   return (
     <div className={cx('flex flex-col gap-2', className)}>
       <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor={id} className="text-[15px] font-semibold text-ink">
+        <label htmlFor={id} className="text-[length:calc(15px*var(--text-scale))] font-semibold text-ink">
           {label}
         </label>
         {extracted && <Pill spec={CHECK_THIS} />}

@@ -1,5 +1,7 @@
 // Passport and attention rules for the v2 mock (overview 9.5, 9.6).
 import * as T from '../../../contract/types';
+import { allergyItems } from '../../../contract/allergy';
+import { ageOn, safetyItems } from '../../../contract/medicineSafety';
 import { COMPOSITION_UNKNOWN, isOwnerPending, overlapUncheckedFlag, unresolvedLines } from '../../../contract/review';
 import { localDay } from '../../../contract/today';
 import type { MockCtx } from './state';
@@ -146,6 +148,8 @@ export function attentionItems(ctx: MockCtx, profileId: T.ID): T.AttentionItem[]
   const items: T.AttentionItem[] = [];
   const all = state.documents.filter((d) => d.profileId === profileId);
   const docs = ownDocuments(ctx, profileId);
+  const routine = state.routine.filter((m) => m.profileId === profileId);
+  items.push(...allergyItems(routine, state.health.filter((h) => h.profileId === profileId)));
 
   for (const d of docs) {
     const flagged = evidenceOf(ctx, d.id).filter((e) => e.status === 'needs_verification');
@@ -184,5 +188,7 @@ export function attentionItems(ctx: MockCtx, profileId: T.ID): T.AttentionItem[]
       documentId: null, medicineIds: legacy.map((m) => m.id),
     });
   }
+  const profile = state.profiles.find((p) => p.id === profileId);
+  items.push(...safetyItems({ routine, age: ageOn(profile?.birthYear ?? null, ctx.today(profileId)), labs: state.labResults.filter((r) => r.profileId === profileId) }));
   return items;
 }

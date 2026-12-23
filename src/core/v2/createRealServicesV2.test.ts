@@ -222,7 +222,7 @@ describe('documents: reassign and remove', () => {
 
 describe('settings, backup and subscribe', () => {
   it('cloud reading setting', async () => {
-    expect(await services.settings.get()).toEqual({ cloudReadingAllowed: false, assistantAllowed: false, cloudCodeSaved: false, lastBackupAt: null, assistantAvailable: true, cloudReadingAvailable: true, assistantModel: null, aiSignInNeeded: false });
+    expect(await services.settings.get()).toEqual({ cloudReadingAllowed: false, assistantAllowed: false, cloudCodeSaved: false, lastBackupAt: null, assistantAvailable: true, cloudReadingAvailable: true, assistantModel: null, aiSignInNeeded: false, shareOpenOnce: false });
     await services.settings.setCloudReadingAllowed(true);
     expect(await services.settings.get()).toMatchObject({ cloudReadingAllowed: true, assistantAllowed: false, cloudCodeSaved: false, lastBackupAt: null });
     await services.settings.setCloudCode(' a-long-test-code ');
@@ -315,7 +315,9 @@ describe('drug reference evidence levels', () => {
     expect(levels['Dolo 650']).toBe('project');
     expect([levels['Telma 40'], levels['Telma H'], levels['Okacet 10']]).toEqual(['secondary', 'secondary', 'secondary']);
     expect(levels['Combiflam']).toBe('manufacturer');
-    expect(table.products.filter((p) => p.evidence === 'manufacturer')).toHaveLength(59);
+    expect(table.products.filter((p) => p.evidence === 'manufacturer')).toHaveLength(790);
+    // The generics of the National List of Essential Medicines name their own composition; the list is not a maker's.
+    expect(table.products.filter((p) => p.source === 'nlem').every((p) => p.evidence === 'secondary')).toBe(true);
   });
 });
 

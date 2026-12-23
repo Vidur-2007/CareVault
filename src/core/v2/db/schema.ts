@@ -10,16 +10,19 @@
 //              not confirmed, and an empty reason (rules/schedules.ts)
 //   version 7  no new tables: every lab result gets qualifier null (an ordinary value); only
 //              results read or typed from now on can carry '>' or '<'
+//   version 8  adds the dose log (doseLogs) and what is left of each medicine (supplies)
 // During the v2 build the v1 app still opens 'carevault' at version 1. Never point the v1 app
 // and real v2 services at the same browser profile: once upgraded, v1 cannot open it again.
 import Dexie, { type Table, type Transaction } from 'dexie';
 import type * as L from '../../../contract/v1Data';
 import type {
   DocumentRecord,
+  DoseLog,
   FieldEvidence,
   HealthEntry,
   ID,
   LabResult,
+  MedicineSupply,
   PassportSnapshot,
   PrescriptionLine,
   Prescriber,
@@ -97,7 +100,12 @@ export const LAB_STORES = {
   labResults: 'id, profileId, documentId',
 } as const;
 
-export const TABLE_NAMES_V2 = Object.keys({ ...V2_STORES, ...LAB_STORES }) as (keyof typeof V2_STORES | keyof typeof LAB_STORES)[];
+export const DOSE_STORES = {
+  doseLogs: 'id, profileId, medicineId, day',
+  supplies: 'id, profileId',
+} as const;
+
+export const TABLE_NAMES_V2 = Object.keys({ ...V2_STORES, ...LAB_STORES, ...DOSE_STORES }) as (keyof typeof V2_STORES | keyof typeof LAB_STORES | keyof typeof DOSE_STORES)[];
 export type TableNameV2 = (typeof TABLE_NAMES_V2)[number];
 
 export interface UpgradeOptions {
@@ -160,6 +168,8 @@ export class CareVaultDbV2 extends Dexie {
   gmailImports!: Table<GmailImport, [ID, string, string]>;
   settings!: Table<SettingRow, string>;
   labResults!: Table<LabResult, ID>;
+  doseLogs!: Table<DoseLog, ID>;
+  supplies!: Table<MedicineSupply, ID>;
 
   constructor(name: string = DB_NAME, options: UpgradeOptions = {}) {
     super(name);
@@ -188,5 +198,6 @@ export class CareVaultDbV2 extends Dexie {
         if (r.qualifier === undefined) r.qualifier = null;
       });
     });
+    this.version(8).stores(DOSE_STORES);
   }
 }

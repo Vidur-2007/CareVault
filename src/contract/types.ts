@@ -326,6 +326,8 @@ export type AttentionKind =
   | 'unverified_fields'             // a document has fields needing verification
   | 'unassigned_import'             // a record whose patient name does not settle whose it is
   | 'possible_duplicate_ingredient'
+  | 'allergy_match'                 // a medicine that may be taken falls under a recorded allergy
+  | 'medicine_caution'              // same kind twice, a high-risk pair, older adults, kidney (contract/medicineSafety.ts)
   | 'legacy_routine_review';        // migrated medicines waiting for the batch review
 
 export interface AttentionItem {
@@ -335,6 +337,37 @@ export interface AttentionItem {
   body: string;
   documentId: ID | null;
   medicineIds: ID[];
+  /** medicine_caution only: which check, and the published source it comes from. */
+  caution?: 'same_class' | 'interaction' | 'older_adult' | 'kidney';
+  source?: { name: string; url: string };
+}
+
+// ---------- doses and supply ----------
+
+/** When a dose belongs: one of the schedule's times, or 'as_needed' for a medicine taken when needed. */
+export type DoseSlot = MealSlot | 'as_needed';
+export type DoseStatus = 'taken' | 'late' | 'skipped';
+
+/** One dose, as the family recorded it. A slot dose is one per medicine, day and time. */
+export interface DoseLog {
+  id: ID;
+  profileId: ID;
+  medicineId: ID;
+  day: ISODate;                     // the day the dose was for
+  slot: DoseSlot;
+  status: DoseStatus;
+  recordedAt: ISODateTime;
+}
+
+/** What is left of one medicine at home, as counted by the family. id is the medicine's id. */
+export interface MedicineSupply {
+  id: ID;
+  profileId: ID;
+  medicineId: ID;
+  unitsLeft: number | null;         // tablets, capsules or doses left when counted
+  countedOn: ISODate | null;
+  expiresOn: ISODate | null;        // the date printed on the pack
+  updatedAt: ISODateTime;
 }
 
 // ---------- lab results ----------
@@ -479,6 +512,10 @@ export interface ShareLink {
   createdAt: ISODateTime | null;
   expiresAt: ISODateTime;
   revoked: boolean;
+  /** Opens for the first person only. Absent on links made before this existed. */
+  once?: boolean;
+  /** When it was first opened, as the server last said; null or absent when not (yet) known. */
+  openedAt?: ISODateTime | null;
 }
 
 /**

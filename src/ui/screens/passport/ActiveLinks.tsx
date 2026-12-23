@@ -1,12 +1,13 @@
 // The active share links of a profile (UI spec 4.11, from sharing.list): which passport each opens,
-// when it expires, Copy link and Revoke. No QR here: a QR is only shown for one chosen link.
+// when it expires, when it was opened, Copy link and Revoke. No QR here: a QR is only shown for one chosen link.
 import { Copy, Link2, Trash2 } from 'lucide-react';
 import type { ShareLink } from '../../../contract/types';
 import { Button } from '../../components/Button';
 import { useToast } from '../../hooks/useContexts';
 import { useServiceAction } from '../../hooks/useServiceAction';
+import { useServiceQuery } from '../../hooks/useServiceQuery';
 import { formatLocalDateTime } from '../../lib/format';
-import { copyText, REVOKE_LIMIT } from './shareLinks';
+import { copyText, openedText, REVOKE_LIMIT } from './shareLinks';
 
 export interface ActiveLinksProps {
   links: ShareLink[];
@@ -19,6 +20,7 @@ export interface ActiveLinksProps {
 export function ActiveLinks({ links, labelFor, title = 'Active links', onChanged }: ActiveLinksProps) {
   const toast = useToast();
   const revoke = useServiceAction((s, id: string) => s.sharing.revoke(id), { success: 'The link is turned off' });
+  const tracked = useServiceQuery((s) => s.settings.get(), []).data?.shareOpenOnce === true;
   if (links.length === 0) return null;
   return (
     <section aria-labelledby="active-links-title">
@@ -32,7 +34,12 @@ export function ActiveLinks({ links, labelFor, title = 'Active links', onChanged
           const label = `${labelFor ? `${labelFor(l.snapshotId)} · ` : ''}expires ${formatLocalDateTime(l.expiresAt)}`;
           return (
             <li key={l.id} className="flex flex-col gap-2 rounded-panel bg-surface-muted px-4 py-3">
-              <span className="text-ink">{label[0].toUpperCase() + label.slice(1)}</span>
+              <span className="text-ink">
+                {label[0].toUpperCase() + label.slice(1)}
+                {openedText(l, formatLocalDateTime, tracked) && (
+                  <span className="block text-secondary text-ink-3">{openedText(l, formatLocalDateTime, tracked)}.</span>
+                )}
+              </span>
               <span className="flex flex-wrap gap-2">
                 <Button
                   size="sm"

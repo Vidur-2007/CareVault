@@ -5,8 +5,10 @@ import { createApp, limitsFromEnv, type AppOptions } from './index.ts';
 import { createSupabaseShareStore, hashToken, MAX_CIPHERTEXT_CHARS, type ShareRow, type SupabaseLike } from './share.ts';
 
 /** A stand-in for the Supabase client: just the query shapes share.ts uses, over an array. */
-function fakeSupabase(rows: ShareRow[] = []) {
+function fakeSupabase(rows: ShareRow[] = [], { tracking = true } = {}) {
   let failing = false;
+  // A table made before open-once links has no once or opened_at column.
+  const missing = (columns = '') => (!tracking && /\b(once|opened_at)\b/.test(columns) ? { message: 'column shares.once does not exist' } : null);
   let nextId = 0;
   const uuid = () => `00000000-0000-4000-8000-${String((nextId += 1)).padStart(12, '0')}`;
   const error = () => (failing ? { message: 'database is down' } : null);
@@ -20,19 +22,20 @@ function fakeSupabase(rows: ShareRow[] = []) {
             select: () => ({
               single: async () => {
                 if (failing) return { data: null, error: error() };
-                const stored = { ...row, id: uuid(), revoked: false };
+                if (missing(Object.keys(row).join(' '))) return { data: null, error: missing(Object.keys(row).join(' ')) };
+                const stored = { ...row, id: uuid(), revoked: false, ...(tracking ? { once: row.once ?? false, opened_at: null } : {}) };
                 rows.push(stored);
                 return { data: { id: stored.id }, error: null };
               },
             }),
           };
         },
-        select() {
+        select(columns = '') {
           return {
             eq: (_column: string, id: string) => ({
-              maybeSingle: async () => ({ data: failing ? null : (rows.find((r) => r.id === id) ?? null), error: error() }),
+              maybeSingle: async () => ({ data: failing || missing(columns) ? null : (rows.find((r) => r.id === id) ?? null), error: error() ?? missing(columns) }),
             }),
-            limit: async () => ({ data: failing ? null : rows.slice(0, 1), error: error() }),
+            limit: async () => ({ data: failing || missing(columns) ? null : rows.slice(0, 1), error: error() ?? missing(columns) }),
           };
         },
         delete() {
@@ -46,9 +49,20 @@ function fakeSupabase(rows: ShareRow[] = []) {
         },
         update(patch: Partial<ShareRow>) {
           return {
-            eq: async (_column: string, id: string) => {
-              if (!failing) Object.assign(rows.find((r) => r.id === id) ?? {}, patch);
-              return { error: error() };
+            // Awaited directly (revoke), or narrowed with .is(column, null).select() (the first opening).
+            eq: (_column: string, id: string) => {
+              const apply = (when: (row: ShareRow) => boolean) => {
+                const row = rows.find((r) => r.id === id);
+                if (failing || !row || !when(row)) return [];
+                Object.assign(row, patch);
+                return [{ id }];
+              };
+              return {
+                then: (resolve: (v: { error: unknown }) => void) => { apply(() => true); resolve({ error: error() }); },
+                is: (column: keyof ShareRow, value: null) => ({
+                  select: async () => ({ data: apply((row) => (row[column] ?? null) === value), error: error() }),
+                }),
+              };
             },
           };
         },
@@ -60,8 +74,8 @@ function fakeSupabase(rows: ShareRow[] = []) {
 
 const CODE = 'a-long-test-code';
 
-function setup(over: Partial<AppOptions> = {}) {
-  const db = fakeSupabase();
+function setup(over: Partial<AppOptions> = {}, tracking = true) {
+  const db = fakeSupabase([], { tracking });
   let time = new Date('2026-11-14T10:00:00.000Z');
   const app = createApp({
     extractor: null,
@@ -93,9 +107,57 @@ describe('share routes', () => {
     expect(body.revokeToken.length).toBeGreaterThanOrEqual(40);
     expect(body.expiresAt).toBe('2026-11-14T18:00:00.000Z');
     expect(db.rows).toEqual([
-      { id: body.id, ciphertext: 'Y2lwaGVydGV4dA', iv: 'aXZpdml2aXZpdml2', expires_at: '2026-11-14T18:00:00.000Z', revoke_token_hash: hashToken(body.revokeToken), revoked: false },
+      { id: body.id, ciphertext: 'Y2lwaGVydGV4dA', iv: 'aXZpdml2aXZpdml2', expires_at: '2026-11-14T18:00:00.000Z', revoke_token_hash: hashToken(body.revokeToken), revoked: false, once: false, opened_at: null },
     ]);
     expect(JSON.stringify(db.rows)).not.toContain(body.revokeToken);
+  });
+
+  it('records when a link is first opened; only the phone with the revoke token can see it', async () => {
+    const { json, db, setTime } = setup();
+    const { id, revokeToken } = (await (await json('POST', '/api/share', share())).json()) as { id: string; revokeToken: string };
+    const status = async (token = revokeToken) => json('GET', `/api/share/${id}/status`, undefined, { 'x-revoke-token': token });
+    expect(await (await status()).json()).toEqual({ openedAt: null, once: false, tracked: true });
+    setTime('2026-11-14T11:15:00.000Z');
+    expect((await json('GET', `/api/share/${id}`)).status).toBe(200);
+    setTime('2026-11-14T12:00:00.000Z');
+    expect((await json('GET', `/api/share/${id}`)).status).toBe(200); // opens again; the first time is kept
+    expect(await (await status()).json()).toEqual({ openedAt: '2026-11-14T11:15:00.000Z', once: false, tracked: true });
+    expect((await status('wrong')).status).toBe(403);
+    expect((await json('GET', `/api/share/${id}/status`)).status).toBe(403);
+    // Only the time: no address, no browser.
+    expect(Object.keys(db.rows[0]).sort()).toEqual(['ciphertext', 'expires_at', 'id', 'iv', 'once', 'opened_at', 'revoke_token_hash', 'revoked']);
+  });
+
+  it('an open-once link opens for the first person only', async () => {
+    const { json } = setup();
+    const created = await json('POST', '/api/share', { ...share(), once: true });
+    expect(created.status).toBe(201);
+    const { id, revokeToken, once } = (await created.json()) as { id: string; revokeToken: string; once: boolean };
+    expect(once).toBe(true);
+    const [first, second] = await Promise.all([json('GET', `/api/share/${id}`), json('GET', `/api/share/${id}`)]);
+    expect([first.status, second.status].sort()).toEqual([200, 410]);
+    const third = await json('GET', `/api/share/${id}`);
+    expect(third.status).toBe(410);
+    expect(await third.json()).toEqual({ error: 'This link could be opened only once, and it has been opened.', reason: 'used' });
+    expect(await (await json('GET', `/api/share/${id}/status`, undefined, { 'x-revoke-token': revokeToken })).json()).toMatchObject({ once: true, openedAt: '2026-11-14T10:00:00.000Z' });
+  });
+
+  it('a table made before open-once links: ordinary links still work, open-once is refused and health says so', async () => {
+    const { json, app } = setup({}, false);
+    expect(await (await app.request('/api/health')).json()).toMatchObject({ shareOpenOnce: false });
+    const refused = await json('POST', '/api/share', { ...share(), once: true });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ reason: 'once_unavailable' });
+    const { id, revokeToken } = (await (await json('POST', '/api/share', share())).json()) as { id: string; revokeToken: string };
+    expect((await json('GET', `/api/share/${id}`)).status).toBe(200);
+    expect((await json('GET', `/api/share/${id}`)).status).toBe(200);
+    expect(await (await json('GET', `/api/share/${id}/status`, undefined, { 'x-revoke-token': revokeToken })).json()).toEqual({ openedAt: null, once: false, tracked: false });
+  });
+
+  it('a link lasts at least ten minutes', async () => {
+    const { json } = setup();
+    expect((await json('POST', '/api/share', share('2026-11-14T10:05:00.000Z'))).status).toBe(400);
+    expect((await json('POST', '/api/share', share('2026-11-14T10:10:00.000Z'))).status).toBe(201);
   });
 
   it('fetch returns the ciphertext and iv', async () => {
@@ -289,13 +351,13 @@ describe('health, rate limit and unknown routes', () => {
     const { app, db } = setup();
     const response = await app.request('/api/health');
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true, shareStore: true, cloudReading: false, assistant: false, assistantModel: null, aiSignIn: false, aiSignedIn: false });
+    expect(await response.json()).toEqual({ ok: true, shareStore: true, cloudReading: false, assistant: false, assistantModel: null, aiSignIn: false, aiSignedIn: false, shareOpenOnce: true });
     db.fail(true);
     const down = await app.request('/api/health');
     expect(down.status).toBe(200);
     expect(await down.json()).toMatchObject({ ok: true, shareStore: false });
     const bare = createApp({ extractor: async () => ({}), shareStore: null, accessCode: CODE, staticRoot: null });
-    expect(await (await bare.request('/api/health')).json()).toEqual({ ok: true, shareStore: false, cloudReading: true, assistant: false, assistantModel: null, aiSignIn: false, aiSignedIn: false });
+    expect(await (await bare.request('/api/health')).json()).toEqual({ ok: true, shareStore: false, cloudReading: true, assistant: false, assistantModel: null, aiSignIn: false, aiSignedIn: false, shareOpenOnce: false });
     const noCode = createApp({ extractor: async () => ({}), shareStore: null, staticRoot: null });
     expect(await (await noCode.request('/api/health')).json()).toMatchObject({ cloudReading: false });
   });
@@ -346,5 +408,29 @@ describe('health, rate limit and unknown routes', () => {
     const response = await app.request('/api/nothing');
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ error: 'Not found.' });
+  });
+});
+
+describe('static files', () => {
+  it('the service worker and app shell are checked on every load; hashed assets are kept', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+    const { join, relative } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const dir = mkdtempSync(join(tmpdir(), 'cv-static-'));
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><title>CareVault</title>');
+    writeFileSync(join(dir, 'sw.js'), 'self.x = 1;');
+    writeFileSync(join(dir, 'assets', 'index-abc123.js'), 'console.log(1);');
+    // serveStatic takes a root relative to the working directory.
+    const app = createApp({ extractor: null, shareStore: null, staticRoot: relative(process.cwd(), dir) });
+    const header = async (path: string) => {
+      const res = await app.request(path);
+      return [res.status, res.headers.get('cache-control')];
+    };
+    expect(await header('/sw.js')).toEqual([200, 'no-cache']);
+    expect(await header('/index.html')).toEqual([200, 'no-cache']);
+    expect(await header('/passport')).toEqual([200, 'no-cache']); // a client route gets the shell
+    expect(await header('/assets/index-abc123.js')).toEqual([200, 'public, max-age=31536000, immutable']);
+    expect((await app.request('/api/health')).headers.get('cache-control')).not.toBe('public, max-age=31536000, immutable');
   });
 });

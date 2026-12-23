@@ -135,13 +135,13 @@ function CorrectForm({ result, onSave, onCancel, pending }: { result: LabResult;
           <label htmlFor={`${id}-value`} className="flex flex-col gap-1 text-secondary font-semibold text-ink-2">
             Correct result
             <input id={`${id}-value`} value={value} onChange={(e) => setValue(e.target.value)} aria-invalid={!!error} aria-describedby={[`${id}-hint`, error ? `${id}-error` : null].filter(Boolean).join(' ')}
-              className="min-h-12 rounded-button border border-line-strong bg-surface px-4 text-[17px] font-normal text-ink" />
+              className="min-h-12 rounded-button border border-line-strong bg-surface px-4 text-[length:calc(17px*var(--text-scale))] font-normal text-ink" />
           </label>
           <span id={`${id}-hint`} className="text-secondary text-ink-3">As printed, for example 7.1 or &gt;8</span>
         </div>
         <label htmlFor={`${id}-unit`} className="flex flex-col gap-1 text-secondary font-semibold text-ink-2">
           Unit
-          <input id={`${id}-unit`} value={unit} onChange={(e) => setUnit(e.target.value)} className="min-h-12 rounded-button border border-line-strong bg-surface px-4 text-[17px] font-normal text-ink" />
+          <input id={`${id}-unit`} value={unit} onChange={(e) => setUnit(e.target.value)} className="min-h-12 rounded-button border border-line-strong bg-surface px-4 text-[length:calc(17px*var(--text-scale))] font-normal text-ink" />
         </label>
       </div>
       {error && <p id={`${id}-error`} role="alert" className="text-secondary font-medium text-red-ink">{error}</p>}

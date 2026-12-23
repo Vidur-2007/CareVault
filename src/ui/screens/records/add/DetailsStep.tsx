@@ -1,6 +1,6 @@
 // Step 4 of "Add a record" (UI spec 4.4): kind, title, date, doctor (or "Add this doctor") and
 // facility, and the patient-mismatch question, which must be answered before going on.
-import { UserPlus } from 'lucide-react';
+import { Languages, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { DocumentRecord, ExtractionCandidate } from '../../../../contract/types';
@@ -10,6 +10,8 @@ import { Field } from '../../../components/Field';
 import { toServiceError } from '../../../hooks/toServiceError';
 import { useProfile, useServices, useToast } from '../../../hooks/useContexts';
 import { formatDate } from '../../../lib/format';
+import { ENGLISH_READER } from '../../../lib/readerText';
+import { useServiceQuery } from '../../../hooks/useServiceQuery';
 import { KIND_LABEL, KIND_ORDER, pagesText } from '../../../lib/labels';
 import { isOwnerQuestion } from '../../../../contract/review';
 import { matchPrescriber } from '../checkText';
@@ -34,6 +36,7 @@ const ORDER: (keyof DetailsValues)[] = ['kind', 'title', 'clinicalDate', 'prescr
 const fieldId = (key: keyof DetailsValues) => `add-${key}`;
 
 export function DetailsStep({ record, candidate: found, notice, resumed = false, onSaved, onGone }: DetailsStepProps) {
+  const cloudOff = useServiceQuery((s) => s.settings.get(), []).data?.cloudReadingAvailable === false;
   const services = useServices();
   const toast = useToast();
   const { profile, prescribers, today } = useProfile();
@@ -128,6 +131,18 @@ export function DetailsStep({ record, candidate: found, notice, resumed = false,
         </p>
       </div>
 
+      {found?.engine === 'on_device' && (
+        <div role="note" aria-labelledby="english-reader-title" className="flex gap-3 rounded-panel bg-amber-tint px-4 py-3">
+          <Languages aria-hidden className="mt-0.5 size-5 shrink-0 text-amber-ink" />
+          <div>
+            <p id="english-reader-title" className="font-semibold text-amber-ink">{ENGLISH_READER.title}</p>
+            <p className="text-ink">
+              {ENGLISH_READER.detail}
+              {cloudOff && ` ${ENGLISH_READER.noCloud}`}
+            </p>
+          </div>
+        </div>
+      )}
       {notice === 'locked' && (
         <Card tone="muted" role="status">
           <p className="font-semibold text-ink">This PDF is password-protected. It is saved; fill in the details by hand.</p>

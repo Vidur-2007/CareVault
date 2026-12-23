@@ -2,6 +2,7 @@
 // FROZEN after Phase 0. Copied from docs/specs/00-overview.spec.md, section 8; change only
 // through docs/contract-requests-<side>.md. The v1 contract is in ./legacy until the merge checkpoint.
 
+import type { ActivityEntry } from './activity';
 import type * as T from './types';
 
 export interface CareVaultServices {
@@ -78,6 +79,20 @@ export interface CareVaultServices {
     ingredientTotals(profileId: T.ID): Promise<T.IngredientTotal[]>;
   };
 
+  // What the family records about each dose, and what is left at home (contract/doses.ts).
+  // Nothing here changes the medicine list.
+  doses: {
+    // The doses logged for the profile from one day to another, inclusive; oldest first.
+    list(profileId: T.ID, from: T.ISODate, to: T.ISODate): Promise<T.DoseLog[]>;
+    // Logs a dose of a medicine of the list. A dose at a set time replaces the earlier log of the
+    // same medicine, day and time; doses taken when needed are each kept. Not for a day after today.
+    log(medicineId: T.ID, input: { day: T.ISODate; slot: T.DoseSlot; status: T.DoseStatus }): Promise<T.DoseLog>;
+    remove(logId: T.ID): Promise<void>;
+    supplies(profileId: T.ID): Promise<T.MedicineSupply[]>;
+    // How many are left, the day they were counted (today when absent) and the expiry date.
+    setSupply(medicineId: T.ID, input: { unitsLeft: number | null; countedOn?: T.ISODate | null; expiresOn: T.ISODate | null }): Promise<T.MedicineSupply>;
+  };
+
   health: {
     list(profileId: T.ID): Promise<T.HealthEntry[]>;
     add(profileId: T.ID, input: Omit<T.HealthEntry, 'id' | 'profileId' | 'recordedAt'>): Promise<T.HealthEntry>;
@@ -131,7 +146,9 @@ export interface CareVaultServices {
     // documentIds: the reports to freeze into the link with the passport (their checked values,
     // never the original files). Absent: the passport only. Rejects with 'unknown' when the
     // encrypted share would be larger than the server accepts (measure says so beforehand).
-    create(snapshotId: T.ID, hours: number, documentIds?: T.ID[]): Promise<T.ShareLink>;
+    // hours: from ten minutes (1/6) to seven days (168). once: the link opens for the first person
+    // only; 'not_configured' when the server cannot do that yet (settings.get().shareOpenOnce).
+    create(snapshotId: T.ID, hours: number, documentIds?: T.ID[], options?: { once?: boolean }): Promise<T.ShareLink>;
     measure(snapshotId: T.ID, documentIds: T.ID[]): Promise<T.ShareSize>;
     list(profileId: T.ID): Promise<T.ShareLink[]>;     // never returns another profile's links
     listUnowned(): Promise<T.ShareLink[]>;            // v1 links whose owner cannot be proven; Settings only
@@ -162,6 +179,8 @@ export interface CareVaultServices {
       cloudReadingAllowed: boolean; assistantAllowed: boolean; cloudCodeSaved: boolean; lastBackupAt: T.ISODateTime | null;
       assistantAvailable: boolean; cloudReadingAvailable: boolean;
       assistantModel: 'gemini' | 'qwen' | null; aiSignInNeeded: boolean;
+      // The server can make links that open only once, and says when a link was opened.
+      shareOpenOnce: boolean;
     }>;
     // Gives the server its AI access code; it keeps this browser signed in for 12 hours.
     // 'bad_passphrase' when the code is wrong.
@@ -173,6 +192,13 @@ export interface CareVaultServices {
     setCloudReadingAllowed(value: boolean): Promise<void>;
     setAssistantAllowed(value: boolean): Promise<void>;
     setCloudCode(code: string | null): Promise<void>;        // null or empty removes it
+  };
+
+  // The privacy activity log (contract/activity.ts): each time something left this device, newest
+  // first, kept on the device only. No medical values, questions, record text, tokens or keys.
+  activity: {
+    list(): Promise<ActivityEntry[]>;
+    clear(): Promise<void>;
   };
 
   device: {

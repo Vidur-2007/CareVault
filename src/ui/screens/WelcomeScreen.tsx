@@ -93,12 +93,12 @@ export function WelcomeScreen() {
                   Welcome to{' '}
                   <em className="text-teal wide:block">CareVault</em>
                 </h1>
-                <p className="mt-4 max-w-[460px] text-pretty leading-relaxed text-ink-2 wide:text-[18px] wide:leading-[1.5]">
+                <p className="mt-4 max-w-[460px] text-pretty leading-relaxed text-ink-2 wide:text-[length:calc(18px*var(--text-scale))] wide:leading-[1.5]">
                   Keep your loved one’s medicines and records together, ready to show the doctor on one page.
                 </p>
                 <ol aria-label="How it works" className="my-6 space-y-3 wide:my-[clamp(1rem,calc(10vh-3.5rem),2rem)]">
                   {STEPS.map(({ icon: Icon, text }) => (
-                    <li key={text} className="flex items-center gap-3 text-[15px] font-medium text-ink wide:gap-4 wide:text-body">
+                    <li key={text} className="flex items-center gap-3 text-[length:calc(15px*var(--text-scale))] font-medium text-ink wide:gap-4 wide:text-body">
                       <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-teal-tint text-teal wide:size-10">
                         <Icon aria-hidden className="size-5" strokeWidth={1.8} />
                       </span>
