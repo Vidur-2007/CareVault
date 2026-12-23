@@ -325,7 +325,7 @@ describe('removing the model', () => {
     const m = await fresh();
     const deleted: string[] = [];
     vi.stubGlobal('caches', {
-      keys: async () => ['webllm/model', 'webllm/config', 'webllm/wasm', 'carevault-ocr'],
+      keys: async () => ['webllm/model', 'webllm/config', 'webllm/wasm', 'carevault-ocr', 'carevault-local-model', 'workbox-precache-v2'],
       delete: async (name: string) => deleted.push(name),
     });
     web.create.mockResolvedValue(web.engine);
@@ -335,7 +335,7 @@ describe('removing the model', () => {
     expect(m.localModelEnabled()).toBe(false);
     expect(localStorage.getItem('cv.localModel.model')).toBeNull();
     expect(web.remove.mock.calls.map((c) => c[0]).sort()).toEqual(Object.values(m.LOCAL_MODELS).sort());
-    expect(deleted).toEqual(['webllm/model', 'webllm/config', 'webllm/wasm']);
+    expect(deleted).toEqual(['webllm/model', 'webllm/config', 'webllm/wasm', 'carevault-local-model']);
     expect(m.getLocalModelState()).toEqual({ kind: 'off' });
   });
 

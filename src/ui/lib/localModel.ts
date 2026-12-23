@@ -22,7 +22,7 @@ export const LOCAL_MODELS = {
   large: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC',
   /** When the 1.5B cannot load: about 0.3 GB, about 0.9 GB of graphics memory. Needs shader-f16. */
   small: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC',
-  /** For graphics processors without 16-bit shaders: about 0.4 GB, about 1.1 GB of graphics memory. */
+  /** For graphics processors without 16-bit shaders: about 0.3 GB, about 1.1 GB of graphics memory. */
   smallF32: 'Qwen2.5-0.5B-Instruct-q4f32_1-MLC',
 } as const;
 
@@ -163,6 +163,7 @@ function progressText(report: InitProgressReport, percent: number): string {
   if (report.text.startsWith('Fetching')) return `Downloading the model: ${percent}%`;
   if (report.text.startsWith('Loading model from cache')) return `Loading the model from this browser: ${percent}%`;
   if (report.text.startsWith('Loading GPU shader')) return `Preparing the model on this device: ${percent}%`;
+  if (report.text.startsWith('Finish loading')) return 'Almost ready…';
   return 'Getting the model ready…';
 }
 
@@ -288,10 +289,11 @@ export async function removeLocalModel(): Promise<void> {
   setLocalModelEnabled(false);
   storage()?.removeItem(MODEL_KEY);
   await deleteFromCache(Object.values(LOCAL_MODELS));
-  // WebLLM keeps its files in caches named "webllm/model", "webllm/config" and "webllm/wasm".
+  // WebLLM keeps its files in caches named "webllm/model", "webllm/config" and "webllm/wasm"; the
+  // app's service worker keeps WebLLM's own code in "carevault-local-model" (vite.config.ts).
   if (typeof caches !== 'undefined') {
     try {
-      for (const name of await caches.keys()) if (name.startsWith('webllm/')) await caches.delete(name);
+      for (const name of await caches.keys()) if (name.startsWith('webllm/') || name === 'carevault-local-model') await caches.delete(name);
     } catch {
       // No Cache API here.
     }
