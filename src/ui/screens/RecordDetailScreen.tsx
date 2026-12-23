@@ -69,7 +69,8 @@ export function RecordDetailScreen() {
   const toCheck = (fields.data ?? []).filter(isWaiting);
   const flagged = toCheck.filter((e) => e.status === 'needs_verification' && needsOwnAnswer(e)).length;
   const uncheckedLines = new Set(toCheck.filter((e) => e.lineIndex !== null).map((e) => e.lineIndex)).size;
-  useDocumentTitle(mine?.title ?? 'Record');
+  // Never the record's own title: the page title goes into the browser's history.
+  useDocumentTitle('Record');
   const hasResults = mine?.kind === 'lab_report' || mine?.kind === 'test';
   // "/records/:id#results" (from Test results) opens at the results once they are shown.
   useEffect(() => {

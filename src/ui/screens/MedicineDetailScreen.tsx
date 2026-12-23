@@ -50,7 +50,8 @@ export function MedicineDetailScreen() {
   const supplies = useServiceQuery((s) => s.doses.supplies(profile!.id), [profile!.id]);
   const sourceDoc = useServiceQuery((s) => s.documents.get(mine!.sourceDocumentId!), [mine?.sourceDocumentId], { enabled: !!mine?.sourceDocumentId });
   const replacement = useServiceQuery((s) => s.routine.get(mine!.replacedByMedicineId!), [mine?.replacedByMedicineId], { enabled: !!mine?.replacedByMedicineId });
-  useDocumentTitle(mine?.productName ?? 'Medicine');
+  // Never the medicine's name: the page title goes into the browser's history.
+  useDocumentTitle('Medicine');
 
   const update = useServiceAction((s, input: Parameters<typeof s.routine.update>[1]) => s.routine.update(id, input), {
     success: 'Changes saved', errorPrefix: 'The changes could not be saved',

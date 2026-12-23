@@ -125,10 +125,13 @@ describe('Records: search and filters', () => {
     await expectTitles(['HbA1c report']);
   });
 
-  it('opens with the search typed on Home', async () => {
-    render(<App services={createMockServicesV2({ delayMs: 0, fail: () => null })} router={createMemoryRouter(routes, { initialEntries: ['/records?q=HbA1c'] })} />);
+  it('opens with the search typed on Home, and takes it out of the address so the history does not keep it', async () => {
+    const router = createMemoryRouter(routes, { initialEntries: ['/records?q=HbA1c'] });
+    render(<App services={createMockServicesV2({ delayMs: 0, fail: () => null })} router={router} />);
     await expectTitles(['HbA1c report']);
     expect(screen.getByLabelText(SEARCH)).toHaveValue('HbA1c');
+    expect(router.state.location.pathname).toBe('/records');
+    expect(router.state.location.search).toBe('');
   });
 });
 

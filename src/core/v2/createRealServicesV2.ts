@@ -64,6 +64,7 @@ import { newestFirst, searchRecords } from './rules/search';
 import { downloadSnapshot, linkStatus, previewSnapshot, revokeLink, uploadShare } from './share/client';
 import { buildSharedReports, MAX_SHARE_CHARS, sealedChars, SHARE_HOURS_MESSAGE, sharePayload, tooLargeMessage, validShareHours } from '../../contract/visitShare';
 import { createTokenSource, type TokenSource } from '../gmail/token';
+import { detectMimeType } from '../../contract/fileType';
 import { downloadAttachment, findCandidates as findGmailCandidates, MESSAGES as GMAIL_MESSAGES } from './gmail/api';
 import { buildProposal, hasNothingToAsk, sameProposal, toPublic, type StoredProposal } from './rules/proposal';
 import {
@@ -140,20 +141,7 @@ async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/**
- * The type of a file from its first bytes. The type the browser reports comes from the file name,
- * so a file that is not a PDF or one of these photo formats is refused whatever it is called.
- */
-export function detectMimeType(bytes: ArrayBuffer): string | null {
-  const head = new Uint8Array(bytes.slice(0, 12));
-  const startsWith = (...signature: number[]) => signature.every((byte, i) => head[i] === byte);
-  if (startsWith(0x25, 0x50, 0x44, 0x46)) return 'application/pdf';
-  if (startsWith(0xff, 0xd8, 0xff)) return 'image/jpeg';
-  if (startsWith(0x89, 0x50, 0x4e, 0x47)) return 'image/png';
-  if (startsWith(0x52, 0x49, 0x46, 0x46) && String.fromCharCode(...head.slice(8, 12)) === 'WEBP') return 'image/webp';
-  if (String.fromCharCode(...head.slice(4, 8)) === 'ftyp' && /^(?:hei|hev|mif|msf|avif)/.test(String.fromCharCode(...head.slice(8, 12)))) return 'image/heic';
-  return null;
-}
+export { detectMimeType };
 
 /** Newest clinical date first; undated records after dated ones, newest added first. */
 export const newestDocumentFirst = newestFirst;

@@ -4,7 +4,9 @@
 import { useCallback, useState } from 'react';
 import type { Held } from './reviewText';
 
-const storageKey = (documentId: string) => `cv.review.${documentId}`;
+export const HELD_PREFIX = 'cv.review.';
+export const heldKey = (documentId: string) => `${HELD_PREFIX}${documentId}`;
+const storageKey = heldKey;
 
 function load(documentId: string): Record<string, Held> {
   try {

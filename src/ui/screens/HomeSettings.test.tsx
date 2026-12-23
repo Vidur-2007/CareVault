@@ -396,6 +396,38 @@ describe('Settings', () => {
     expect((await s.profiles.list()).map((p) => p.name)).toEqual(['Lakshmi Iyer']);
   });
 
+  it('what the screens kept in this browser about a person goes with them, and everything goes with everyone', async () => {
+    const keep = () => {
+      localStorage.setItem(`cv.conflictsSeen.${IDS.ramesh}`, '["routine:a|b"]');
+      localStorage.setItem(`cv.conflictsSeen.${IDS.lakshmi}`, '["routine:c|d"]');
+      sessionStorage.setItem(`cv.review.${IDS.documents.raoLatest}`, '{"k":{"choice":"add","name":"Telmisartan 40"}}');
+      sessionStorage.setItem(`cv.review.${IDS.documents.lakshmiThyroid}`, '{"k":{"choice":"add","name":"Levothyroxine 50"}}');
+      localStorage.setItem('cv.recordsView', 'timeline');
+    };
+    keep();
+    const s = make();
+    renderAt('/settings', s);
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Ramesh Iyer' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete Ramesh Iyer' }));
+    await waitFor(() => expect(localStorage.getItem(`cv.conflictsSeen.${IDS.ramesh}`)).toBeNull());
+    expect(sessionStorage.getItem(`cv.review.${IDS.documents.raoLatest}`)).toBeNull();
+    // Another person's, and the device's own settings, stay.
+    expect(localStorage.getItem(`cv.conflictsSeen.${IDS.lakshmi}`)).not.toBeNull();
+    expect(sessionStorage.getItem(`cv.review.${IDS.documents.lakshmiThyroid}`)).not.toBeNull();
+    cleanup();
+
+    keep();
+    const router = renderAt('/settings', make());
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete everything' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete everything' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/welcome'));
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('cv.conflictsSeen.'))).toEqual([]);
+    expect(Object.keys(sessionStorage).filter((k) => k.startsWith('cv.review.'))).toEqual([]);
+    expect(localStorage.getItem('cv.profileId')).toBeNull();
+    expect(localStorage.getItem('cv.recordsView')).toBe('timeline');
+    localStorage.removeItem('cv.recordsView');
+  });
+
   it('links that cannot be turned off stop the deletion until the user decides', async () => {
     let offline = false;
     const s = createMockServicesV2({ delayMs: 0, fail: () => (offline ? 'sharing' : null) });

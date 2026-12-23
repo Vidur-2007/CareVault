@@ -31,7 +31,7 @@ describe('record detail: metadata and actions', () => {
   it('shows an undated email record, its date source, and files it', async () => {
     const { services } = renderAt(`/records/${D.hba1c}`);
     expect(await screen.findByRole('heading', { level: 1, name: 'HbA1c report' })).toBeInTheDocument();
-    expect(document.title).toBe('HbA1c report · CareVault');
+    expect(document.title).toBe('Record · CareVault');
     expect(row('Date on the document')).toBe('Date not known · received by email on 12 Nov 2026');
     expect(row('Patient on the document')).toBe('Ramesh Iyer · matches Ramesh Iyer');
     expect(row('Hospital or lab')).toBe('Lakeside Diagnostics');

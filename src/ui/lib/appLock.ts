@@ -6,7 +6,9 @@
 export const LOCK_KEY = 'cv.lock';
 export const LOCK_STATE_KEY = 'cv.lockState';
 export const MIN_PASSPHRASE = 6;
-export const PBKDF2_ITERATIONS = 310_000;
+// OWASP Password Storage Cheat Sheet: PBKDF2-HMAC-SHA256, 600,000 iterations (as for backups). A lock
+// made with fewer is made again with this many the next time it is opened.
+export const PBKDF2_ITERATIONS = 600_000;
 
 export const IDLE_CHOICES = [1, 5, 15, 30] as const;
 export const HIDDEN_CHOICES = [0.5, 1, 5] as const;
@@ -74,6 +76,9 @@ export async function checkPassphrase(config: LockConfig, passphrase: string): P
   for (let i = 0; i < Math.min(got.length, want.length); i += 1) diff |= got[i] ^ want[i];
   return diff === 0;
 }
+
+/** Whether a lock was made with fewer rounds than `target`, so it should be made again on unlocking. */
+export const needsRehash = (config: LockConfig, target = PBKDF2_ITERATIONS) => config.iterations < target;
 
 const isChoice = <T extends number>(list: readonly T[], value: unknown): value is T => list.includes(value as T);
 

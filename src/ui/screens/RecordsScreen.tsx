@@ -71,9 +71,13 @@ export function RecordsScreen() {
   const { profile, prescribers } = useProfile();
   const pid = profile!.id;
   const desktop = useIsDesktop();
-  // Home's "Find a record" opens this page with ?q=.
-  const [params] = useSearchParams();
+  // A search in the address (?q=) is put in the box and taken out of the address, so the browser's
+  // history does not keep what was searched for.
+  const [params, setParams] = useSearchParams();
   const [text, setText] = useState(() => params.get('q') ?? '');
+  useEffect(() => {
+    if (params.has('q')) setParams({}, { replace: true });
+  }, [params, setParams]);
   const [filters, setFilters] = useState<Filters>(() => ({ ...NO_FILTERS, text }));
   const [view, setView] = useState<View>(readView);
   const [moreOpen, setMoreOpen] = useState(false);

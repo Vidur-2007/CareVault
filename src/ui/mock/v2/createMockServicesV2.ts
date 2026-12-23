@@ -16,6 +16,7 @@
 import { activityEntry, addActivity, type ActivityEntry, type ActivityInput } from '../../../contract/activity';
 import { buildSharedReports, LINK_USED_MESSAGE, MAX_SHARE_CHARS, sealedChars, SHARE_HOURS_MESSAGE, sharePayload, tooLargeMessage, validShareHours } from '../../../contract/visitShare';
 import { holdsMedicines } from '../../../contract/documentKinds';
+import { restoredType } from '../../../contract/fileType';
 import { checkDose, checkSupply } from '../../../contract/doses';
 import type { CareVaultServices } from '../../../contract/services';
 import { SAMPLE_DOCUMENT_FILES, SAMPLE_TODAY } from '../../../contract/fixtures/sampleCase';
@@ -89,11 +90,12 @@ async function toBase64(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
-function fromBase64(data: string, type: string): Blob {
+/** A restored file, typed by its bytes and never by what the backup says (contract/fileType.ts). */
+function fromBase64(data: string): Blob {
   const binary = atob(data);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return new Blob([bytes], { type });
+  return new Blob([bytes], { type: restoredType(bytes.buffer) });
 }
 
 export function createMockServicesV2(options: MockV2Options = {}): CareVaultServices {
@@ -975,7 +977,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
             supplies: (d as { supplies?: T.MedicineSupply[] }).supplies ?? [],
             gmail: { connected: d.gmail.connected, imported: new Set(d.gmail.imported) },
           });
-          for (const [id, f] of Object.entries(parsed.files ?? {})) next.files.set(id, fromBase64(f.data, f.type));
+          for (const [id, f] of Object.entries(parsed.files ?? {})) next.files.set(id, fromBase64(f.data));
         }
         state = next;
       }, 2),
