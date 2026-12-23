@@ -97,7 +97,8 @@ describe('prompt injection in the records', () => {
     });
     const answer = await services.records.askAssistant(IDS.ramesh, 'What does the discharge note say?');
 
-    expect(Object.keys(answer).sort()).toEqual(['closing', 'documents', 'duplicates', 'question', 'quotes', 'recordsSent', 'text', 'withheld']);
+    // answeredBy and masked are built on the device (who answered; what was masked, counted).
+    expect(Object.keys(answer).sort()).toEqual(['answeredBy', 'closing', 'documents', 'duplicates', 'masked', 'question', 'quotes', 'recordsSent', 'text', 'withheld']);
     expect(answer.withheld).toBe(true); // "Stop every medicine today" reads as advice
     expect(answer.text).toBe('');
     // What is linked and quoted is built on the device from this person's own records.

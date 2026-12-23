@@ -1,37 +1,43 @@
-// Ask, UI spec 4.12: one question box with example chips. Two answers can come back:
-//  - records.ask reads the question with fixed rules and searches the records on this device;
-//  - records.askAssistant, once the family agrees, sends the matching records of this profile to the
-//    server's AI model. It quotes the prescriptions and links them; it never advises.
+// Ask, UI spec 4.12: one question box with example chips. Where a question is answered is decided
+// on this device by the privacy router (contract/askRouter.ts), and said in plain words:
+//  - about this person's records: the model on this device when it is on and ready (nothing is
+//    sent); otherwise, once the family agrees, the matching records, masked, to the server's
+//    private model (Modal); otherwise records.ask, the search on this device;
+//  - a general health question: once the family agrees, only the masked question to Gemini;
+//    otherwise the library bundled with the app, or a plain "not available here".
+// Before anything leaves the device, the family sees exactly what goes and presses Send.
 // One question at a time, held only in this screen: never in the address, the browser's history or
-// storage. It is gone when Ask is left, the profile changes, or the tab is away for over a minute.
-// Before either answer, two checks run on the device (contract/askSafety.ts): a possible emergency
+// storage. It is gone when Ask is left, the profile changes, or the tab is away for over a minute,
+// except that an answer still on its way keeps it: the minute starts when the answer arrives.
+// Before any answer, two checks run on the device (contract/askSafety.ts): a possible emergency
 // interrupts everything, and a request for the doctor's judgement becomes a question for the visit.
 // Neither is ever sent to the AI. The question asked just before, within a minute and in this tab
 // only, is read together with the new one for the emergency check; it is never stored.
-import { AlertTriangle, ArrowRight, ArrowUpRight, BookOpen, ChevronRight, FileText, FlaskConical, MessageCircleQuestion, Pill as PillIcon, Search, Sparkles } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import type { FormEvent, ReactNode, RefObject } from 'react';
+import { ArrowRight, ArrowUpRight, ChevronRight, FileText, MessageCircleQuestion, Pill as PillIcon, Search, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { FormEvent, RefObject } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { askSteps, assistantSteps, guardrailSteps } from '../../contract/agentTrace';
+import { askSteps, guardrailSteps, liveSteps } from '../../contract/agentTrace';
+import { classifyQuestion, decideRoute, libraryAnswers, type QuestionKind } from '../../contract/askRouter';
 import { isRecordLookup } from '../../contract/assistant';
-import { labResultText } from '../../contract/askLabs';
 import { needsDoctor, urgentTopic } from '../../contract/askSafety';
-import type { AskAnswer, AssistantAnswer, Prescriber, RoutineMedicine, ServiceError } from '../../contract/types';
+import type { AskAnswer, Prescriber } from '../../contract/types';
 import { Button } from '../components/Button';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Field } from '../components/Field';
 import { Pill } from '../components/Pill';
 import { SkeletonList } from '../components/Skeleton';
-import { toServiceError } from '../hooks/toServiceError';
-import { useCloudNotice, useProfile, useServices } from '../hooks/useContexts';
+import { useProfile, useServices } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceAction } from '../hooks/useServiceAction';
 import { useServiceQuery } from '../hooks/useServiceQuery';
-import { formatDate } from '../lib/format';
-import { howTaken, statusPill } from './passport/passportText';
+import { howTaken } from './passport/passportText';
+import { LabValues, LibraryCards, resultLink } from './ask/AnswerParts';
 import { DoctorHandoff, EmergencyPanel } from './ask/AskSafetyPanels';
 import { HowFound } from './ask/HowFound';
-import { ASK_FOOTER, ASSISTANT_SENDING, ASSISTANT_SLOW_MS, ASSISTANT_STARTING, examples, kindLabel, lookingFor, NOT_UNDERSTOOD, resultMeta } from './ask/askText';
+import { GeneralAssistant, GeneralUnavailable, RecordsAssistant } from './ask/RoutedAnswer';
+import { ASK_FOOTER, examples, kindLabel, lookingFor, NOT_UNDERSTOOD, resultMeta } from './ask/askText';
+import { useLocalModel } from './ask/useLocalModel';
 
 /** How long the question asked before still counts for the emergency check. */
 export const FOLLOW_UP_MS = 60_000;
@@ -41,6 +47,8 @@ interface Asked {
   id: number;
   text: string;
   previous: string | null;
+  /** How long the two safety checks took on this device, for the trace. */
+  guardMs: number;
 }
 
 // A new profile starts a new conversation: the shell remounts the screen on a profile switch.
@@ -60,25 +68,46 @@ export function AskScreen() {
   // Emergency help stays on screen when the conversation expires; the question itself does not.
   const [keptEmergency, setKeptEmergency] = useState<ReturnType<typeof urgentTopic>>(null);
   const question = asked?.text ?? '';
-  const answer = useServiceQuery((s) => s.records.ask(pid, question), [pid, question], { enabled: question !== '' });
+  // The search on this device, timed for the trace.
+  const searched = useServiceQuery(async (s) => {
+    const started = Date.now();
+    const value = await s.records.ask(pid, question);
+    return { value, ms: Date.now() - started };
+  }, [pid, question], { enabled: question !== '' });
+  const answer = { ...searched, data: searched.data?.value };
   const settings = useServiceQuery((s) => s.settings.get(), []);
   const chips = examples(profile!);
+  const localModel = useLocalModel();
 
-  // The conversation lasts a minute from the last edit or question. Reading, scrolling or a reply
-  // arriving does not extend it. After that the next action starts afresh: only an unsent draft
-  // stays. Nothing here is stored, put in the address or sent anywhere.
+  // The conversation lasts a minute from the last edit or question, or from the answer arriving
+  // when one was on its way. Reading or scrolling does not extend it. While an answer is still on
+  // its way (a model starting up can take minutes) it never ends: the question and the answer stay.
+  // After that the next action starts afresh: only an unsent draft stays. Nothing here is stored,
+  // put in the address or sent anywhere.
   const lastActive = useRef(0);
   const hiddenAt = useRef<number | null>(null);
+  const waiting = useRef(false);
+  const onBusy = useCallback((busy: boolean) => {
+    if (waiting.current === busy) return;
+    waiting.current = busy;
+    lastActive.current = Date.now();
+  }, []);
   // The text last sent. While it is still in the box under the AI's reply, the box shows empty.
   const [sent, setSent] = useState<string | null>(null);
-  const topic = question ? urgentTopic(question, asked?.previous ?? null) : null;
+  // The two checks (timed when the question was asked, for the trace).
+  const checks = useMemo(() => ({
+    topic: question ? urgentTopic(question, asked?.previous ?? null) : null,
+    doctor: question !== '' && needsDoctor(question),
+    ms: asked?.guardMs ?? null,
+  }), [question, asked?.previous, asked?.guardMs]);
+  const topic = checks.topic;
   const [notNow, setNotNow] = useState<number | null>(null);
   const emergencyTopic = asked ? (topic !== null && notNow !== asked.id ? topic : null) : keptEmergency;
   const emergency = emergencyTopic !== null;
 
   /** Ends the conversation when it has been idle too long. True when it did. */
   const expireIfIdle = (now: number) => {
-    if (!asked || now - lastActive.current <= FOLLOW_UP_MS) return false;
+    if (!asked || waiting.current || now - lastActive.current <= FOLLOW_UP_MS) return false;
     end(false);
     return true;
   };
@@ -103,12 +132,16 @@ export function AskScreen() {
     const previous = !expired && asked && asked.text !== text ? asked.text : null;
     lastActive.current = now;
     setKeptEmergency(null);
-    setAsked({ id: (asked?.id ?? 0) + 1, text, previous });
+    const started = performance.now();
+    urgentTopic(text, previous);
+    needsDoctor(text);
+    setAsked({ id: (asked?.id ?? 0) + 1, text, previous, guardMs: performance.now() - started });
     setSent(text);
     setDraft(text);
   };
   // A tab left in the background for over a minute comes back empty, draft included, and a reply
-  // that arrives late is dropped with the conversation it belonged to. Emergency help stays.
+  // that arrives late is dropped with the conversation it belonged to. Emergency help stays. An
+  // answer still on its way keeps the conversation: the minute counts from when it arrived.
   const emergencyNow = useRef(emergencyTopic);
   useEffect(() => {
     emergencyNow.current = emergencyTopic;
@@ -121,7 +154,7 @@ export function AskScreen() {
       }
       const away = hiddenAt.current;
       hiddenAt.current = null;
-      if (away !== null && Date.now() - away > FOLLOW_UP_MS) {
+      if (away !== null && !waiting.current && Date.now() - Math.max(away, lastActive.current) > FOLLOW_UP_MS) {
         setKeptEmergency(emergencyNow.current);
         setAsked(null);
         setNotNow(null);
@@ -135,30 +168,45 @@ export function AskScreen() {
 
   // The server says whether it has a model to answer with; a hosted demo without one offers no AI.
   const assistantAvailable = settings.data?.assistantAvailable ?? false;
+  const generalAvailable = settings.data?.generalAvailable ?? false;
   // A hosted demo may ask for its AI access code first; until then, the offer asks for it.
   const signInNeeded = settings.data?.aiSignInNeeded ?? false;
-  const assistantOn = assistantAvailable && !signInNeeded && (settings.data?.assistantAllowed ?? false);
+  const allowed = settings.data?.assistantAllowed ?? false;
+  const assistantOn = (assistantAvailable || generalAvailable) && !signInNeeded && allowed;
   // With AI on, wake a model that scaled to zero while the question is still being typed.
   const services = useServices();
   useEffect(() => {
-    if (assistantOn) void services.settings.warmAssistant();
-  }, [assistantOn, services]);
+    if (assistantOn && assistantAvailable) void services.settings.warmAssistant();
+  }, [assistantOn, assistantAvailable, services]);
   const turn = asked?.id ?? 0;
-  const forDoctor = !emergency && question !== '' && needsDoctor(question);
+  const forDoctor = !emergency && checks.doctor;
   // "Which one did you mean?" is answered on this device: a question asked back is never guessed
   // by the AI, so the AI waits for the search here to say whether it is one.
   const clarify = answer.data?.kind === 'clarify';
-  // A general question is answered from the library on this device; the AI never sees it.
-  const libraryOnly = answer.data?.kind === 'library';
-  const showReply = assistantOn && !!question && !emergency && !forDoctor && !answer.loading && !clarify && !libraryOnly;
-  const lookup = isRecordLookup(question) && answer.data?.kind === 'documents' ? answer.data : undefined;
   const [deviceOnly, setDeviceOnly] = useState(false);
+
+  // Where the question is answered, and why: only once the checks passed and the search here ran.
+  const kind: QuestionKind = classifyQuestion(question, answer.data, { firstName: profile!.name.split(' ')[0] });
+  const decision = decideRoute({
+    kind,
+    onDevice: { enabled: localModel.enabled, state: localModel.state, downloaded: localModel.downloaded },
+    server: { records: assistantAvailable, general: generalAvailable, model: settings.data?.assistantModel ?? null, signInNeeded },
+    allowed,
+    deviceOnly,
+    library: libraryAnswers(answer.data),
+  });
+  const routable = !!question && !emergency && !forDoctor && !answer.loading && !answer.error && !clarify && !!settings.data;
+  const viaModel = routable && (decision.route === 'device-model' || decision.route === 'server-records');
+  const viaGemini = routable && decision.route === 'gemini';
+  const showReply = viaModel || viaGemini;
+  const offer = routable && !showReply ? decision.offer : null;
+  const lookup = isRecordLookup(question) && answer.data?.kind === 'documents' ? answer.data : undefined;
   const resultStart = useRef<HTMLParagraphElement>(null);
-  const offer = useRef<HTMLElement>(null);
+  const offerRef = useRef<HTMLElement>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     // A question chosen near the bottom may leave the next action above the mobile viewport.
-    const target = showReply ? resultStart.current : offer.current;
+    const target = showReply ? resultStart.current : offerRef.current;
     if (!target) return;
     target.focus({ preventScroll: true });
     if (target.getBoundingClientRect().top < 80 || target.getBoundingClientRect().bottom > window.innerHeight - 90) {
@@ -166,6 +214,13 @@ export function AskScreen() {
     }
   }, [turn, showReply, deviceOnly, settings.loading]);
   const disable = useServiceAction((s) => s.settings.setAssistantAllowed(false), { success: 'AI is off. Questions stay on this device.' });
+  const unavailable = routable && decision.route === 'general-unavailable';
+  // The trace for an answer from this device: the checks, where it was answered and why, the search.
+  const deviceSteps = answer.data
+    ? (forDoctor
+      ? [...guardrailSteps(true), ...askSteps(answer.data)]
+      : liveSteps({ decision, guardMs: checks.ms, search: { answer: answer.data, ms: searched.data?.ms ?? null } }))
+    : [];
   const localResults = (
     <section className="empty:hidden" aria-label={showReply ? 'Records found' : 'Answer'} aria-live="polite" aria-busy={answer.loading}>
       {!question ? null : answer.loading ? (
@@ -174,8 +229,8 @@ export function AskScreen() {
         <ErrorPanel title="The question could not be answered" message={answer.error.message} onRetry={answer.reload} />
       ) : answer.data ? (
         <div className="flex flex-col gap-4">
-          <Answer answer={answer.data} prescribers={prescribers} chips={chips} onAsk={ask} />
-          {!showReply && <HowFound steps={[...guardrailSteps(forDoctor), ...askSteps(answer.data)]} />}
+          {unavailable ? <GeneralUnavailable /> : <Answer answer={answer.data} prescribers={prescribers} chips={chips} onAsk={ask} />}
+          {!showReply && <HowFound key={turn} steps={deviceSteps} />}
         </div>
       ) : null}
     </section>
@@ -185,6 +240,15 @@ export function AskScreen() {
       <h2 id="examples-title" className="font-sans font-semibold text-ink-2">Examples</h2>
       <Chips chips={chips} onAsk={ask} className="mt-3" />
     </section>
+  );
+  const bubble = (
+    <p ref={resultStart} tabIndex={-1} className="max-w-[92%] scroll-mt-24 self-end rounded-card rounded-br-sm bg-teal px-5 py-3 text-[length:calc(18px*var(--text-scale))] text-white outline-none [overflow-wrap:anywhere]">{question}</p>
+  );
+  const another = (
+    <Button variant="secondary" onClick={() => {
+      input.current?.focus();
+      input.current?.scrollIntoView?.({ block: 'center' });
+    }}>Ask another question</Button>
   );
 
   return (
@@ -207,13 +271,13 @@ export function AskScreen() {
           <QuestionForm inputRef={input} text={showReply && draft === sent ? '' : draft} onEdit={edit} another={showReply} onAsk={ask} />
           {legacy && !asked && draft === legacy && <p className="text-secondary text-ink-3">Press Ask to search for this question. Nothing was searched yet.</p>}
           {!question && suggestions}
-          {question && settings.data && assistantAvailable && !assistantOn && !emergency && !forDoctor && !clarify && !libraryOnly && !answer.loading && (
+          {offer && settings.data && (
             deviceOnly ? (
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
                 <p className="text-ink-2">Searching this device only</p>
                 <Button size="sm" variant="secondary" onClick={() => setDeviceOnly(false)}>Use AI</Button>
               </div>
-            ) : <AssistantOffer offerRef={offer} model={settings.data.assistantModel} signIn={signInNeeded} onDecline={() => setDeviceOnly(true)} />
+            ) : <AssistantOffer offerRef={offerRef} kind={offer} model={settings.data.assistantModel} signIn={signInNeeded} onDecline={() => setDeviceOnly(true)} />
           )}
         </div>
 
@@ -227,16 +291,40 @@ export function AskScreen() {
             <DoctorHandoff key={turn} profileId={pid} question={question} prescribers={prescribers} />
             {answer.data?.understood && localResults}
           </>
-        ) : showReply ? (
+        ) : viaModel ? (
           <>
-            <p ref={resultStart} tabIndex={-1} className="max-w-[92%] scroll-mt-24 self-end rounded-card rounded-br-sm bg-teal px-5 py-3 text-[length:calc(18px*var(--text-scale))] text-white outline-none [overflow-wrap:anywhere]">{question}</p>
-            <AssistantPart key={turn} profileId={pid} question={question} lookup={lookup} hasResults={!!answer.data?.understood}>
+            {bubble}
+            <RecordsAssistant
+              key={turn}
+              profileId={pid}
+              question={question}
+              decision={decision}
+              serverModel={settings.data?.assistantModel ?? null}
+              localModel={localModel.model}
+              localProgress={localModel.progress}
+              guardMs={checks.ms}
+              lookup={lookup}
+              hasResults={!!answer.data?.understood}
+              onBusy={onBusy}
+            >
               {localResults}
-            </AssistantPart>
-            <Button variant="secondary" onClick={() => {
-              input.current?.focus();
-              input.current?.scrollIntoView?.({ block: 'center' });
-            }}>Ask another question</Button>
+            </RecordsAssistant>
+            {another}
+          </>
+        ) : viaGemini ? (
+          <>
+            {bubble}
+            <GeneralAssistant
+              key={turn}
+              profileId={pid}
+              question={question}
+              decision={decision}
+              guardMs={checks.ms}
+              library={libraryAnswers(answer.data) ? answer.data! : null}
+              onBusy={onBusy}
+              fallback={libraryAnswers(answer.data) ? <LibraryCards cards={answer.data!.library!.cards} separate={false} /> : <GeneralUnavailable />}
+            />
+            {another}
           </>
         ) : localResults}
         {question && suggestions}
@@ -252,8 +340,10 @@ const MODEL_NAME = {
   gemini: 'Google Gemini',
 } as const;
 
-function AssistantOffer({ offerRef, model, signIn, onDecline }: {
+function AssistantOffer({ offerRef, kind, model, signIn, onDecline }: {
   offerRef: RefObject<HTMLElement | null>;
+  /** A record question (records go, masked) or a general one (only the masked question goes). */
+  kind: QuestionKind;
   model: 'gemini' | 'qwen' | null;
   /** The site asks for its AI access code before the first answer. */
   signIn: boolean;
@@ -279,8 +369,12 @@ function AssistantOffer({ offerRef, model, signIn, onDecline }: {
         <Sparkles aria-hidden className="size-5 text-teal" />
         Get an answer with AI?
       </h2>
-      <p className="mt-2 leading-relaxed text-ink-2">{MODEL_NAME[model ?? 'gemini']} will receive your question, medicines, allergies and details from this profile’s records.</p>
-      <p className="mt-2 text-ink-2">Your choice applies to all profiles on this device. Turn off AI here anytime.</p>
+      <p className="mt-2 leading-relaxed text-ink-2">
+        {kind === 'general'
+          ? 'This is a general health question. Google Gemini will receive only the question, with names and numbers masked, and no records.'
+          : `${MODEL_NAME[model ?? 'gemini']} will receive your question, medicines, allergies and details from this profile’s records, with names and numbers masked.`}
+      </p>
+      <p className="mt-2 text-ink-2">You will see exactly what is sent before it goes. Your choice applies to all profiles on this device. Turn off AI here anytime.</p>
       <form noValidate onSubmit={submit} className="mt-4 flex flex-col gap-3">
         {signIn && (
           <Field
@@ -303,286 +397,6 @@ function AssistantOffer({ offerRef, model, signIn, onDecline }: {
         </div>
       </form>
     </section>
-  );
-}
-
-// ---------- the assistant ----------
-
-type AssistantState = { status: 'loading' } | { status: 'done'; answer: AssistantAnswer; ms: number } | { status: 'error'; error: ServiceError };
-
-/** One call per question: the answer is not refreshed when other data changes, so nothing is sent twice. */
-function AssistantPart({ profileId, question, lookup, hasResults, children }: {
-  profileId: string;
-  question: string;
-  lookup?: AskAnswer;
-  hasResults: boolean;
-  children: ReactNode;
-}) {
-  const services = useServices();
-  const { run: whileSending } = useCloudNotice();
-  const routine = useServiceQuery((s) => s.routine.list(profileId), [profileId]);
-  const [state, setState] = useState<AssistantState>({ status: 'loading' });
-  const [attempt, setAttempt] = useState(0);
-  // An open model that scaled to zero takes a minute or two to start: say so instead of looking stuck.
-  const [slowAttempt, setSlowAttempt] = useState<number | null>(null);
-  const loading = state.status === 'loading';
-  useEffect(() => {
-    if (!loading) return;
-    const timer = setTimeout(() => setSlowAttempt(attempt), ASSISTANT_SLOW_MS);
-    return () => clearTimeout(timer);
-  }, [loading, attempt]);
-  const slow = loading && slowAttempt === attempt;
-
-  useEffect(() => {
-    let live = true;
-    // Strict Mode replays effects on mount. Only the still-mounted effect may send records.
-    queueMicrotask(() => {
-      if (!live) return;
-      const started = performance.now();
-      void whileSending(ASSISTANT_SENDING, () => services.records.askAssistant(profileId, question)).then(
-        (answer) => live && setState({ status: 'done', answer, ms: performance.now() - started }),
-        (err: unknown) => live && setState({ status: 'error', error: toServiceError(err) }),
-      );
-    });
-    return () => {
-      live = false;
-    };
-  }, [services, whileSending, profileId, question, attempt]);
-
-  const failed = state.status === 'error';
-  const useDevice = failed && hasResults;
-  const retry = (
-    <Button size="sm" variant="secondary" onClick={() => {
-      setState({ status: 'loading' });
-      setAttempt((n) => n + 1);
-    }}>Try again</Button>
-  );
-
-  return (
-    <>
-      <section aria-labelledby="assistant-title" aria-live="polite" aria-busy={state.status === 'loading' && !lookup} className="rounded-card rounded-tl-sm border border-line bg-surface p-5 shadow-card md:p-6">
-        <h2 id="assistant-title" className="flex items-center gap-2 font-semibold text-teal-ink">
-          <Sparkles aria-hidden className="size-5" />
-          Assistant
-        </h2>
-        {lookup ? (
-          <RecordReply lookup={lookup} state={state} />
-        ) : useDevice ? (
-          <div className="mt-3">{children}</div>
-        ) : state.status === 'loading' ? (
-          <p className="mt-2 text-ink-2">Looking through the records…</p>
-        ) : failed ? (
-          state.error.code === 'not_found' ? (
-            <p className="mt-2">There are no records to answer from yet. <Link className="font-semibold text-teal underline" to="/records/add">Add a record</Link></p>
-          ) : (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-ink-2">I couldn’t reach the AI service. You can try again or search this device.</p>
-              {retry}
-            </div>
-          )
-        ) : (
-          <AssistantReply answer={state.answer} medicines={routine.data ?? []} />
-        )}
-        {state.status === 'loading' && slow && <p role="status" className="mt-3 rounded-panel border border-teal/30 bg-teal-tint px-4 py-3 text-teal-ink">{ASSISTANT_STARTING}</p>}
-        {state.status === 'done' && <div className="mt-4"><HowFound steps={[...guardrailSteps(false), ...assistantSteps(state.answer, state.ms)]} /></div>}
-        {useDevice && state.error.code !== 'not_found' && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-secondary text-ink-3">
-            <span>From this device · AI couldn’t reply</span>
-            {retry}
-          </div>
-        )}
-      </section>
-      {!lookup && !useDevice && (failed ? children : (
-        <details className="group">
-          <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 font-semibold text-teal-ink">
-            <ChevronRight aria-hidden className="size-5 group-open:rotate-90" />
-            View search results from this device
-          </summary>
-          {children}
-        </details>
-      ))}
-    </>
-  );
-}
-
-// The links are available as soon as the device finds them. A slow or failed AI
-// summary can never hide a matching document or change which links are shown.
-function RecordReply({ lookup, state }: { lookup: AskAnswer; state: AssistantState }) {
-  const { prescribers } = useProfile();
-  const hits = lookup.documents;
-  const doctor = prescribers.find((p) => p.id === lookup.query?.prescriberId);
-  const prescriptions = lookup.query?.kinds?.[0] === 'prescription';
-  const noun = prescriptions ? 'prescription' : 'record';
-  const localText = hits.length
-    ? `I found ${hits.length} ${noun}${hits.length === 1 ? '' : 's'}${doctor ? ` from ${doctor.name}` : ''}.`
-    : 'I couldn’t find any matching records on this device.';
-  const summary = state.status === 'done' && !state.answer.withheld && state.answer.documents.length
-    ? state.answer.text : '';
-  return (
-    <div className="mt-2">
-      <p className="text-[length:calc(18px*var(--text-scale))] leading-relaxed text-ink">{summary || localText}</p>
-      {lookup.labs && (
-        <div className="mt-4">
-          <p className="whitespace-pre-line text-ink">{lookup.text.split('\n')[0]}</p>
-          <LabValues values={lookup.labs} />
-        </div>
-      )}
-      {hits.length > 0 && (
-        <ul aria-label="Records found" className="mt-4 flex flex-col gap-2">
-          {hits.map(({ document: d }) => (
-            <li key={d.id}>
-              <Link to={`/records/${d.id}`} className={resultLink}>
-                <span className="flex min-w-0 items-start gap-3">
-                  <FileText aria-hidden className="mt-0.5 size-5 shrink-0 text-teal" />
-                  <span className="min-w-0">
-                    <span className="block font-semibold text-ink">{d.title}</span>
-                    <span className="block text-ink-2">{d.clinicalDate ? formatDate(d.clinicalDate) : 'Date not known'}</span>
-                    {d.facility && <span className="block text-secondary text-ink-3">{d.facility}</span>}
-                  </span>
-                </span>
-                <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-      {state.status === 'loading' && hits.length > 0 && <p role="status" className="mt-3 text-secondary text-ink-3">Preparing a summary…</p>}
-    </div>
-  );
-}
-
-// What a test is, from the bundled library, each card with its source. A link opens the exact
-// page in a new tab with no referrer, so nothing about the question or the person goes with it.
-function LibraryCards({ cards, separate }: { cards: NonNullable<AskAnswer['library']>['cards']; separate: boolean }) {
-  return (
-    <section aria-label="General information" className={separate ? 'border-t border-line pt-4' : undefined}>
-      {separate && <h2 className="font-sans font-semibold text-ink-2">About the test, in general</h2>}
-      <div className="mt-2 flex flex-col gap-3">
-        {cards.map((c) => (
-          <article key={c.id} aria-labelledby={`card-${c.id}`} className="rounded-panel border border-line bg-surface px-4 py-3">
-            <h3 id={`card-${c.id}`} className="flex items-center gap-2 font-semibold text-ink">
-              <BookOpen aria-hidden className="size-5 shrink-0 text-ink-3" />
-              {c.title}
-            </h3>
-            {c.summary.map((p) => <p key={p} className="mt-2 text-ink">{p}</p>)}
-            <p className="mt-3 text-secondary text-ink-3">
-              Source:{' '}
-              {c.sources.map((src, i) => (
-                <span key={src.url}>
-                  {i > 0 && ', '}
-                  <a href={src.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="font-semibold text-teal-ink underline underline-offset-2">
-                    {src.name}{c.sources.length > 1 ? ` (${i + 1})` : ''}
-                  </a>
-                </span>
-              ))}
-              . {c.reviewed ? 'Checked by a clinician.' : 'Written for CareVault from this source, not yet checked by a clinician.'} General information, not medical advice.
-            </p>
-          </article>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-// Each checked value with its date and where it came from. A value with no report says so; values
-// not checked yet are only counted in the text above, never listed.
-function LabValues({ values }: { values: NonNullable<AskAnswer['labs']> }) {
-  if (values.results.length === 0) return null;
-  return (
-    <ul aria-label={`${values.analyte} results`} className="mt-2 flex flex-col gap-2">
-      {values.results.map((r) => {
-        const body = (
-          <span className="flex min-w-0 items-start gap-3">
-            <FlaskConical aria-hidden className="mt-0.5 size-5 shrink-0 text-ink-3" />
-            <span className="min-w-0">
-              <span className="block font-semibold text-ink">{values.analyte} {labResultText(r)}</span>
-              <span className="block text-secondary text-ink-2">{r.takenOn ? formatDate(r.takenOn) : 'Date not known'}</span>
-              <span className="block text-secondary text-ink-3">{r.documentId ? `From ${r.documentTitle ?? 'the report'}` : 'Typed in, no report attached'}</span>
-            </span>
-          </span>
-        );
-        return (
-          <li key={r.id}>
-            {r.documentId ? (
-              <Link to={`/records/${r.documentId}`} className={resultLink}>
-                {body}
-                <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
-              </Link>
-            ) : (
-              <div className="rounded-panel border border-line bg-surface px-4 py-3">{body}</div>
-            )}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function AssistantReply({ answer: a, medicines }: { answer: AssistantAnswer; medicines: RoutineMedicine[] }) {
-  return (
-    <div className="mt-2 flex flex-col gap-4">
-      {a.withheld ? (
-        <p className="text-ink-2">The model&rsquo;s words read like advice, so they are not shown. Here is what the records say.</p>
-      ) : a.text ? (
-        <p className="whitespace-pre-line text-[length:calc(18px*var(--text-scale))] leading-relaxed text-ink">{a.text}</p>
-      ) : null}
-
-      {a.quotes.length > 0 && (
-        <ul aria-label="What the prescriptions say" className="flex flex-col divide-y divide-line border-y border-line">
-          {a.quotes.map((q) => {
-            const medicine = medicines.find((m) => m.id === q.medicineId);
-            return (
-              <li key={`${q.medicineId ?? q.productName}:${q.documentId ?? ''}`} className="py-3">
-                <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
-                  {q.medicineId ? <Link to={`/passport/medicines/${q.medicineId}`} className="underline-offset-4 hover:underline">{q.productName}</Link> : q.productName}
-                  {medicine && (medicine.status !== 'taking' || medicine.legacyReviewPending) && <Pill spec={statusPill(medicine)} />}
-                </p>
-                {q.instruction && <p className="text-ink">&ldquo;{q.instruction}&rdquo;</p>}
-                <p className="text-secondary text-ink-3">
-                  {q.documentId ? (
-                    <Link to={`/records/${q.documentId}`} className="font-semibold text-teal underline underline-offset-4 hover:text-teal-ink">
-                      {[q.prescriberName, q.documentDate ? formatDate(q.documentDate) : null].filter(Boolean).join(' · ') || q.documentTitle || 'The prescription'}
-                    </Link>
-                  ) : 'As reported, no prescription added'}
-                </p>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      {a.duplicates.length > 0 && (
-        <ul aria-label="Same ingredient" className="flex flex-col gap-1">
-          {a.duplicates.map((d) => (
-            <li key={d.ingredient} className="flex items-start gap-2 text-amber-ink">
-              <AlertTriangle aria-hidden className="mt-0.5 size-5 shrink-0" />
-              <span>{d.products.join(' and ')} both contain {d.ingredient}.</span>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {a.documents.length > 0 && (
-        <ul aria-label="Records used" className="flex flex-col gap-2">
-          {a.documents.map((d) => (
-            <li key={d.documentId}>
-              <Link to={`/records/${d.documentId}`} className={resultLink}>
-                <span className="flex min-w-0 items-start gap-3">
-                  <FileText aria-hidden className="mt-0.5 size-5 shrink-0 text-ink-3" />
-                  <span className="min-w-0">
-                    <span className="block font-semibold text-ink">{d.title}</span>
-                    <span className="block text-secondary text-ink-2">{d.clinicalDate ? formatDate(d.clinicalDate) : 'Date not known'}</span>
-                  </span>
-                </span>
-                <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <p className="font-semibold text-ink">{a.closing}</p>
-    </div>
   );
 }
 
@@ -664,8 +478,6 @@ function Clarify({ answer: a, onAsk }: { answer: AskAnswer; onAsk: (text: string
     </div>
   );
 }
-
-const resultLink = 'flex min-h-11 items-center justify-between gap-3 rounded-panel border border-line bg-surface px-4 py-3 transition-colors hover:border-teal hover:bg-teal-tint/40';
 
 function Answer({ answer: a, prescribers, chips, onAsk }: { answer: AskAnswer; prescribers: Prescriber[]; chips: string[]; onAsk: (text: string) => void }) {
   if (a.kind === 'clarify') return <Clarify answer={a} onAsk={onAsk} />;

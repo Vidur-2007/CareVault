@@ -53,9 +53,9 @@ import { documentsText, normalizeQuestion, parseQuestion, questionsAnswer, routi
 import { keptQuestions, planDecisions, rebuildWith } from './rules/decide';
 import { buildPassport, planSnapshot } from './rules/passport';
 import { ACTIVITY_KEY, activityEntry, addActivity, readActivity, type ActivityInput } from '../../contract/activity';
-import { assembleAnswer, buildChunks, isRecordLookup, MAX_CHUNKS, namedMedicinesAnswer, pickChunks, type AskChunk } from '../../contract/assistant';
-import { askInServer } from './ask/client';
-import { deidentify } from './ask/deidentify';
+import { answerOnDevice, assembleAnswer, buildChunks, generalAnswerFrom, isRecordLookup, MAX_CHUNKS, namedMedicinesAnswer, pickChunks } from '../../contract/assistant';
+import { askGeneralInServer, askInServer } from './ask/client';
+import { deidentify, maskGeneralQuestion, type AskIdentity } from './ask/deidentify';
 import { callApi, errorFor } from './http';
 
 import { newestFirst, searchRecords } from './rules/search';
@@ -185,12 +185,12 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   const fetcher: typeof fetch = options.fetch ?? ((...args) => fetch(...args));
   // What the server can do (GET /api/health), asked once. When it cannot be asked (offline, an
   // older server), both are offered as before and the call itself says what went wrong.
-  type Features = { assistantAvailable: boolean; cloudReadingAvailable: boolean; assistantModel: 'gemini' | 'qwen' | null; aiSignInNeeded: boolean; shareOpenOnce: boolean };
+  type Features = { assistantAvailable: boolean; cloudReadingAvailable: boolean; assistantModel: 'gemini' | 'qwen' | null; aiSignInNeeded: boolean; shareOpenOnce: boolean; generalAvailable: boolean; assistantBackup: boolean };
   let features: Promise<Features> | null = null;
   const serverFeatures = () => (features ??= (async (): Promise<Features> => {
     try {
       const response = await fetcher('/api/health', { headers: { accept: 'application/json' } });
-      const body = (await response.json()) as { assistant?: unknown; cloudReading?: unknown; assistantModel?: unknown; aiSignIn?: unknown; aiSignedIn?: unknown; shareOpenOnce?: unknown } | null;
+      const body = (await response.json()) as { assistant?: unknown; cloudReading?: unknown; assistantModel?: unknown; aiSignIn?: unknown; aiSignedIn?: unknown; shareOpenOnce?: unknown; general?: unknown; assistantBackup?: unknown } | null;
       if (response.ok && typeof body?.assistant === 'boolean' && typeof body.cloudReading === 'boolean') {
         return {
           assistantAvailable: body.assistant,
@@ -198,13 +198,16 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           assistantModel: body.assistantModel === 'qwen' || body.assistantModel === 'gemini' ? body.assistantModel : null,
           aiSignInNeeded: body.aiSignIn === true && body.aiSignedIn !== true,
           shareOpenOnce: body.shareOpenOnce === true,
+          // An older server says nothing about these: no general model, no backup.
+          generalAvailable: body.general === true,
+          assistantBackup: body.assistantBackup === true,
         };
       }
     } catch {
       // Not reachable now: asked again next time.
     }
     features = null;
-    return { assistantAvailable: true, cloudReadingAvailable: true, assistantModel: null, aiSignInNeeded: false, shareOpenOnce: false };
+    return { assistantAvailable: true, cloudReadingAvailable: true, assistantModel: null, aiSignInNeeded: false, shareOpenOnce: false, generalAvailable: false, assistantBackup: false };
   })());
   // Signed in or out (or the sign-in ran out): ask the server again, and let the screens know.
   const featuresChanged = () => {
@@ -502,6 +505,69 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     return buildSharedReports({
       documents, lines, labs: await services.labs.list(profileId), prescribers: await services.profiles.prescribers(profileId),
     }, ids);
+  };
+
+  // ---------- Ask: what the assistant reads, and who is masked ----------
+  const askText = (question: unknown) => {
+    const text = typeof question === 'string' ? question.trim().replace(/\s+/g, ' ') : '';
+    if (!text) throw new ServiceError('unknown', 'Please type a question.');
+    if (text.length > 500) throw new ServiceError('unknown', 'Please keep the question under 500 characters.');
+    return text;
+  };
+  /** Who is masked: the person, the caregiver, the other people on this device, places, doctors. */
+  const identityOf = async (profileId: string, documents?: readonly DocumentRecord[], prescribers?: readonly Prescriber[]): Promise<AskIdentity> => {
+    const profile = await need(repos.profiles.get(profileId), 'profile');
+    return {
+      name: profile.name,
+      caregiverName: profile.caregiverName,
+      birthYear: profile.birthYear,
+      emergencyContact: profile.emergencyContact,
+      otherNames: (await repos.profiles.all()).filter((p) => p.id !== profileId).map((p) => p.name),
+      facilities: (documents ?? await ownDocuments(profileId)).map((d) => d.facility ?? '').filter(Boolean),
+      prescribers: (prescribers ?? await repos.prescribers.byProfile(profileId)).map((p) => p.name),
+    };
+  };
+  /**
+   * The records a question is answered from, chosen on the device. consent: the server will be
+   * asked, so AI must be allowed first (the model on this device needs no consent).
+   */
+  const assistantPlan = async (profileId: string, question: unknown, consent: boolean) => {
+    await need(repos.profiles.get(profileId), 'profile');
+    const text = askText(question);
+    if (consent && (await repos.settings.get<boolean>(ASSISTANT_KEY)) !== true) {
+      throw new ServiceError('cloud_consent_required', 'Turn on the assistant first. It sends records to the server to answer.');
+    }
+    // Reuse the same search as the device. "Cardiologist" may never occur in a
+    // prescription's text, while the prescriber's specialty identifies it exactly.
+    if (isRecordLookup(text)) {
+      const results = await services.records.ask(profileId, text);
+      if (results.kind === 'documents') {
+        const documents = results.documents.map((hit) => hit.document);
+        if (!documents.length) throw new ServiceError('not_found', results.text);
+        const data = {
+          documents, prescribers: await repos.prescribers.byProfile(profileId),
+          routine: [], events: [], lines: [], labs: [], health: [],
+        };
+        // For document retrieval the model only needs the matched record metadata.
+        const sent = buildChunks(data).slice(0, MAX_CHUNKS);
+        return { text, data, sent, duplicates: [], identity: await identityOf(profileId, data.documents, data.prescribers) };
+      }
+    }
+    const documents = await ownDocuments(profileId);
+    const own = new Set(documents.map((d) => d.id));
+    const routine = await repos.routine.byProfile(profileId);
+    const data = {
+      routine,
+      events: await repos.routineEvents.byProfile(profileId),
+      documents,
+      lines: await repos.prescriptionLines.byDocuments(documents.map((d) => d.id)),
+      prescribers: await repos.prescribers.byProfile(profileId),
+      labs: (await repos.labResults.byProfile(profileId)).filter((r) => r.documentId === null || own.has(r.documentId)),
+      health: await repos.healthEntries.byProfile(profileId),
+    };
+    const sent = pickChunks(text, buildChunks(data));
+    if (sent.length === 0) throw new ServiceError('not_found', 'There are no records to answer from yet.');
+    return { text, data, sent, duplicates: duplicateIngredientGroups(routine), identity: await identityOf(profileId, data.documents, data.prescribers) };
   };
 
   const services: CareVaultServices = {
@@ -1156,67 +1222,52 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         return searchRecords(await ownDocuments(profileId), await repos.prescribers.byProfile(profileId), query ?? {});
       }),
 
-      // The language model, only with the user's agreement. The device picks the records sent, and
-      // builds the quotes, links and duplicate warnings itself; the model's words are checked for advice.
-      askAssistant: guarded(async (profileId, question) => {
-        const profile = await need(repos.profiles.get(profileId), 'profile');
-        const text = typeof question === 'string' ? question.trim().replace(/\s+/g, ' ') : '';
-        if (!text) throw new ServiceError('unknown', 'Please type a question.');
-        if (text.length > 500) throw new ServiceError('unknown', 'Please keep the question under 500 characters.');
-        if ((await repos.settings.get<boolean>(ASSISTANT_KEY)) !== true) {
-          throw new ServiceError('cloud_consent_required', 'Turn on the assistant first. It sends records to the server to answer.');
+      // The language model: on this device (options.onDevice), or on the server only with the user's
+      // agreement. The device picks the records sent, and builds the quotes, links and duplicate
+      // warnings itself; the model's words are checked for advice.
+      askAssistant: guarded(async (profileId, question, options) => {
+        const plan = await assistantPlan(profileId, question, !options?.onDevice);
+        if (options?.onDevice) {
+          // Nothing leaves the device: the model in this browser reads the records as they are.
+          return answerOnDevice({ question: plan.text, sent: plan.sent, data: plan.data, duplicates: plan.duplicates, onDevice: options.onDevice });
         }
         // Who the person is stays on the device: names become "Patient A", places "Hospital 1",
-        // and birth dates, phones, addresses and record numbers are removed (ask/deidentify.ts).
+        // and birth dates, phones, addresses and record numbers are removed (contract/askMask.ts).
         // The names are put back into the answer here, before it is shown.
-        const askModel = async (sent: readonly AskChunk[], documents: readonly DocumentRecord[], prescribers: readonly Prescriber[]) => {
-          const guard = deidentify(text, sent, {
-            name: profile.name,
-            caregiverName: profile.caregiverName,
-            birthYear: profile.birthYear,
-            emergencyContact: profile.emergencyContact,
-            otherNames: (await repos.profiles.all()).filter((p) => p.id !== profileId).map((p) => p.name),
-            facilities: documents.map((d) => d.facility ?? '').filter(Boolean),
-            prescribers: prescribers.map((p) => p.name),
-          });
-          // The model named by the last health check, if any: logging never adds a request.
-          const model = features ? (await features).assistantModel : null;
-          const reply = await sending({ kind: 'ask', profileId, count: guard.records.length, model }, () => askInServer(guard.question, guard.records, fetcher, featuresChanged));
-          return { ...reply, answer: guard.restore(reply.answer) };
+        const guard = deidentify(plan.text, plan.sent, plan.identity);
+        // The model named by the last health check, if any: logging never adds a request.
+        const model = features ? (await features).assistantModel : null;
+        const reply = await sending({ kind: 'ask', profileId, count: guard.records.length, model }, () => askInServer(guard.question, guard.records, fetcher, featuresChanged));
+        const answer = assembleAnswer({ question: plan.text, reply: { ...reply, answer: guard.restore(reply.answer) }, sent: plan.sent, data: plan.data, duplicates: plan.duplicates });
+        return {
+          ...answer,
+          masked: guard.masked,
+          answeredBy: { where: 'server' as const, model: reply.route?.model || null, ms: reply.route?.ms ?? null },
+          ...(reply.route ? { route: reply.route } : {}),
         };
-        // Reuse the same search as the device. "Cardiologist" may never occur in a
-        // prescription's text, while the prescriber's specialty identifies it exactly.
-        if (isRecordLookup(text)) {
-          const results = await services.records.ask(profileId, text);
-          if (results.kind === 'documents') {
-            const documents = results.documents.map((hit) => hit.document);
-            if (!documents.length) throw new ServiceError('not_found', results.text);
-            const data = {
-              documents, prescribers: await repos.prescribers.byProfile(profileId),
-              routine: [], events: [], lines: [], labs: [], health: [],
-            };
-            // For document retrieval the model only needs the matched record metadata.
-            const sent = buildChunks(data).slice(0, MAX_CHUNKS);
-            const reply = await askModel(sent, data.documents, data.prescribers);
-            return assembleAnswer({ question: text, reply, sent, data, duplicates: [] });
-          }
+      }),
+
+      // The same records, masked the same way, as askAssistant would send them. Nothing is sent.
+      previewAssistant: guarded(async (profileId, question) => {
+        const plan = await assistantPlan(profileId, question, false);
+        const guard = deidentify(plan.text, plan.sent, plan.identity);
+        return { to: 'records' as const, question: guard.question, records: guard.records.map((r) => ({ id: r.id, text: r.text })), masked: guard.masked };
+      }),
+
+      // A general health question: only the masked question goes, to the server's general model.
+      askGeneral: guarded(async (profileId, question) => {
+        const text = askText(question);
+        if ((await repos.settings.get<boolean>(ASSISTANT_KEY)) !== true) {
+          throw new ServiceError('cloud_consent_required', 'Turn on AI first. It sends the question, masked, to the server to answer.');
         }
-        const documents = await ownDocuments(profileId);
-        const own = new Set(documents.map((d) => d.id));
-        const routine = await repos.routine.byProfile(profileId);
-        const data = {
-          routine,
-          events: await repos.routineEvents.byProfile(profileId),
-          documents,
-          lines: await repos.prescriptionLines.byDocuments(documents.map((d) => d.id)),
-          prescribers: await repos.prescribers.byProfile(profileId),
-          labs: (await repos.labResults.byProfile(profileId)).filter((r) => r.documentId === null || own.has(r.documentId)),
-          health: await repos.healthEntries.byProfile(profileId),
-        };
-        const sent = pickChunks(text, buildChunks(data));
-        if (sent.length === 0) throw new ServiceError('not_found', 'There are no records to answer from yet.');
-        const reply = await askModel(sent, data.documents, data.prescribers);
-        return assembleAnswer({ question: text, reply, sent, data, duplicates: duplicateIngredientGroups(routine) });
+        const guard = maskGeneralQuestion(text, await identityOf(profileId));
+        const reply = await sending({ kind: 'ask', profileId, count: 0, model: 'gemini' }, () => askGeneralInServer(guard.question, fetcher, featuresChanged));
+        return generalAnswerFrom(text, reply, guard);
+      }),
+
+      previewGeneral: guarded(async (profileId, question) => {
+        const guard = maskGeneralQuestion(askText(question), await identityOf(profileId));
+        return { to: 'general' as const, question: guard.question, records: [], masked: guard.masked };
       }),
 
       // Deterministic: fixed patterns, no model. The question and the records are only data.
