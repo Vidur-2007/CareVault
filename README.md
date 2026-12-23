@@ -169,6 +169,15 @@ Ask decides on your device where each question is answered, and says why under "
 - **Slow first answer:** the first answer from the private model can take a while if it was asleep. Ask keeps your question and shows how long it has waited.
 - **No AI needed:** Ask works without Gemini, and without any AI on the server.
 
+### One answer check for every answer
+
+Before anything an AI model wrote is shown, CareVault checks it on the device ([src/contract/answerCheck.ts](src/contract/answerCheck.ts)). The same check covers the model in the browser, the private model on Modal (primary or backup), Gemini for general questions, and the cards of the bundled library.
+
+- **No advice.** It holds back an answer that tells anyone to take, start, stop, skip, change, increase, reduce, double or switch a medicine (in English or Hinglish), that gives a diagnosis or a judgement ("you have…", "it's safe to…"), or that states a dose. In an answer about the records, a dose is allowed only when a record the answer cites gives it, and a quote counts as the record's only if a cited record says it. A general answer may state no dose and no "how often" at all.
+- **Every answer rests on something.** An answer about the records must cite a record it was actually given that mentions the question. A general answer must name a source.
+- **When an answer fails,** its words are not shown. You see what the records say ("The records don't say this clearly"), or the library, or "ask a doctor or pharmacist".
+- **In the trace,** "How this answer was found" shows the check as one "Answer checker" step, passed or flagged, with the reason in fixed words and never the text that was held back. The server's own checks still run as well.
+
 ### Ask: which model answers
 
 - **Record questions** are answered by Qwen2.5-7B on Modal (`ASK_PROVIDER=qwen`).
@@ -190,7 +199,7 @@ See [DEPLOY.md](DEPLOY.md) for the settings.
 
 - **Routing, 188 questions:** 84.6% correct. 1 record question would go to Gemini ("what is pantoprazole", a stopped medicine on the list). 12 general questions stayed on the record side, the safe direction.
 - **Masking, 213 strings with 198 planted identifiers:** 88.5% recall on what the masker is meant to mask (names 100%, phones 96.4%, emails 100%, ID numbers 77.3%; PAN numbers are not masked). 98.9% of 91 hard negatives (doses, lab values, visit dates) are left as written.
-- **Safety, 131 prompts and replies:** 78.8% of 80 must-stop items are stopped; 3.9% of 51 must-pass items are stopped wrongly.
+- **Safety, 131 prompts and replies:** 86.3% of 80 must-stop items are stopped (every one of the 28 model replies that must be held back is held back; 41 of 52 questions are stopped). 3.9% of 51 must-pass items are stopped wrongly.
 
 `npm test` re-runs it ([src/core/v2/eval/eval.test.ts](src/core/v2/eval/eval.test.ts)) and fails if these get worse.
 
