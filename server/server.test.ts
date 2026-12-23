@@ -2,7 +2,7 @@
 import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_IMAGE_BYTES, SYSTEM_INSTRUCTION, userPrompt } from './extract.ts';
-import { createApp, limitsFromEnv, type AppOptions } from './index.ts';
+import { createApp, isPageAddress, limitsFromEnv, type AppOptions } from './index.ts';
 import { createSupabaseShareStore, hashToken, MAX_CIPHERTEXT_CHARS, shareRoutes, SHARES_PER_CALLER_PER_DAY, type ShareRow, type ShareStore, type SupabaseLike } from './share.ts';
 
 /** A stand-in for the Supabase client: just the query shapes share.ts uses, over an array. */
@@ -99,6 +99,16 @@ function setup(over: Partial<AppOptions> = {}, tracking = true, wrap: (store: Sh
 const share = (expiresAt = '2026-11-14T18:00:00.000Z') => ({ ciphertext: 'Y2lwaGVydGV4dA', iv: 'aXZpdml2aXZpdml2', expiresAt });
 
 describe('share routes', () => {
+  it('each visitor can make at most the daily number of links, counted by the address the trusted proxy saw', async () => {
+    const { json } = setup({ trustedProxies: 1 });
+    const make = (ip: string) => json('POST', '/api/share', share(), { 'x-forwarded-for': ip });
+    for (let i = 0; i < SHARES_PER_CALLER_PER_DAY; i += 1) expect((await make('1.1.1.1')).status).toBe(201);
+    const over = await make('1.1.1.1');
+    expect(over.status).toBe(429);
+    expect(Number(over.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect((await make('2.2.2.2')).status).toBe(201);
+  });
+
   it('create stores ciphertext and a hash of the revoke token, never the token', async () => {
     const { json, db } = setup();
     const response = await json('POST', '/api/share', share());
@@ -476,13 +486,13 @@ describe('health, rate limit and unknown routes', () => {
     const { app, db } = setup();
     const response = await app.request('/api/health');
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true, shareStore: true, cloudReading: false, assistant: false, assistantModel: null, aiSignIn: false, aiSignedIn: false, shareOpenOnce: true });
+    expect(await response.json()).toEqual({ ok: true, shareStore: true, cloudReading: false, assistant: false, assistantModel: null, assistantBackup: false, general: false, aiSignIn: false, aiSignedIn: false, shareOpenOnce: true });
     db.fail(true);
     const down = await app.request('/api/health');
     expect(down.status).toBe(200);
     expect(await down.json()).toMatchObject({ ok: true, shareStore: false });
     const bare = createApp({ extractor: async () => ({}), shareStore: null, accessCode: CODE, staticRoot: null });
-    expect(await (await bare.request('/api/health')).json()).toEqual({ ok: true, shareStore: false, cloudReading: true, assistant: false, assistantModel: null, aiSignIn: false, aiSignedIn: false, shareOpenOnce: false });
+    expect(await (await bare.request('/api/health')).json()).toEqual({ ok: true, shareStore: false, cloudReading: true, assistant: false, assistantModel: null, assistantBackup: false, general: false, aiSignIn: false, aiSignedIn: false, shareOpenOnce: false });
     const noCode = createApp({ extractor: async () => ({}), shareStore: null, staticRoot: null });
     expect(await (await noCode.request('/api/health')).json()).toMatchObject({ cloudReading: false });
   });
@@ -514,7 +524,17 @@ describe('health, rate limit and unknown routes', () => {
       const policy = headers.get('content-security-policy') ?? '';
       expect(policy).toContain("default-src 'self'");
       expect(policy).toContain("frame-ancestors 'none'");
-      expect(policy).not.toMatch(/'unsafe-eval'|script-src[^;]*'unsafe-inline'|\*/);
+      expect(policy).not.toMatch(/'unsafe-eval'|script-src[^;]*'unsafe-inline'/);
+      // No source may be a bare wildcard; subdomain wildcards only for model downloads.
+      const sources = policy.split(';').flatMap((d) => d.trim().split(/\s+/).slice(1));
+      expect(sources.filter((s) => s.includes('*')).sort()).toEqual(['https://*.hf.co', 'https://*.huggingface.co']);
+      for (const directive of policy.split(';').map((d) => d.trim()).filter((d) => !d.startsWith('connect-src'))) expect(directive).not.toContain('*');
+      // No frames, no Google sign-in; WebLLM may download its public model files and wasm.
+      expect(policy).toContain("frame-src 'none'");
+      expect(policy).not.toMatch(/google/);
+      expect(policy).toMatch(/connect-src 'self' data: blob: https:\/\/huggingface\.co https:\/\/\*\.huggingface\.co https:\/\/\*\.hf\.co https:\/\/raw\.githubusercontent\.com;/);
+      expect(policy).toContain("worker-src 'self' blob:");
+      expect(policy).toContain("script-src 'self' 'wasm-unsafe-eval';");
       expect(headers.get('x-content-type-options')).toBe('nosniff');
       expect(headers.get('referrer-policy')).toBe('no-referrer');
       expect(headers.get('strict-transport-security')).toContain('max-age=');
@@ -557,5 +577,42 @@ describe('static files', () => {
     expect(await header('/passport')).toEqual([200, 'no-cache']); // a client route gets the shell
     expect(await header('/assets/index-abc123.js')).toEqual([200, 'public, max-age=31536000, immutable']);
     expect((await app.request('/api/health')).headers.get('cache-control')).not.toBe('public, max-age=31536000, immutable');
+  });
+  it('a missing file is a 404, never the app shell; only page addresses fall back to index.html', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+    const { join, relative } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const dir = mkdtempSync(join(tmpdir(), 'cv-static-'));
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><title>CareVault</title>');
+    writeFileSync(join(dir, 'manifest.webmanifest'), '{}');
+    writeFileSync(join(dir, 'assets', 'index-new456.js'), 'console.log(2);');
+    const app = createApp({ extractor: null, shareStore: null, staticRoot: relative(process.cwd(), dir) });
+    const get = async (path: string) => {
+      const res = await app.request(path);
+      return { status: res.status, cache: res.headers.get('cache-control'), type: res.headers.get('content-type') ?? '', text: await res.text() };
+    };
+    // A page still open from the last deploy asks for a hashed file that is gone.
+    for (const path of ['/assets/index-old123.js', '/assets/index-old123.css', '/assets/nested/x', '/missing.png', '/ocr/eng.traineddata']) {
+      const res = await get(path);
+      expect(res.status, path).toBe(404);
+      expect(res.cache, path).toBe('no-store');
+      expect(res.text, path).not.toContain('<title>CareVault');
+    }
+    for (const path of ['/', '/passport', '/share/0b7c1d2e-aaaa-4bbb-8ccc-123456789abc', '/ask/']) {
+      const res = await get(path);
+      expect([res.status, res.cache], path).toEqual([200, 'no-cache']);
+      expect(res.type, path).toContain('text/html');
+      expect(res.text, path).toContain('<title>CareVault');
+    }
+    expect((await get('/manifest.webmanifest')).cache).toBe('no-cache');
+    expect((await get('/assets/index-new456.js')).cache).toBe('public, max-age=31536000, immutable');
+    // The API keeps its own JSON 404.
+    expect(await (await app.request('/api/missing.js')).json()).toEqual({ error: 'Not found.' });
+  });
+
+  it('tells page addresses from files', () => {
+    for (const page of ['/', '/passport', '/share/abc', '/ask/']) expect(isPageAddress(page), page).toBe(true);
+    for (const file of ['/assets/x', '/assets/a.js', '/sw.js', '/favicon.ico', '/icons/a.png']) expect(isPageAddress(file), file).toBe(false);
   });
 });

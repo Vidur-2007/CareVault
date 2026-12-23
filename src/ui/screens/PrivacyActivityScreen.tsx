@@ -1,6 +1,7 @@
 // Privacy activity (/settings/activity): what left this device and when — Ask, cloud page reads,
-// share links made and opened, Gmail imports. The log is kept on this device only, and holds no
-// medical values, questions, record text, tokens or keys (contract/activity.ts).
+// share links made and opened, and any Gmail imports from before Gmail import was removed. The log is
+// kept on this device only, and holds no medical values, questions, record text, tokens or keys
+// (contract/activity.ts).
 import { ArrowLeft, Bot, FileScan, Link2, Mail, ScrollText, Trash2, Eye } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -41,7 +42,7 @@ export function PrivacyActivityScreen() {
       </Link>
       <h1 className="mt-2 section-title">What left this device</h1>
       <p className="mt-2 max-w-2xl text-ink-2">
-        Each time something was sent off this device: questions to Ask, pages sent to the cloud reader, share links made and opened, and Gmail imports.
+        Each time something was sent off this device: questions to Ask, pages sent to the cloud reader, share links made and opened, and any earlier Gmail imports.
       </p>
       <p className="mt-1 max-w-2xl text-secondary text-ink-3">
         This list is kept on this device only. It holds the time, whose records and how many, never a medical value, a question, the text of a record, a link key, a token or a code.
@@ -52,7 +53,7 @@ export function PrivacyActivityScreen() {
           : log.error ? <ErrorPanel title="The activity could not be shown" message={log.error.message} onRetry={log.reload} />
           : days.size === 0 ? (
             <EmptyState icon={<ScrollText />} title="Nothing has left this device yet" level={2}>
-              Everything has stayed on this device. Ask, cloud reading, share links and Gmail import are listed here when they are used.
+              Everything has stayed on this device. Ask, cloud reading and share links are listed here when they are used.
             </EmptyState>
           ) : (
             <div className="flex flex-col gap-6">

@@ -2,7 +2,7 @@
 // medicines by time (the week grid's data, for the device's date), adding a record, one short list
 // of what needs an answer (one line and one action each), and the history, folded.
 import {
-  ArrowRight, CalendarDays, ChevronRight, CircleAlert, Clock3, ClockAlert, History, Mail,
+  ArrowRight, CalendarDays, ChevronRight, CircleAlert, Clock3, ClockAlert, History,
   Moon, Pill as PillIcon, Plus, Sun, Sunrise, TriangleAlert,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -93,7 +93,6 @@ export function HomeScreen() {
 
       <div className="flex flex-wrap gap-2 max-sm:[&>a]:grow max-sm:[&>a]:px-2 wide:col-start-2 wide:row-start-1 wide:self-center wide:justify-self-end">
         <Button to="/records/add" icon={<Plus aria-hidden className="size-[18px]" />}>Add a record</Button>
-        <Button variant="secondary" to="/records/add?from=gmail" icon={<Mail aria-hidden className="size-[18px]" />}>From Gmail</Button>
       </div>
 
       <div className="flex min-w-0 flex-col gap-5">
