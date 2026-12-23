@@ -5,6 +5,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # TypeScript 7 waits on typescript-eslint, whose releases accept only typescript <6.1.
+      # Remove this once typescript-eslint supports 7.
+      - dependency-name: typescript
+        versions: ["7.x"]
     groups:
       dev-tools:
         dependency-type: development
