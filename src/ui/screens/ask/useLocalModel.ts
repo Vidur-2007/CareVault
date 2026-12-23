@@ -6,18 +6,41 @@ import type { OnDeviceKind } from '../../../contract/askRouter';
 import * as engine from '../../lib/localModel';
 import { getLocalModelState, localModelEnabled, subscribeLocalModel, type LocalModelState } from '../../lib/localModel';
 
-// Whether the model's files are already here (loading then takes seconds). Read defensively: an
-// engine without it, or one that answers asynchronously, counts as not downloaded.
-const downloaded = () => {
+// Whether the model's files are already here (loading then takes seconds). The engine answers
+// asynchronously (it looks in the Cache API), so the answer is kept here and refreshed whenever the
+// model's state changes; until it is known it counts as not downloaded.
+let here = false;
+const listeners = new Set<() => void>();
+const refresh = () => {
   try {
     const fn = (engine as { localModelDownloaded?: () => unknown }).localModelDownloaded;
-    return typeof fn === 'function' && fn() === true;
+    const answer = typeof fn === 'function' ? fn() : false;
+    void Promise.resolve(answer).then(
+      (value) => {
+        const next = value === true;
+        if (next === here) return;
+        here = next;
+        for (const listener of listeners) listener();
+      },
+      () => undefined,
+    );
   } catch {
-    return false;
+    // Treated as not downloaded.
   }
 };
-const snapshot = () => JSON.stringify({ enabled: localModelEnabled(), state: getLocalModelState(), downloaded: downloaded() });
-const subscribe = (onChange: () => void) => subscribeLocalModel(() => onChange());
+const snapshot = () => JSON.stringify({ enabled: localModelEnabled(), state: getLocalModelState(), downloaded: here });
+const subscribe = (onChange: () => void) => {
+  listeners.add(onChange);
+  refresh();
+  const off = subscribeLocalModel(() => {
+    refresh();
+    onChange();
+  });
+  return () => {
+    listeners.delete(onChange);
+    off();
+  };
+};
 
 export interface LocalModelView {
   enabled: boolean;

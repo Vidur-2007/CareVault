@@ -26,7 +26,8 @@ const engine = vi.hoisted(() => ({
 vi.mock('../lib/localModel', () => ({
   webGpuAvailable: async () => true,
   localModelEnabled: () => engine.enabled,
-  localModelDownloaded: () => engine.downloaded,
+  // Asynchronous, like the real engine (it looks in the Cache API).
+  localModelDownloaded: async () => engine.downloaded,
   setLocalModelEnabled: () => {},
   getLocalModelState: () => engine.state,
   subscribeLocalModel: () => () => {},
@@ -95,6 +96,26 @@ describe('Ask: record questions', () => {
     expect(trace.some((t) => /Privacy router · Where it was answered.*answered on this device: nothing was sent/.test(t))).toBe(true);
     expect(trace.some((t) => /AI model · On this device: Qwen2\.5-1\.5B-Instruct/.test(t))).toBe(true);
     expect(trace.at(-1)).toMatch(/Nothing\. The model ran in this browser\./);
+  });
+
+  it('uses the on-device model when it is turned on and downloaded but not loaded yet', async () => {
+    engine.enabled = true;
+    engine.downloaded = true;
+    engine.state = { kind: 'off' };
+    engine.answer = vi.fn(async (_q: string, records: { id: string; text: string }[]) => ({
+      answer: 'Amlodipine 10 mg: 1 tablet, morning.',
+      usedRecordIds: [records.find((r) => /Amlodipine/.test(r.text))!.id],
+      model: 'Qwen2.5-1.5B-Instruct', ms: 900,
+    }));
+    const s = make();
+    const preview = vi.spyOn(s.records, 'previewAssistant');
+    await renderAt(s);
+    await askHere('How is Amlodipine taken?');
+    const region = await screen.findByRole('region', { name: 'Assistant' });
+    expect(await within(region).findByText('Amlodipine 10 mg: 1 tablet, morning.')).toBeInTheDocument();
+    expect(engine.answer).toHaveBeenCalledTimes(1);
+    expect(preview).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('does not present a small model’s answer as a fact when it cites no record', async () => {

@@ -144,6 +144,22 @@ In **Settings › Answer on this device**, CareVault can answer record questions
 - **Removing it:** "Remove the downloaded model" deletes it from the browser.
 - **App size:** the model library (about 12 MB of JavaScript) loads only after it is turned on, and is not part of the offline app shell.
 
+### Ask: where your question goes
+
+Ask decides on your device where each question is answered, and says why under "How this answer was found". That panel is open by default and shows each step's time.
+
+- **Questions about this person's records:**
+  - If the on-device model is turned on and ready, it answers in your browser and nothing is sent. The small model's answer is labelled as such and shown with the records it used. If it cites no matching record, Ask says it could not find this in the records rather than presenting it as a fact.
+  - Otherwise, with AI turned on, the matching records go to CareVault's private Qwen 7B model on Modal, with names, places, ID numbers, phone numbers, emails and dates of birth masked. A backup endpoint takes over if the first one fails.
+  - Without AI, the search on your device answers.
+- **General health questions** (about a condition, test or medicine in general):
+  - With AI on and Gemini configured on the server, only the masked question goes to Gemini, never your records.
+  - Otherwise CareVault's bundled library answers if it can. If not, Ask says it can't answer here and suggests a doctor or pharmacist.
+- **What the cloud sees:** before anything leaves your device, Ask shows exactly the masked text that will be sent, with **Send** and **Don't send**. Tick "Don't show this again" to send straight away next time; what was sent stays one tap away under the answer.
+- **Emergencies and questions for the doctor** are still caught on the device first and never sent. Emergency numbers: 112 and 108 (India), 911 (US and Canada).
+- **Slow first answer:** the first answer from the private model can take a while if it was asleep. Ask keeps your question and shows how long it has waited.
+- **No AI needed:** Ask works without Gemini, and without any AI on the server.
+
 ### Ask: which model answers
 
 - **Record questions** are answered by Qwen2.5-7B on Modal (`ASK_PROVIDER=qwen`).
