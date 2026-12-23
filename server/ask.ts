@@ -16,6 +16,8 @@ export const MAX_QUESTION = 500;
 export const MAX_RECORDS = 80;
 export const MAX_RECORD_TEXT = 1_500;
 const MAX_BODY = 160 * 1024;
+/** A general question is a question alone: 500 characters, each at most a few bytes in JSON. */
+export const MAX_GENERAL_BODY = 8 * 1024;
 
 // ---- The model's own safety check -----------------------------------------------------------
 
@@ -453,7 +455,9 @@ export function askRoutes({
   const access = { accessCode, localAi, signIn, open, now };
   const recordAccess = requireAiAccess(access, endpoints.length > 0);
   const generalAccess = requireAiAccess(access, Boolean(general));
-  const limit = bodyLimit({ maxSize: MAX_BODY, onError: (c) => c.json({ error: 'Too much was sent at once.' }, 413) });
+  const tooMuch = (c: Context) => c.json({ error: 'Too much was sent at once.' }, 413);
+  const limit = bodyLimit({ maxSize: MAX_BODY, onError: tooMuch });
+  const generalLimit = bodyLimit({ maxSize: MAX_GENERAL_BODY, onError: tooMuch });
   const overBudget = (c: Context) => {
     const wait = budget(c);
     if (wait === null) return null;
@@ -472,7 +476,7 @@ export function askRoutes({
     // Off is said before anything else, so the app can hide general questions.
     async (c, next) => (general ? next() : c.json({ error: 'General questions are not set up on this server.', code: 'general_off' }, 503)),
     generalAccess,
-    limit,
+    generalLimit,
     async (c) => {
       if (!general) return c.json({ error: 'General questions are not set up on this server.', code: 'general_off' }, 503);
       const parsed = generalBody.safeParse(await c.req.json().catch(() => null));

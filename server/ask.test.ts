@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ASK_INSTRUCTION, askPrompt, createGeminiAnswerer, GENERAL_INSTRUCTION, GENERAL_SCHEMA, generalAnswererFromEnv, generalPrompt, MAX_QUESTION, TRIAGE_SCHEMA } from './ask.ts';
+import { ASK_INSTRUCTION, askPrompt, createGeminiAnswerer, GENERAL_INSTRUCTION, GENERAL_SCHEMA, generalAnswererFromEnv, generalPrompt, MAX_GENERAL_BODY, MAX_QUESTION, TRIAGE_SCHEMA } from './ask.ts';
 import { answererFromEnv } from './askModel.ts';
 import { cloudReadingFromEnv, createApp, limitsFromEnv } from './index.ts';
 
@@ -221,6 +221,15 @@ describe('POST /api/ask/general', () => {
       {}, { question: '' }, { question: 'x'.repeat(MAX_QUESTION + 1) }, { question: 5 }, 'q',
     ]) expect((await ask(body)).status).toBe(400);
     expect(generalAnswer).not.toHaveBeenCalled();
+  });
+
+  it('reads no more than a question needs: a large body is refused before it is read', async () => {
+    const { ask, generalAnswer } = general();
+    expect((await ask({ question: 'ह'.repeat(MAX_QUESTION) })).status).not.toBe(413);
+    const response = await ask({ question: 'q', records: [{ id: 'd1', text: 'x'.repeat(MAX_GENERAL_BODY) }] });
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({ error: 'Too much was sent at once.' });
+    expect(generalAnswer).toHaveBeenCalledTimes(1);
   });
 
   it('needs the same AI access and shares the same budget', async () => {
