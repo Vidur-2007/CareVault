@@ -31,6 +31,7 @@ import {
   type Visit,
 } from '../../contract/types';
 import { todayFor } from '../../contract/today';
+import { ageOn } from '../../contract/medicineSafety';
 import { cleanSchedule } from '../../contract/schedule';
 import { applyLabDecision, labFromInput, labOrder, mergeReadResults, parseLabLines } from '../../contract/labs';
 import { ingredientTotals } from '../rules/totals';
@@ -1100,12 +1101,14 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
 
     attention: {
       list: guarded(async (profileId) => {
-        await need(repos.profiles.get(profileId), 'profile');
+        const profile = await need(repos.profiles.get(profileId), 'profile');
         return attentionItems({
           documents: await repos.documents.byProfile(profileId),
           evidence: await repos.fieldEvidence.byProfile(profileId),
           routine: await repos.routine.byProfile(profileId),
           health: await repos.healthEntries.byProfile(profileId),
+          age: ageOn(profile.birthYear, todayFor(profileId, deviceToday())),
+          labs: await repos.labResults.byProfile(profileId),
         });
       }),
     },

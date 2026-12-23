@@ -166,7 +166,7 @@ describe('review changes: the demo prescription', () => {
     expect(await s.routine.list(IDS.ramesh)).toEqual(routineBefore);
     expect(await s.routine.profileHistory(IDS.ramesh)).toHaveLength(eventsBefore);
     expect(await s.attention.list(IDS.ramesh)).toEqual(attentionBefore);
-    expect(attentionBefore.map((a) => a.kind)).toEqual(['possible_duplicate_ingredient']);
+    expect(attentionBefore.map((a) => a.kind)).toEqual(['possible_duplicate_ingredient', 'medicine_caution']);
 
     await router.navigate('/');
     expect(await h1('Ramesh Iyer')).toBeInTheDocument();

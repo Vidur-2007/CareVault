@@ -327,6 +327,7 @@ export type AttentionKind =
   | 'unassigned_import'             // a record whose patient name does not settle whose it is
   | 'possible_duplicate_ingredient'
   | 'allergy_match'                 // a medicine that may be taken falls under a recorded allergy
+  | 'medicine_caution'              // same kind twice, a high-risk pair, older adults, kidney (contract/medicineSafety.ts)
   | 'legacy_routine_review';        // migrated medicines waiting for the batch review
 
 export interface AttentionItem {
@@ -336,6 +337,9 @@ export interface AttentionItem {
   body: string;
   documentId: ID | null;
   medicineIds: ID[];
+  /** medicine_caution only: which check, and the published source it comes from. */
+  caution?: 'same_class' | 'interaction' | 'older_adult' | 'kidney';
+  source?: { name: string; url: string };
 }
 
 // ---------- lab results ----------

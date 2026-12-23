@@ -16,6 +16,7 @@ import { useServiceQuery } from '../hooks/useServiceQuery';
 import type { AttentionItem, IngredientTotal, RoutineMedicine } from '../../contract/types';
 import { formatNumber } from '../lib/format';
 import { DUPLICATE_SENTENCE } from './passport/passportText';
+import { INTERACTIONS_NOT_CHECKED } from '../../contract/medicineSafety';
 import { CHECKED_RULES, findConflicts, NOT_CHECKED, seenKey, type Conflict } from './insights/conflicts';
 
 function loadSeen(profileId: string): string[] {
@@ -62,6 +63,7 @@ export function ConflictsScreen() {
   const loading = routine.loading || documents.loading || labs.loading || lines.loading || totals.loading || attention.loading;
   const error = routine.error ?? documents.error ?? labs.error ?? lines.error ?? totals.error ?? attention.error;
   const allergyFindings = (attention.data ?? []).filter((a) => a.kind === 'allergy_match');
+  const cautions = (attention.data ?? []).filter((a) => a.kind === 'medicine_caution');
   const unknown = (routine.data ?? []).filter((m) => (m.status === 'taking' || m.status === 'uncertain') && m.ingredients.length === 0);
   const conflicts = loading || error ? [] : findConflicts({
     routine: routine.data ?? [], documents: documents.data ?? [], lines: lines.data ?? {}, labs: labs.data ?? [], prescribers,
@@ -85,7 +87,7 @@ export function ConflictsScreen() {
         {loading ? <SkeletonList count={2} label="Checking the records" /> : error ? (
           <ErrorPanel title="The records could not be checked" message={error.message} onRetry={() => { routine.reload(); documents.reload(); labs.reload(); totals.reload(); attention.reload(); }} />
         ) : (
-          <SafetyFindings allergies={allergyFindings} totals={totals.data ?? []} />
+          <SafetyFindings allergies={allergyFindings} totals={totals.data ?? []} cautions={cautions} names={new Map((routine.data ?? []).map((m) => [m.id, m.productName]))} />
         )}
         {!loading && !error && (conflicts.length === 0 ? (
           <EmptyState level={2} icon={<CircleCheck aria-hidden />} title="No records that disagree">
@@ -119,13 +121,20 @@ export function ConflictsScreen() {
   );
 }
 
-/** Every safety finding Home shows: a medicine under a recorded allergy, and the same ingredient in two medicines. */
-function SafetyFindings({ allergies, totals }: { allergies: AttentionItem[]; totals: IngredientTotal[] }) {
+/**
+ * Every safety finding Home shows: a medicine under a recorded allergy, the same ingredient in two
+ * medicines, and the medicine cautions, each with the source it comes from.
+ */
+function SafetyFindings({ allergies, totals, cautions, names }: { allergies: AttentionItem[]; totals: IngredientTotal[]; cautions: AttentionItem[]; names: Map<string, string> }) {
   return (
-    <section aria-labelledby="safety-title" className="flex flex-col gap-4">
+    <section aria-labelledby="safety-title" className="flex scroll-mt-24 flex-col gap-4">
       <h2 id="safety-title" className="font-sans text-card-sm font-semibold">Safety findings</h2>
-      {allergies.length === 0 && totals.length === 0 ? (
-        <p className="text-ink-2">No medicine on the list matches a recorded allergy, and no two medicines on it share an ingredient that is known.</p>
+      <p className="text-ink-2">{INTERACTIONS_NOT_CHECKED}</p>
+      {allergies.length === 0 && totals.length === 0 && cautions.length === 0 ? (
+        <p className="text-ink-2">
+          No medicine on the list matches a recorded allergy, no two medicines on it share an ingredient that is known, and none of the
+          cautions CareVault knows applies.
+        </p>
       ) : (
         <ul aria-label="Safety findings" className="flex flex-col gap-4">
           {allergies.map((a) => (
@@ -156,9 +165,48 @@ function SafetyFindings({ allergies, totals }: { allergies: AttentionItem[]; tot
               </Card>
             </li>
           ))}
+          {cautions.map((c) => <li key={c.id}><CautionCard caution={c} names={names} /></li>)}
         </ul>
       )}
     </section>
+  );
+}
+
+const CAUTION_LABEL = {
+  same_class: 'Same kind of medicine',
+  interaction: 'Medicines taken together',
+  older_adult: 'For older adults',
+  kidney: 'Kidney function',
+} as const;
+
+function CautionCard({ caution: c, names }: { caution: AttentionItem; names: Map<string, string> }) {
+  const headingId = `finding-${c.id.replace(/\W+/g, '-')}`;
+  const strong = c.caution === 'interaction' || c.caution === 'same_class';
+  return (
+    <Card as="article" tone="action" aria-labelledby={headingId}>
+      {c.caution && <p className="text-sm font-semibold uppercase tracking-wide text-ink-2">{CAUTION_LABEL[c.caution]}</p>}
+      <h3 id={headingId} className={`mt-1 flex items-center gap-2 font-sans text-card-sm font-semibold ${strong ? 'text-red-ink' : 'text-amber-ink'}`}>
+        <TriangleAlert aria-hidden className="size-5" />{c.title}
+      </h3>
+      <p className="mt-1 text-ink-2">{c.body}</p>
+      {c.source && (
+        <p className="mt-2 text-ink-2">
+          Source:{' '}
+          <a href={c.source.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-teal underline underline-offset-4">{c.source.name}</a>
+        </p>
+      )}
+      {c.medicineIds.length > 0 && (
+        <ul aria-label="Medicines" className="mt-1 flex flex-wrap gap-x-4">
+          {c.medicineIds.map((id) => (
+            <li key={id}>
+              <Link to={`/passport/medicines/${id}`} className="inline-flex min-h-11 items-center font-semibold text-teal underline underline-offset-4">
+                Open {names.get(id) ?? 'the medicine'}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 

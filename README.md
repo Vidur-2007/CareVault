@@ -105,6 +105,15 @@ Nobody is locked out of their own records: "Forgot the passphrase?" on the lock 
 
 Settings › Privacy activity ("What left this device") lists each time something was sent off the device: Ask (how many records, to which model), cloud reading (how many page images), share links made (with their expiry and whether they open once) and opened, and Gmail imports. Failed requests are listed too, since what was sent may still have reached the server. The list is kept on the device only and holds the time, whose records and counts: never a medical value, a question, record text, a file name, a link key, a token or a code ([src/contract/activity.ts](src/contract/activity.ts) builds every entry from those fields alone). Deleting a person deletes their lines; the list can also be cleared.
 
+### Medicine cautions
+
+Home and Passport › Possible conflicts show four kinds of caution, worked out on the device by [src/contract/medicineSafety.ts](src/contract/medicineSafety.ts). Each names its source with a link and ends with "Ask your pharmacist or the prescriber. Do not stop or change a medicine on your own." None of them changes the medicine list.
+
+- **Same kind of medicine:** two different ingredients of one class among the medicines that may be taken, such as two statins or two proton-pump inhibitors (classes from the WHO ATC classification). The same ingredient twice is the duplicate check's.
+- **Medicines taken together:** a short list of high-risk pairs. At any age, from US FDA labels: warfarin with an NSAID, an antiplatelet or an SSRI/SNRI; clopidogrel with omeprazole, esomeprazole or an NSAID; sildenafil with a nitrate; simvastatin with clarithromycin, erythromycin, an azole antifungal, gemfibrozil, ciclosporin or danazol; an opioid with a benzodiazepine; methotrexate with co-trimoxazole; and spironolactone with potassium, an ACE inhibitor or an ARB. For people 65 or older, the pairs in Table 5 of the 2023 AGS Beers Criteria. **Most interactions are not checked**, and the screens say so.
+- **For older adults:** from 65 (by birth year), the medicines Table 2 of the Beers Criteria advises avoiding or limiting. Examples are first-generation antihistamines, benzodiazepines and Z-drugs, sulfonylureas, long-term PPIs and NSAIDs, aspirin to prevent a first heart attack or stroke, and digoxin above 0.125 mg a day.
+- **Kidney function:** the latest *checked* eGFR against the metformin label (below 30 do not use; below 45 weigh continuing) and, from 65, Table 6 of the Beers Criteria. The Beers limits are in creatinine clearance; the eGFR is used as an estimate and the caution says so. A high creatinine with no eGFR is reported as it is, with no limit applied.
+
 ### Repository checks
 
 Every push and pull request runs, besides the tests:

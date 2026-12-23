@@ -247,7 +247,7 @@ describe('ask', () => {
 });
 
 describe('attention', () => {
-  it('Ramesh: only the possible duplicate ingredient, worded as in section 9.5; Lakshmi: nothing', async () => {
+  it('Ramesh: the possible duplicate ingredient, worded as in section 9.5, and the two statins; Lakshmi: nothing', async () => {
     const items = await services.attention.list(IDS.ramesh);
     expect(items.map((i) => i.kind)).toEqual(expected.ramesh.attentionKinds);
     expect(items[0]).toMatchObject({
@@ -256,6 +256,9 @@ describe('attention', () => {
       documentId: null,
     });
     expect([...items[0].medicineIds].sort()).toEqual([M.crocinAdvance500, M.dolo650].sort());
+    expect(items[1]).toMatchObject({ kind: 'medicine_caution', caution: 'same_class', title: 'Atorvastatin 10 mg and Rosuvastatin 10 mg: two statins' });
+    expect(items[1].source?.name).toBe('WHO ATC classification');
+    expect(items[1].body).toMatch(/Ask your pharmacist/);
     expect((await services.attention.list(IDS.ramesh))[0].id).toBe(items[0].id);
     expect(await services.attention.list(IDS.lakshmi)).toEqual(expected.lakshmi.attentionKinds);
     expect(await codeOf(services.attention.list('nope'))).toBe('not_found');
@@ -263,10 +266,10 @@ describe('attention', () => {
 
   it('a stopped medicine is no longer a possible duplicate', async () => {
     await services.routine.setStatus(M.crocinAdvance500, 'stopped');
-    expect(await services.attention.list(IDS.ramesh)).toEqual([]);
+    expect((await services.attention.list(IDS.ramesh)).map((i) => i.kind)).toEqual(['medicine_caution']);
     // A not-confirmed entry still counts.
     await services.routine.setStatus(M.crocinAdvance500, 'uncertain');
-    expect((await services.attention.list(IDS.ramesh)).map((i) => i.kind)).toEqual(['possible_duplicate_ingredient']);
+    expect((await services.attention.list(IDS.ramesh)).map((i) => i.kind)).toEqual(['possible_duplicate_ingredient', 'medicine_caution']);
   });
 
   it('values to check, until they are checked', async () => {
@@ -383,7 +386,7 @@ describe('answers recorded on the evidence (UI requests v2-4, v2-6, v2-7)', () =
     const kept = await make();
     expect((await services.attention.list(IDS.ramesh)).map((i) => i.id)).toContain(`unassigned_import:${kept.id}`);
     await services.documents.reviewFields(kept.id, [{ evidenceId: kept.nameId, action: 'confirm' }]);
-    expect((await services.attention.list(IDS.ramesh)).map((i) => i.kind)).toEqual(['possible_duplicate_ingredient']);
+    expect((await services.attention.list(IDS.ramesh)).map((i) => i.kind)).toEqual(['possible_duplicate_ingredient', 'medicine_caution']);
     expect((await services.documents.get(kept.id)).patientMatch).toBe('mismatch');
   });
 });

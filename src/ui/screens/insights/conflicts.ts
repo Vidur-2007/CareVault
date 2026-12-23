@@ -135,7 +135,7 @@ export const CHECKED_RULES = [
 
 /** Said plainly on the page, so an empty list is not read as "all safe". */
 export const NOT_CHECKED = [
-  'how different medicines act on each other (interactions)',
+  'interactions other than the short list of high-risk pairs above: most interactions are not checked',
   'whether a dose or a daily total is too high for this person',
   'allergies to anything outside the common groups CareVault knows, such as sulfa medicines, penicillins and NSAIDs',
   'medicines whose ingredients are not known',
