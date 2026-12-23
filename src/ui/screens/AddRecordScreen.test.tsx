@@ -428,21 +428,13 @@ describe('add a record: a doctor typed but not saved', () => {
   });
 });
 
-describe('add a record: Gmail', () => {
-  it('connects, lists one row per PDF attachment, and imports the chosen one into the flow', async () => {
-    const { services } = renderAdd();
-    await userEvent.click(await screen.findByRole('button', { name: 'Import from Gmail' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Connect Gmail' }));
-    const list = await screen.findByRole('list', { name: 'PDF attachments' });
-    const boxes = within(list).getAllByRole('checkbox');
-    expect(boxes).toHaveLength(3);
-    await userEvent.click(within(list).getByRole('checkbox', { name: 'cbc-2026-11-13.pdf' }));
-    await userEvent.click(within(list).getByRole('checkbox', { name: 'chest-xray-2026-11-02.pdf' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Import 1 report' }));
-    expect(await h1('The details')).toBeInTheDocument();
-    expect(screen.getByLabelText('Title')).toHaveValue('Kidney function test');
-    const imported = (await services.documents.list(IDS.ramesh)).find((d) => d.title === 'Kidney function test')!;
-    expect(imported).toMatchObject({ source: 'email', state: 'pending_review' });
+describe('add a record: no Gmail import', () => {
+  it('offers only a photo or a file, even from an old ?from=gmail link', async () => {
+    renderAdd({ path: '/records/add?from=gmail' });
+    expect(await screen.findByRole('button', { name: 'Take a photo' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Choose a photo or PDF' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Gmail/ })).toBeNull();
+    expect(screen.queryByText(/Gmail/)).toBeNull();
   });
 });
 

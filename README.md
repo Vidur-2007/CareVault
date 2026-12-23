@@ -16,7 +16,7 @@ Collect a record → read it on the device → you check what matters
    → before a visit: freeze a passport snapshot → print it or share it by QR
 ```
 
-- **One way to add a record:** a photo, a PDF, or a report from Gmail. The original is saved first, so nothing is lost if reading fails; then it is read on the device, with "Read 2 of 5 pages" when only part of it could be read.
+- **One way to add a record:** a photo or a PDF. The original is saved first, so nothing is lost if reading fails; then it is read on the device, with "Read 2 of 5 pages" when only part of it could be read.
 - **Check the values.** A value that could not be read clearly ("7? mg") is shown beside the original, with the literal text read and why it was flagged. You correct it, confirm it, leave it unknown, or retake the photo. Nothing unchecked ever reaches the routine.
 - **Review changes, in context.** A new prescription is compared with the medicines actually taken, not with the previous prescription. Each difference is one question ("Is he taking Telmisartan as on this prescription?"). A medicine missing from the prescription is asked about; it is never stopped on its own. Nothing changes until you choose, and every change can be undone.
 - **The passport.** Current medicines with where each came from and when it was last confirmed, entries whose use is not confirmed, allergies (listed, none known, or not recorded), conditions, possible duplicate ingredients, questions for the doctor and the reports to share.
@@ -78,7 +78,6 @@ They leave the device in exactly four cases, each behind an explicit action and 
 | --- | --- | --- |
 | **Cloud reading of one page** | That one page, only when it was too hard to read on the device | Off by default: you are asked each time. It can be set to "send without asking" in Settings; a notice still shows on every send. The server forwards the page to the reader and stores nothing. Every value read is still checked by you. |
 | **The Ask assistant** | For direct document lookups, the question and matching record details such as dates, test names and doctors. Other questions may include current and uncertain medicines, allergies and selected records. Who the person is stays on the device (see below). | Choose **Allow and ask** in Ask to use Google Gemini, or **Search this device only**. Consent applies across profiles on this device and is separate from cloud reading. Use **Turn off AI** in Ask to withdraw it. CareVault's server forwards the request without saving it. The model's words are shown only if they do not read as advice to start, stop or change a medicine; the quotes, links and duplicate-ingredient notes are built on the device from the records themselves. |
-| **Gmail import** | Read-only requests from this browser to Google's Gmail API, returning the report PDFs you choose | Read-only access for this session only. The token stays in the browser's memory. Nothing passes through CareVault's server. |
 | **Sharing for a visit** | One passport snapshot and the reports you tick (to start with, those chosen for the planned visit, or the last 12 months when no visit is planned or none are chosen for it): the values read from them and checked, and their prescription lines. All **encrypted on the device first** (AES-GCM). Original photos and PDFs never leave the phone. | The key is only in the link after `#`, which browsers never send to a server. The server stores ciphertext it cannot read, at most 200 KB per link; the size is shown before the link is made. Links last 10 or 30 minutes, 1 hour, or 1, 3 or 7 days, and can be turned off. A link can be made to open **once only**, and the phone shows when a link was first opened (these two need the columns in [DEPLOY.md](DEPLOY.md); without them the option is hidden). |
 
 ### Ask without identity
@@ -107,7 +106,7 @@ Nobody is locked out of their own records: "Forgot the passphrase?" on the lock 
 
 ### Privacy activity
 
-Settings › Privacy activity ("What left this device") lists each time something was sent off the device: Ask (how many records, to which model), cloud reading (how many page images), share links made (with their expiry and whether they open once) and opened, and Gmail imports. Failed requests are listed too, since what was sent may still have reached the server. The list is kept on the device only and holds the time, whose records and counts: never a medical value, a question, record text, a file name, a link key, a token or a code ([src/contract/activity.ts](src/contract/activity.ts) builds every entry from those fields alone). Deleting a person deletes their lines; the list can also be cleared.
+Settings › Privacy activity ("What left this device") lists each time something was sent off the device: Ask (how many records, to which model), cloud reading (how many page images), share links made (with their expiry and whether they open once) and opened, and any Gmail imports made by earlier versions. Failed requests are listed too, since what was sent may still have reached the server. The list is kept on the device only and holds the time, whose records and counts: never a medical value, a question, record text, a file name, a link key, a token or a code ([src/contract/activity.ts](src/contract/activity.ts) builds every entry from those fields alone). Deleting a person deletes their lines; the list can also be cleared.
 
 ### Doses and refills
 
@@ -186,7 +185,7 @@ npm run dev:server   # the API on http://localhost:8787
 npm run dev          # the app; /api is proxied to the server
 ```
 
-The app works without any keys. Cloud reading, the Ask assistant, sharing and Gmail import need their settings in `.env` (`GEMINI_API_KEY`, `GEMINI_MODEL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `VITE_GOOGLE_CLIENT_ID`). Without them those features say they are not set up, and everything else keeps working. On your own machine, `SHARE_STORE=local` makes share links work without Supabase: they are kept in `.carevault-local/shares.json`, which git ignores. Never commit a real `.env`.
+The app works without any keys. Cloud reading, the Ask assistant and sharing need their settings in `.env` (`GEMINI_API_KEY`, `GEMINI_MODEL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`). Without them those features say they are not set up, and everything else keeps working. On your own machine, `SHARE_STORE=local` makes share links work without Supabase: they are kept in `.carevault-local/shares.json`, which git ignores. Never commit a real `.env`.
 
 For local use, set `GEMINI_API_KEY` and `GEMINI_MODEL` on the server and leave `EXTRACT_ACCESS_CODE` empty. Use the app on localhost with the API on the same origin or through the local Vite proxy. The server checks the loopback connection and browser request headers. This mode assumes a trusted computer. Keep local development servers private.
 

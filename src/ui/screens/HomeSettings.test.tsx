@@ -1,5 +1,5 @@
 import '../test/configureTesting';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +12,6 @@ import { isIosTab } from '../lib/device';
 import { formatDate, formatWeekdayDate } from '../lib/format';
 import { medicinesOn } from '../lib/medicinesOn';
 import { deviceToday } from '../lib/today';
-import { markGmailConnected } from '../lib/gmailSession';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
 import v1MockBackup from '../mock/v2/fixtures/v1-mock-backup.json';
 import { attentionAction, backupDue, historyDate, HOME_KINDS, homeItems } from './home/homeText';
@@ -25,59 +24,41 @@ function renderAt(path: string, services: CareVaultServices) {
   return router;
 }
 
-const rows = () => within(screen.getByRole('list', { name: 'PDF attachments' })).getAllByRole('listitem');
-const row = (fileName: string) => rows().find((r) => r.textContent?.includes(fileName))!;
-
 afterEach(() => {
   localStorage.removeItem('cv.profileId');
-  markGmailConnected(false);
 });
 
-// ---------- Gmail import (4.10) ----------
+// ---------- no Gmail import ----------
 
-describe('Gmail import', () => {
-  it('lists one row per PDF attachment: two attachments of one email are separate rows, imported separately', async () => {
+describe('Gmail import is not offered', () => {
+  it('Home and Settings have no way to connect Gmail, and records imported from email before still show', async () => {
     const s = make();
-    const before = (await s.documents.list(IDS.ramesh)).length;
-    renderAt('/records/add?from=gmail', s);
-    await userEvent.click(await screen.findByRole('button', { name: 'Connect Gmail' }));
-    await waitFor(() => expect(rows()).toHaveLength(3));
-
-    const candidates = await s.gmail.findCandidates(IDS.ramesh);
-    const sameEmail = candidates.filter((c) => c.subject === 'Your reports are ready');
-    expect(sameEmail).toHaveLength(2);
-    expect(new Set(sameEmail.map((c) => c.messageId)).size).toBe(1);
-    for (const c of sameEmail) {
-      const r = row(c.attachmentName);
-      expect(within(r).getByRole('checkbox', { name: new RegExp(c.attachmentName) })).toBeChecked();
-      expect(r).toHaveTextContent(`Your reports are ready · ${c.from} · received 13 Nov 2026`);
-    }
-
-    // Import the two attachments of that email only.
-    await userEvent.click(within(row('chest-xray-2026-11-02.pdf')).getByRole('checkbox'));
-    await userEvent.click(screen.getByRole('button', { name: 'Import 2 reports' }));
-    // Each joins the add flow at step 2, one after the other.
-    expect(await screen.findByRole('heading', { level: 1, name: 'The details' })).toBeInTheDocument();
-    const added = (await s.documents.list(IDS.ramesh)).filter((d) => d.source === 'email' && d.id !== IDS.documents.hba1c);
-    expect((await s.documents.list(IDS.ramesh)).length).toBe(before + 2);
-    expect(added.map((d) => d.title).sort()).toEqual(['Complete blood count', 'Kidney function test']);
-  });
-
-  it('"Already imported" is per profile', async () => {
-    const s = make();
-    const [kidney] = (await s.gmail.connect(), await s.gmail.findCandidates(IDS.ramesh));
+    const connect = vi.spyOn(s.gmail, 'connect');
+    // A report imported from email by an earlier version of the app (the data layer still holds it).
+    await s.gmail.connect();
+    const [kidney] = await s.gmail.findCandidates(IDS.ramesh);
     await s.gmail.importAttachment(IDS.ramesh, kidney.messageId, kidney.attachmentId);
+    connect.mockClear();
 
-    renderAt('/records/add?from=gmail', s);
-    await userEvent.click(await screen.findByRole('button', { name: 'Connect Gmail' }));
-    await waitFor(() => expect(rows()).toHaveLength(3));
-    expect(row(kidney.attachmentName)).toHaveTextContent('Already imported');
-    expect(within(row(kidney.attachmentName)).getByRole('checkbox')).not.toBeChecked();
-    expect(row('cbc-2026-11-13.pdf')).not.toHaveTextContent('Already imported');
-    expect(screen.getByRole('button', { name: 'Import 2 reports' })).toBeInTheDocument();
+    renderAt('/', s);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ramesh Iyer' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Add a record' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Gmail/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Gmail/ })).toBeNull();
+    cleanup();
 
-    // For Lakshmi the same attachment has not been imported.
-    expect((await s.gmail.findCandidates(IDS.lakshmi)).every((c) => !c.alreadyImported)).toBe(true);
+    renderAt('/settings', s);
+    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    expect(await screen.findByRole('region', { name: 'Backup' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Gmail' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Gmail/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Check for new reports' })).toBeNull();
+    cleanup();
+
+    renderAt('/records', s);
+    // The sample HbA1c report and the one imported above, both labelled as coming from email.
+    expect(await screen.findAllByText(/PDF from email/)).toHaveLength(2);
+    expect(connect).not.toHaveBeenCalled();
   });
 });
 
@@ -89,7 +70,7 @@ const fake = (kind: string, title: string, documentId: string | null = null): At
 describe('Home', () => {
   const card = () => screen.findByRole('region', { name: "Today's medicines" });
 
-  it("shows, in order: today's medicines, Add a record and From Gmail, Needs attention, and the history folded", async () => {
+  it("shows, in order: today's medicines, Add a record, Needs attention, and the history folded", async () => {
     const s = make();
     renderAt('/', s);
     expect(await screen.findByRole('heading', { level: 1, name: 'Ramesh Iyer' })).toBeInTheDocument();
@@ -111,9 +92,9 @@ describe('Home', () => {
     expect(today).not.toHaveTextContent(/Blood group|Allergies/);
     expect(within(today).getByRole('link', { name: 'Open full passport' })).toHaveAttribute('href', '/passport');
 
-    // One row of two buttons, and no search box.
+    // Add a record, no Gmail import, and no search box.
     expect(screen.getByRole('link', { name: 'Add a record' })).toHaveAttribute('href', '/records/add');
-    expect(screen.getByRole('link', { name: 'From Gmail' })).toHaveAttribute('href', '/records/add?from=gmail');
+    expect(screen.queryByRole('link', { name: /Gmail/ })).toBeNull();
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.queryByRole('list', { name: 'How it works' })).toBeNull();
 
@@ -354,11 +335,10 @@ describe('Settings', () => {
     expect(await screen.findByRole('region', { name: 'Doctors of Lakshmi Iyer' })).toBeInTheDocument();
   });
 
-  it('cloud reading, Gmail for this session, backup, and sample data', async () => {
+  it('cloud reading, backup, and sample data', async () => {
     const s = make();
-    const connect = vi.spyOn(s.gmail, 'connect');
     const load = vi.spyOn(s.profiles, 'loadSampleProfile');
-    const router = renderAt('/settings', s);
+    renderAt('/settings', s);
     await screen.findByRole('heading', { level: 1, name: 'Settings' });
 
     const toggle = await screen.findByRole('switch', { name: /Send hard-to-read pages without asking/ });
@@ -371,21 +351,12 @@ describe('Settings', () => {
     expect((await s.settings.get()).assistantAllowed).toBe(false);
     expect(screen.getByRole('region', { name: 'About CareVault' })).toHaveTextContent('the Ask assistant');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Connect Gmail for this session' }));
-    expect(connect).toHaveBeenCalledTimes(1);
-    const gmail = screen.getByRole('region', { name: 'Gmail' });
-    expect(await within(gmail).findByText(/Gmail connected for this session/)).toBeInTheDocument();
-
     const backup = screen.getByRole('region', { name: 'Backup' });
     expect(within(backup).getByRole('button', { name: 'Save backup file' })).toBeInTheDocument();
     expect(within(backup).getByRole('button', { name: 'Restore backup' })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Load the sample profiles' }));
     await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
-
-    await userEvent.click(within(gmail).getByRole('link', { name: 'Check for new reports' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/records/add'));
-    expect(await screen.findByRole('button', { name: 'Connect Gmail' })).toBeInTheDocument();
   });
 
   it('shows when the last backup was made, and opens at it from Home', async () => {
