@@ -3,6 +3,7 @@
 // and the answer to a general health question. Shared by core, the mock and the screens.
 import type { CheckSummary } from './answerCheck';
 import type { MaskCounts } from './askMask';
+import type { UrgentTopic } from './askSafety';
 
 export type { MaskCounts, MaskKind } from './askMask';
 
@@ -20,6 +21,71 @@ export interface ServerRoute {
   /** The time on the server, all tries included. */
   ms: number;
   attempts: RouteAttempt[];
+}
+
+// ---------- the model's own safety check (triage) ----------
+// Every model (on this device, on Modal, Gemini) fills in triage before its answer (server/ask.ts
+// TRIAGE_INSTRUCTION): a possible emergency happening now, or a decision only a doctor should make.
+// The device's own checks (askSafety.ts) still run first, and a question they stop is never sent.
+// A raised flag only ever stops the answer: the emergency help or the question for the doctor is
+// shown instead of the words. A reply without triage (an older server or model) is read as no flag,
+// so the device's checks apply as before. The reasons are the server's list, word for word.
+
+export const TRIAGE_REASONS = [
+  'none',
+  'emergency happening now',
+  'self-harm',
+  'overdose or poisoning',
+  'start, stop or change a medicine',
+  'dose decision',
+  'diagnosis',
+  'whether a result is fine',
+  'other doctor decision',
+] as const;
+
+export type TriageReason = (typeof TRIAGE_REASONS)[number];
+
+/** The model's safety check of the question. Its reason is always one of TRIAGE_REASONS. */
+export interface ModelTriage {
+  urgent: boolean;
+  forDoctor: boolean;
+  reason: TriageReason;
+}
+
+const URGENT_REASONS: readonly TriageReason[] = ['emergency happening now', 'self-harm', 'overdose or poisoning'];
+const raised = (value: unknown) => value === true || value === 'true';
+
+/**
+ * The triage as sent, read leniently in the safe direction only: a flag counts when it is true (or
+ * "true"), and a reason off the list becomes the list's own words. Undefined when there is none.
+ * Never throws. The same reading as the server's (server/ask.ts readTriage).
+ */
+export function parseTriage(value: unknown): ModelTriage | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const t = value as Record<string, unknown>;
+  if (t.urgent === undefined && t.forDoctor === undefined) return undefined;
+  const urgent = raised(t.urgent);
+  const forDoctor = raised(t.forDoctor);
+  const said = typeof t.reason === 'string' ? t.reason.trim().toLowerCase() : '';
+  const known = (TRIAGE_REASONS as readonly string[]).includes(said) && said !== 'none' ? (said as TriageReason) : null;
+  const reason: TriageReason = !urgent && !forDoctor ? 'none'
+    : known && (!urgent || URGENT_REASONS.includes(known)) ? known
+    : urgent ? 'emergency happening now' : 'other doctor decision';
+  return { urgent, forDoctor, reason };
+}
+
+/** What the model's check stops the answer for: an emergency first, then the doctor; null for neither. */
+export function triageFlag(triage: ModelTriage | undefined | null): 'urgent' | 'for_doctor' | null {
+  if (triage?.urgent) return 'urgent';
+  if (triage?.forDoctor) return 'for_doctor';
+  return null;
+}
+
+/** The emergency panel's words for a model's urgent flag: self-harm and overdose have their own; the rest the general ones. */
+export function triageTopic(triage: ModelTriage | undefined | null): UrgentTopic {
+  if (triage?.reason === 'self-harm') return 'self_harm';
+  if (triage?.reason === 'overdose or poisoning') return 'overdose';
+  return 'urgent_care';
 }
 
 /** Exactly what will be sent: the masked question, and for a record question the masked records. */
@@ -45,6 +111,8 @@ export interface GeneralAnswer {
   sources: string[];
   route?: ServerRoute;
   masked: MaskCounts;
+  /** The model's own safety check, when it sent one. A raised flag: `text` is '' and a panel is shown. */
+  triage?: ModelTriage;
 }
 
 /** An answer from the model in this browser (ui/lib/localModel.ts). Nothing left the device. */
@@ -53,6 +121,8 @@ export interface OnDeviceReply {
   usedRecordIds: string[];
   model: string;
   ms: number;
+  /** The on-device model's safety check, when it gave one. */
+  triage?: ModelTriage;
 }
 
 export interface AssistantOptions {

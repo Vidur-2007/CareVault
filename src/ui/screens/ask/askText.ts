@@ -62,3 +62,7 @@ export function telHref(text: string | null): string | null {
   const digits = (text ?? '').replace(/[^\d+]/g, '');
   return /^\+?\d{6,15}$/.test(digits) ? `tel:${digits}` : null;
 }
+
+/** Said first when the model's own safety check (triage), not the device's, raised the flag. */
+export const MODEL_URGENT = 'The assistant thinks this may be an emergency.';
+export const MODEL_FOR_DOCTOR = 'The assistant thinks this needs a doctor’s judgement, so its answer is not shown.';

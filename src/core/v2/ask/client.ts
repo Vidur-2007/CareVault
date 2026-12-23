@@ -2,7 +2,7 @@
 // (and saw what is sent): /api/ask with the records the device chose (contract/assistant.ts
 // pickChunks), /api/ask/general with the masked question alone, never a record.
 import type { AskChunk } from '../../../contract/assistant';
-import { parseServerRoute, type ServerRoute } from '../../../contract/askCloud';
+import { parseServerRoute, parseTriage, type ModelTriage, type ServerRoute } from '../../../contract/askCloud';
 import { ServiceError } from '../../../contract/types';
 import { callApi, errorFor } from '../http';
 
@@ -11,12 +11,15 @@ export interface AssistantReply {
   usedRecordIds: string[];
   /** Which model answered and each try, when the server says (newer servers only). */
   route?: ServerRoute;
+  /** The model's own safety check, when the server sent one (newer servers only). */
+  triage?: ModelTriage;
 }
 
 export interface GeneralReply {
   answer: string;
   sources: string[];
   route?: ServerRoute;
+  triage?: ModelTriage;
 }
 
 /** The server turned this off: no general model. Ask falls back to the bundled library. */
@@ -63,10 +66,12 @@ export async function askInServer(question: string, records: readonly AskChunk[]
   const b = await readJson(response);
   if (!b || typeof b.answer !== 'string' || !Array.isArray(b.usedRecordIds)) throw new ServiceError('unknown', 'The assistant returned something unreadable.');
   const route = parseServerRoute(b.route);
+  const triage = parseTriage(b.triage);
   return {
     answer: b.answer,
     usedRecordIds: b.usedRecordIds.filter((id): id is string => typeof id === 'string'),
     ...(route ? { route } : {}),
+    ...(triage ? { triage } : {}),
   };
 }
 
@@ -84,9 +89,11 @@ export async function askGeneralInServer(question: string, fetcher: typeof fetch
   const b = await readJson(response);
   if (!b || typeof b.answer !== 'string') throw new ServiceError('unknown', 'The assistant returned something unreadable.');
   const route = parseServerRoute(b.route);
+  const triage = parseTriage(b.triage);
   return {
     answer: b.answer,
     sources: (Array.isArray(b.sources) ? b.sources : []).filter((s): s is string => typeof s === 'string' && s.trim() !== '').map((s) => s.trim().slice(0, 300)).slice(0, 8),
     ...(route ? { route } : {}),
+    ...(triage ? { triage } : {}),
   };
 }

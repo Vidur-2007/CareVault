@@ -257,10 +257,18 @@ describe('answering', () => {
         { role: 'user', content: askPrompt('How do I take metformin?', records) },
       ],
       temperature: 0,
-      max_tokens: 300,
+      max_tokens: 360,
       response_format: { type: 'json_object', schema: JSON.stringify(ASK_SCHEMA) },
       stream: false,
     });
+  });
+
+  it('passes the model’s safety check on with its answer, and keeps a flagged reply that has no answer', async () => {
+    const m = await ready();
+    web.engine.chat.completions.create.mockResolvedValue(reply('{"triage":{"urgent":false,"forDoctor":true,"reason":"dose decision"},"answer":"One after breakfast.","usedRecordIds":["d1"]}'));
+    expect(await m.answerLocally('How do I take metformin?', records)).toMatchObject({ answer: 'One after breakfast.', usedRecordIds: ['d1'], triage: { urgent: false, forDoctor: true, reason: 'dose decision' } });
+    web.engine.chat.completions.create.mockResolvedValue(reply('{"triage":{"urgent":true,"forDoctor":false,"reason":"overdose or poisoning"},"answer":""}'));
+    expect(await m.answerLocally('He took the whole strip', records)).toMatchObject({ answer: '', usedRecordIds: [], triage: { urgent: true, reason: 'overdose or poisoning' } });
   });
 
   it('throws a clear error for an unreadable reply', async () => {

@@ -3,7 +3,7 @@
 // through docs/contract-requests-<side>.md. The v1 contract is in ./legacy until the merge checkpoint.
 
 import type { CheckSummary } from './answerCheck';
-import type { AnsweredBy, MaskCounts, ServerRoute } from './askCloud';
+import type { AnsweredBy, MaskCounts, ModelTriage, ServerRoute } from './askCloud';
 
 export type ID = string;            // crypto.randomUUID()
 export type ISODate = string;       // 'YYYY-MM-DD'
@@ -686,6 +686,11 @@ export interface AssistantAnswer {
   route?: ServerRoute;
   /** What was masked before sending, counted by kind. Absent when nothing was sent. */
   masked?: MaskCounts;
+  /**
+   * The model's own safety check, when it sent one (contract/askCloud.ts). A raised flag stops the
+   * answer: `text` is '', and Ask shows the emergency help or the question for the doctor instead.
+   */
+  triage?: ModelTriage;
 }
 
 // ---------- Gmail ----------

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ASK_INSTRUCTION, askPrompt, createGeminiAnswerer, GENERAL_INSTRUCTION, GENERAL_SCHEMA, generalAnswererFromEnv, MAX_QUESTION } from './ask.ts';
+import { ASK_INSTRUCTION, askPrompt, createGeminiAnswerer, GENERAL_INSTRUCTION, GENERAL_SCHEMA, generalAnswererFromEnv, MAX_QUESTION, TRIAGE_SCHEMA } from './ask.ts';
 import { answererFromEnv } from './askModel.ts';
 import { cloudReadingFromEnv, createApp, limitsFromEnv } from './index.ts';
 
@@ -234,7 +234,7 @@ describe('POST /api/ask/general', () => {
     expect(GENERAL_INSTRUCTION).toMatch(/Never diagnose/);
     expect(GENERAL_INSTRUCTION).toMatch(/ask a doctor or pharmacist/);
     expect(GENERAL_INSTRUCTION).toMatch(/WHO, NHS, MedlinePlus/);
-    expect(GENERAL_SCHEMA).toEqual({ type: 'object', properties: { answer: { type: 'string' }, sources: { type: 'array', items: { type: 'string' } } }, required: ['answer', 'sources'] });
+    expect(GENERAL_SCHEMA).toEqual({ type: 'object', properties: { triage: TRIAGE_SCHEMA, answer: { type: 'string' }, sources: { type: 'array', items: { type: 'string' } } }, required: ['triage', 'answer', 'sources'] });
   });
 
   it('sends Gemini the instruction, the schema and temperature 0, and only the question', async () => {

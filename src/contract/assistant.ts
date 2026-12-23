@@ -2,7 +2,7 @@
 // are sent with a question, the check that keeps advice off the screen, and the answer around the
 // model's words. The model never decides what is quoted, linked or flagged: the records do.
 import { checkAnswer, grounded, isSafetyReason, keyTerms, mentions, summarize, words } from './answerCheck';
-import type { GeneralAnswer, MaskCounts, OnDeviceReply, ServerRoute } from './askCloud';
+import { parseTriage, triageFlag, type GeneralAnswer, type MaskCounts, type ModelTriage, type OnDeviceReply, type ServerRoute } from './askCloud';
 import { describeSchedule } from './schedule';
 import type {
   AssistantAnswer, DocumentRecord, HealthEntry, ID, ISODate, LabResult, PrescriptionLine, Prescriber, RoutineEvent, RoutineMedicine,
@@ -164,12 +164,22 @@ export function namedMedicinesAnswer(question: string, routine: readonly Routine
 }
 
 /**
+ * The model's triage, checked again on the device (any server, any model): undefined when there is
+ * none. A raised flag only stops: the words are never shown (`text` ''), whatever the answer check says.
+ */
+function triageOf(value: unknown): { triage?: ModelTriage; stop: boolean } {
+  const triage = parseTriage(value);
+  return { ...(triage ? { triage } : {}), stop: triageFlag(triage) !== null };
+}
+
+/**
  * The answer shown: the model's words unless the answer check holds them back, then what each relevant
- * prescription says, the records used, duplicates among those medicines, and the closing line.
+ * prescription says, the records used, duplicates among those medicines, and the closing line. When
+ * the model's own safety check (triage) raises a flag, its words are not shown either.
  */
 export function assembleAnswer(input: {
   question: string;
-  reply: { answer: string; usedRecordIds: string[] };
+  reply: { answer: string; usedRecordIds: string[]; triage?: unknown };
   sent: readonly AskChunk[];
   data: AskData;
   duplicates: readonly { ingredient: string; medicines: readonly RoutineMedicine[] }[];
@@ -204,9 +214,10 @@ export function assembleAnswer(input: {
   // The one answer check (contract/answerCheck.ts): no advice, no dose a cited record does not
   // give, no judgement, and at least one record it was given, about the question, cited.
   const check = checkAnswer(input.reply.answer, { kind: 'record', question: input.question, given: input.sent, usedRecordIds: input.reply.usedRecordIds });
+  const { stop, ...triage } = triageOf(input.reply.triage);
   return {
     question: input.question.trim(),
-    text: check.text,
+    text: stop ? '' : check.text,
     withheld: check.reasons.some(isSafetyReason),
     checked: summarize(check),
     quotes,
@@ -216,6 +227,7 @@ export function assembleAnswer(input: {
       .map((g) => ({ ingredient: g.ingredient, products: g.medicines.map((m) => m.productName) })),
     closing: ASSISTANT_CLOSING,
     recordsSent: input.sent.length,
+    ...triage,
   };
 }
 
@@ -225,19 +237,21 @@ export function assembleAnswer(input: {
  */
 export function generalAnswerFrom(
   question: string,
-  reply: { answer: string; sources: readonly string[]; route?: ServerRoute },
+  reply: { answer: string; sources: readonly string[]; route?: ServerRoute; triage?: unknown },
   guard: { restore(text: string): string; masked: MaskCounts },
 ): GeneralAnswer {
   // The same answer check: no advice, no dose at all, no diagnosis, and at least one source.
   const check = checkAnswer(guard.restore(reply.answer.trim()), { kind: 'general', question, sources: reply.sources });
+  const { stop, ...triage } = triageOf(reply.triage);
   return {
     question: question.trim(),
-    text: check.text,
+    text: stop ? '' : check.text,
     withheld: check.reasons.some(isSafetyReason),
     checked: summarize(check),
     sources: [...reply.sources],
     masked: guard.masked,
     ...(reply.route ? { route: reply.route } : {}),
+    ...triage,
   };
 }
 
@@ -308,7 +322,7 @@ export async function answerOnDevice(input: {
   const usedRecordIds = local.usedRecordIds.filter((id) => given.some((c) => c.id === id));
   // The same answer check as the server's answers (assembleAnswer): not found in the records it
   // cites, or citing none, and the words are not shown as a fact.
-  const answer = assembleAnswer({ question: input.question, reply: { answer: local.answer, usedRecordIds }, sent: given, data: input.data, duplicates: input.duplicates });
+  const answer = assembleAnswer({ question: input.question, reply: { answer: local.answer, usedRecordIds, triage: local.triage }, sent: given, data: input.data, duplicates: input.duplicates });
   const found = groundedLocally(input.question, usedRecordIds, given);
   return {
     ...answer,
