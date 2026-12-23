@@ -229,6 +229,7 @@ Every push and pull request runs, besides the tests:
 - **Secret scan** with [gitleaks](https://github.com/gitleaks/gitleaks) over the whole git history. A key or token committed by mistake fails CI.
 - **`npm audit`**. A high or critical advisory in a package that ships to users fails CI. Advisories that affect only build and test tools are reported in the log but do not fail it.
 - **Dependabot** ([.github/dependabot.yml](.github/dependabot.yml)) opens weekly update pull requests for npm packages and GitHub Actions.
+- **End-to-end smoke tests** ([e2e/](e2e/)): the production build in headless Chromium, on a phone and a desktop screen. They cover the first visit with the sample family, the emergency card (also offline, from the service worker), an Ask answer with its trace, a question kept for the doctor with nothing sent, and every main page with one heading and no console errors. Run them with `npm run e2e` (about 15 s; the first time, `npx playwright install chromium`). No server or keys are needed. A failed run leaves a report: `npx playwright show-report`.
 
 GitHub's own secret scanning and push protection are on by default for public repositories; a repository admin can confirm them under Settings → Code security.
 
