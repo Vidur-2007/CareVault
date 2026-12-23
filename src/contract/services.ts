@@ -158,14 +158,18 @@ export interface CareVaultServices {
     // documentIds: the reports to freeze into the link with the passport (their checked values,
     // never the original files). Absent: the passport only. Rejects with 'unknown' when the
     // encrypted share would be larger than the server accepts (measure says so beforehand).
-    // hours: from ten minutes (1/6) to seven days (168). once: the link opens for the first person
+    // hours: from ten minutes (1/6) to one day (24). once: the link opens for the first person
     // only; 'not_configured' when the server cannot do that yet (settings.get().shareOpenOnce).
     create(snapshotId: T.ID, hours: number, documentIds?: T.ID[], options?: { once?: boolean }): Promise<T.ShareLink>;
     measure(snapshotId: T.ID, documentIds: T.ID[]): Promise<T.ShareSize>;
     list(profileId: T.ID): Promise<T.ShareLink[]>;     // never returns another profile's links
     listUnowned(): Promise<T.ShareLink[]>;            // v1 links whose owner cannot be proven; Settings only
     revoke(id: T.ID): Promise<void>;
-    open(id: T.ID, key: string): Promise<T.SharedPassport>;   // public /share/:id page
+    // Public /share/:id page. preview: what the page shows first; it never uses up an open-once link
+    // (a chat app fetching the link for a preview card must not). open: View passport, which opens
+    // it, and for an open-once link counts as its one opening ('expired' with LINK_USED_MESSAGE after).
+    preview(id: T.ID, key: string): Promise<T.SharePreview>;
+    open(id: T.ID, key: string): Promise<T.SharedPassport>;
   };
 
   gmail: {

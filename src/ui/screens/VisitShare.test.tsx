@@ -5,7 +5,7 @@ import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IDS } from '../../contract/fixtures/sampleCase';
 import type { CareVaultServices } from '../../contract/services';
-import type { DocumentRecord, LabResult, Prescriber, PrescriptionLine, ShareLink } from '../../contract/types';
+import { ServiceError, type DocumentRecord, type LabResult, type Prescriber, type PrescriptionLine, type ShareLink } from '../../contract/types';
 import { buildSharedReports, defaultReportIds, initialReportIds, LINK_USED_MESSAGE, sealedChars, shareableReports, sizeText } from '../../contract/visitShare';
 import { App } from '../app/App';
 import { routes } from '../app/routes';
@@ -136,23 +136,27 @@ describe('the size check', () => {
 });
 
 describe('the expiry', () => {
-  it('offers 10 minutes to 7 days, with none chosen until the patient chooses', async () => {
+  it('offers 10 minutes to 1 day, with none chosen until the patient chooses', async () => {
     const s = make();
     const create = vi.spyOn(s.sharing, 'create');
     const dialog = await openDialog(s);
-    expect(within(dialog).getAllByRole('radio').map((r) => r.textContent)).toEqual(['10 minutes', '30 minutes', '1 hour', '1 day', '3 days', '7 days']);
+    expect(within(dialog).getAllByRole('radio').map((r) => r.textContent)).toEqual(['10 minutes', '30 minutes', '1 hour', '1 day']);
+    // Never longer than a day.
+    expect(within(dialog).queryByRole('radio', { name: '3 days' })).toBeNull();
+    expect(within(dialog).queryByRole('radio', { name: '7 days' })).toBeNull();
     for (const r of within(dialog).getAllByRole('radio')) expect(r).not.toBeChecked();
     // The first choice can still be reached with Tab.
     expect(within(dialog).getByRole('radio', { name: '10 minutes' })).toHaveAttribute('tabindex', '0');
     expect(within(dialog).getByText('Choose how long the link can be opened.')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Create link' })).toBeDisabled();
     expect(within(dialog).getByRole('checkbox', { name: /Can be opened only once/ })).not.toBeChecked();
-    await userEvent.click(within(dialog).getByRole('radio', { name: '7 days' }));
+    await userEvent.click(within(dialog).getByRole('radio', { name: '1 day' }));
     expect(within(dialog).queryByText('Choose how long the link can be opened.')).toBeNull();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create link' }));
-    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.any(String), 168, expect.any(Array), { once: false }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.any(String), 24, expect.any(Array), { once: false }));
     const link = await create.mock.results[0].value;
-    expect(Date.parse(link.expiresAt) - Date.now()).toBeGreaterThan(167 * 3_600_000);
+    expect(Date.parse(link.expiresAt) - Date.now()).toBeGreaterThan(23 * 3_600_000);
+    expect(Date.parse(link.expiresAt) - Date.now()).toBeLessThanOrEqual(24 * 3_600_000);
     // Turning the link off is unchanged.
     expect(within(dialog).getByRole('button', { name: 'Turn off' })).toBeInTheDocument();
     expect(within(dialog).getByText('Not opened yet.')).toBeInTheDocument();
@@ -187,6 +191,61 @@ describe('the expiry', () => {
     const [listed] = await s.sharing.list(IDS.ramesh);
     expect(listed.openedAt).toEqual(expect.any(String));
     await expect(s.sharing.open(link.id, key)).rejects.toMatchObject({ code: 'expired', message: LINK_USED_MESSAGE });
+  });
+
+  it('the page of an open-once link waits for View passport, and a preview of the page uses nothing up', async () => {
+    const s = make();
+    const snap = await s.passport.snapshot(IDS.ramesh, 'share');
+    const link = await s.sharing.create(snap.id, 1, [], { once: true });
+    const open = vi.spyOn(s.sharing, 'open');
+    renderAt(sharePath(link), s);
+    expect(await screen.findByText('This link can be opened once. Press View passport when you are ready.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: 'Health passport' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Medicines this week' })).toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    expect((await s.sharing.list(IDS.ramesh))[0].openedAt).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'View passport' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Health passport' })).toBeInTheDocument();
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'View passport' })).toBeNull();
+    expect((await s.sharing.list(IDS.ramesh))[0].openedAt).toEqual(expect.any(String));
+  });
+
+  it('View passport on an open-once link someone else opened first says it was used', async () => {
+    const s = make();
+    const snap = await s.passport.snapshot(IDS.ramesh, 'share');
+    const link = await s.sharing.create(snap.id, 1, [], { once: true });
+    renderAt(sharePath(link), s);
+    const button = await screen.findByRole('button', { name: 'View passport' });
+    // Opened elsewhere while this page waited.
+    await s.sharing.open(link.id, new URL(link.url).hash.slice(1));
+    await userEvent.click(button);
+    expect(await screen.findByRole('heading', { name: 'This link has already been opened' })).toBeInTheDocument();
+  });
+
+  it('View passport on an open-once link that was turned off or ended in the meantime says so', async () => {
+    const s = make();
+    const snap = await s.passport.snapshot(IDS.ramesh, 'share');
+    const link = await s.sharing.create(snap.id, 1, [], { once: true });
+    renderAt(sharePath(link), s);
+    const button = await screen.findByRole('button', { name: 'View passport' });
+    await s.sharing.revoke(link.id);
+    await userEvent.click(button);
+    expect(await screen.findByRole('heading', { name: 'This link was turned off' })).toBeInTheDocument();
+  });
+
+  it('a network failure on View passport offers Try again, which opens it', async () => {
+    const s = make();
+    const snap = await s.passport.snapshot(IDS.ramesh, 'share');
+    const link = await s.sharing.create(snap.id, 1, [], { once: true });
+    const real = s.sharing.open.bind(s.sharing);
+    const open = vi.spyOn(s.sharing, 'open').mockRejectedValueOnce(new ServiceError('network', 'CareVault could not reach its server.')).mockImplementation(real);
+    renderAt(sharePath(link), s);
+    await userEvent.click(await screen.findByRole('button', { name: 'View passport' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Health passport' })).toBeInTheDocument();
+    expect(open).toHaveBeenCalledTimes(2);
   });
 
   it('the page of an open-once link that was opened says so', async () => {

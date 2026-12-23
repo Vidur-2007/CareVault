@@ -8,23 +8,18 @@ import type { DocumentRecord, ID, ISODate, LabResult, PassportSnapshot, Prescrib
 /** The server's limit on one encrypted share (server/share.ts MAX_CIPHERTEXT_CHARS). */
 export const MAX_SHARE_CHARS = 200 * 1024;
 
-/** How long a link can last, in days. Seven is the server's maximum. */
-export const SHARE_DAYS = [1, 3, 7] as const;
-export type ShareDays = (typeof SHARE_DAYS)[number];
-
 /** The choices offered when a link is made, shortest first. None is chosen for the user. */
 export const SHARE_DURATIONS = [
   { minutes: 10, label: '10 minutes' },
   { minutes: 30, label: '30 minutes' },
   { minutes: 60, label: '1 hour' },
   { minutes: 24 * 60, label: '1 day' },
-  { minutes: 3 * 24 * 60, label: '3 days' },
-  { minutes: 7 * 24 * 60, label: '7 days' },
 ] as const;
 
 /** The shortest and longest a link can last, in hours (server/share.ts). */
 export const MIN_SHARE_HOURS = 10 / 60;
-export const MAX_SHARE_HOURS = 7 * 24;
+export const MAX_SHARE_HOURS = 24;
+export const SHARE_HOURS_MESSAGE = 'A link can last from 10 minutes to 1 day.';
 export const validShareHours = (hours: unknown): hours is number =>
   typeof hours === 'number' && Number.isFinite(hours) && hours >= MIN_SHARE_HOURS - 1e-9 && hours <= MAX_SHARE_HOURS;
 

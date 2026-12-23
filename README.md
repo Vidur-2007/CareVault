@@ -16,7 +16,7 @@ Collect a record → read it on the device → you check what matters
    → before a visit: freeze a passport snapshot → print it or share it by QR
 ```
 
-- **One way to add a record:** a photo, a PDF, or a report from Gmail. The original is saved first, so nothing is lost if reading fails; then it is read on the device, with "Read 2 of 5 pages" when only part of it could be read.
+- **One way to add a record:** a photo or a PDF. The original is saved first, so nothing is lost if reading fails; then it is read on the device, with "Read 2 of 5 pages" when only part of it could be read.
 - **Check the values.** A value that could not be read clearly ("7? mg") is shown beside the original, with the literal text read and why it was flagged. You correct it, confirm it, leave it unknown, or retake the photo. Nothing unchecked ever reaches the routine.
 - **Review changes, in context.** A new prescription is compared with the medicines actually taken, not with the previous prescription. Each difference is one question ("Is he taking Telmisartan as on this prescription?"). A medicine missing from the prescription is asked about; it is never stopped on its own. Nothing changes until you choose, and every change can be undone.
 - **The passport.** Current medicines with where each came from and when it was last confirmed, entries whose use is not confirmed, allergies (listed, none known, or not recorded), conditions, possible duplicate ingredients, questions for the doctor and the reports to share.
@@ -45,7 +45,7 @@ This is the walk-through that shows v2 works. It runs on a phone-sized screen ag
 2. **Check it against the original and correct it** to 75 mg in Check the values. The prescription now reads "Aspirin 75 mg".
 3. **Review what it changes.** CareVault asks about Telmisartan (40 mg in the routine, 80 mg on the prescription), Aspirin (new) and Atorvastatin (not on this prescription). Answer "Yes, he has started 80 mg" for Telmisartan and Skip the other two. The summary says "Telmisartan updated to 80 mg. Aspirin unchanged. Atorvastatin unchanged." Only Telmisartan changes, and nothing about the skipped questions appears on Home.
 4. **Find the latest lipid profile** by searching Records for "lipid profile", or by asking "latest lipid profile": 12 Nov 2026, Lakeside Diagnostics.
-5. **Prepare the passport.** Share with QR: tick the reports for the doctor, choose how long the link lasts (10 minutes to 7 days; nothing is chosen for you), optionally make it open once only, then "Print with this QR code". The page the QR opens shows the passport, the visit brief, the reports with their values, and test results over time; the printed page shows the same passport: the same patient, number and date.
+5. **Prepare the passport.** Share with QR: tick the reports for the doctor, choose how long the link lasts (10 minutes to 1 day; nothing is chosen for you), optionally make it open once only, then "Print with this QR code". The page the QR opens shows the passport, the visit brief, the reports with their values, and test results over time; the printed page shows the same passport: the same patient, number and date.
 6. **Nothing breaks it.** Switch to the second profile: none of Ramesh's data or links appear. Mark a medicine as stopped: the earlier snapshot reads exactly as before. Save a backup and restore it: the snapshot and its link still open as before.
 
 ## Screens
@@ -78,8 +78,7 @@ They leave the device in exactly four cases, each behind an explicit action and 
 | --- | --- | --- |
 | **Cloud reading of one page** | That one page, only when it was too hard to read on the device | Off by default: you are asked each time. It can be set to "send without asking" in Settings; a notice still shows on every send. The server forwards the page to the reader and stores nothing. Every value read is still checked by you. |
 | **The Ask assistant** | For direct document lookups, the question and matching record details such as dates, test names and doctors. Other questions may include current and uncertain medicines, allergies and selected records. Who the person is stays on the device (see below). | Choose **Allow and ask** in Ask to use Google Gemini, or **Search this device only**. Consent applies across profiles on this device and is separate from cloud reading. Use **Turn off AI** in Ask to withdraw it. CareVault's server forwards the request without saving it. The model's words are shown only if they do not read as advice to start, stop or change a medicine; the quotes, links and duplicate-ingredient notes are built on the device from the records themselves. |
-| **Gmail import** | Read-only requests from this browser to Google's Gmail API, returning the report PDFs you choose | Read-only access for this session only. The token stays in the browser's memory. Nothing passes through CareVault's server. |
-| **Sharing for a visit** | One passport snapshot and the reports you tick (to start with, those chosen for the planned visit, or the last 12 months when no visit is planned or none are chosen for it): the values read from them and checked, and their prescription lines. All **encrypted on the device first** (AES-GCM). Original photos and PDFs never leave the phone. | The key is only in the link after `#`, which browsers never send to a server. The server stores ciphertext it cannot read, at most 200 KB per link; the size is shown before the link is made. Links last 10 or 30 minutes, 1 hour, or 1, 3 or 7 days, and can be turned off. A link can be made to open **once only**, and the phone shows when a link was first opened (these two need the columns in [DEPLOY.md](DEPLOY.md); without them the option is hidden). |
+| **Sharing for a visit** | One passport snapshot and the reports you tick (to start with, those chosen for the planned visit, or the last 12 months when no visit is planned or none are chosen for it): the values read from them and checked, and their prescription lines. All **encrypted on the device first** (AES-GCM). Original photos and PDFs never leave the phone. | The key is only in the link after `#`, which browsers never send to a server. The server stores ciphertext it cannot read, at most 200 KB per link; the size is shown before the link is made. Links last 10 or 30 minutes, 1 hour or 1 day, and can be turned off; the server deletes them once they expire, and one visitor can make at most 20 a day. A link can be made to open **once only**: its page asks the person to press View passport, so a chat app's link preview does not use it up, and the phone shows when a link was first opened (these two need the columns in [DEPLOY.md](DEPLOY.md); without them the option is hidden). |
 
 ### Ask without identity
 
@@ -107,7 +106,7 @@ Nobody is locked out of their own records: "Forgot the passphrase?" on the lock 
 
 ### Privacy activity
 
-Settings › Privacy activity ("What left this device") lists each time something was sent off the device: Ask (how many records, to which model), cloud reading (how many page images), share links made (with their expiry and whether they open once) and opened, and Gmail imports. Failed requests are listed too, since what was sent may still have reached the server. The list is kept on the device only and holds the time, whose records and counts: never a medical value, a question, record text, a file name, a link key, a token or a code ([src/contract/activity.ts](src/contract/activity.ts) builds every entry from those fields alone). Deleting a person deletes their lines; the list can also be cleared.
+Settings › Privacy activity ("What left this device") lists each time something was sent off the device: Ask (how many records, to which model), cloud reading (how many page images), share links made (with their expiry and whether they open once) and opened, and any Gmail imports made by earlier versions. Failed requests are listed too, since what was sent may still have reached the server. The list is kept on the device only and holds the time, whose records and counts: never a medical value, a question, record text, a file name, a link key, a token or a code ([src/contract/activity.ts](src/contract/activity.ts) builds every entry from those fields alone). Deleting a person deletes their lines; the list can also be cleared.
 
 ### Doses and refills
 
@@ -133,6 +132,32 @@ Each medicine's page has **At home**: how many are left, the day they were count
 - **Observation** for each lab result checked against its report (with comparator, unit and reference range), plus the blood group (LOINC 882-1). Results not checked yet are left out, and the screen says how many.
 
 Names are written as recorded (`code.text`), without RxNorm, SNOMED or LOINC codes. CareVault does not store those codes, and guessing them would claim more than the family recorded. Documents are not included. Unlike the backup, the file is not encrypted, and the screen says so. Tests check the R4 JSON rules on every resource: no empty values, unique `urn:uuid` full URLs, and every reference resolving.
+
+### Answer on this device (optional)
+
+In **Settings › Answer on this device**, CareVault can answer record questions with a small Qwen model that runs in the browser, using WebLLM on WebGPU. When it answers this way, the question and the records never leave the device.
+
+- **Model:** Qwen2.5-1.5B-Instruct, or Qwen2.5-0.5B-Instruct when the larger one cannot run.
+- **Off by default:** nothing is downloaded until it is turned on.
+- **First use:** about 1 GB is downloaded from Hugging Face, plus the compiled model code from GitHub, and the browser keeps them. The first load takes a few minutes; after that it loads from the browser in seconds.
+- **What it needs:** a browser with WebGPU, such as a current Chrome or Edge on a laptop or desktop. Phones and older laptops may be slow or unable to run it.
+- **Removing it:** "Remove the downloaded model" deletes it from the browser.
+- **App size:** the model library (about 12 MB of JavaScript) loads only after it is turned on, and is not part of the offline app shell.
+
+### Ask: which model answers
+
+- **Record questions** are answered by Qwen2.5-7B on Modal (`ASK_PROVIDER=qwen`).
+- **Backup:** an optional second copy on another Modal account (`ASK_MODEL_BACKUP_URL`, `ASK_MODEL_BACKUP_KEY`) answers automatically when the first fails or runs out of credit.
+  - The first copy gets at most 60% of the time limit when a backup exists.
+  - The backup is woken after 10 seconds of silence, without sending any records.
+- **General health questions** that need no records (`POST /api/ask/general`) go to Gemini (`GEMINI_API_KEY`, `GEMINI_MODEL`).
+  - The device masks names, ID numbers and phone numbers first.
+  - The server refuses any general question that carries records.
+- **Cloud reading:** Gemini's free tier may use content to improve Google's products. So with `ASK_PROVIDER=qwen`, Gemini never sees records, and cloud reading stays off unless `CLOUD_READING=gemini`.
+- **Route details:** every answer includes `route`: which model answered, and how long each attempt took and how it ended. It never includes a key or an address.
+- **Without Gemini,** general questions are off (`/api/health` shows `"general": false`), and the rest of the app works as before.
+
+See [DEPLOY.md](DEPLOY.md) for the settings.
 
 ### Discharge mode
 
@@ -186,7 +211,7 @@ npm run dev:server   # the API on http://localhost:8787
 npm run dev          # the app; /api is proxied to the server
 ```
 
-The app works without any keys. Cloud reading, the Ask assistant, sharing and Gmail import need their settings in `.env` (`GEMINI_API_KEY`, `GEMINI_MODEL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `VITE_GOOGLE_CLIENT_ID`). Without them those features say they are not set up, and everything else keeps working. On your own machine, `SHARE_STORE=local` makes share links work without Supabase: they are kept in `.carevault-local/shares.json`, which git ignores. Never commit a real `.env`.
+The app works without any keys. Cloud reading, the Ask assistant and sharing need their settings in `.env` (`GEMINI_API_KEY`, `GEMINI_MODEL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`). Without them those features say they are not set up, and everything else keeps working. On your own machine, `SHARE_STORE=local` makes share links work without Supabase: they are kept in `.carevault-local/shares.json`, which git ignores. Never commit a real `.env`.
 
 For local use, set `GEMINI_API_KEY` and `GEMINI_MODEL` on the server and leave `EXTRACT_ACCESS_CODE` empty. Use the app on localhost with the API on the same origin or through the local Vite proxy. The server checks the loopback connection and browser request headers. This mode assumes a trusted computer. Keep local development servers private.
 

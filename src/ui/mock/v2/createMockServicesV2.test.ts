@@ -412,12 +412,13 @@ describe('mock services v2: documents, snapshots and sharing', () => {
     const a = await s.passport.snapshot(IDS.ramesh, 'share');
     expect(a.revision).toBe(1);
     expect((await s.passport.snapshot(IDS.ramesh, 'print')).id).toBe(a.id);
-    const link = await s.sharing.create(a.id, 72);
+    const link = await s.sharing.create(a.id, 24);
     expect(link).toMatchObject({ profileId: IDS.ramesh, snapshotId: a.id, revoked: false });
     const key = link.url.split('#')[1];
     expect((await s.sharing.open(link.id, key)).id).toBe(a.id);
     await rejectsWith(s.sharing.open(link.id, 'wrong'), 'not_found');
-    await rejectsWith(s.sharing.create(a.id, 24 * 8), 'unknown');
+    await rejectsWith(s.sharing.create(a.id, 24 * 3), 'unknown');
+    await rejectsWith(s.sharing.create(a.id, 24 * 7), 'unknown');
     expect((await s.sharing.list(IDS.ramesh)).map((l) => l.id)).toEqual([link.id]);
     expect(await s.sharing.list(IDS.lakshmi)).toEqual([]);
     expect((await s.sharing.listUnowned()).map((l) => [l.profileId, l.snapshotId])).toEqual([[null, null]]);
@@ -439,6 +440,23 @@ describe('mock services v2: documents, snapshots and sharing', () => {
 
     await s.sharing.revoke(link.id);
     await rejectsWith(s.sharing.open(link.id, key), 'revoked');
+  });
+
+  it('an open-once link: the page only says so until View passport, which uses it up', async () => {
+    const s = make();
+    const a = await s.passport.snapshot(IDS.ramesh, 'share');
+    const link = await s.sharing.create(a.id, 1, [], { once: true });
+    const key = link.url.split('#')[1];
+    expect(await s.sharing.preview(link.id, key)).toEqual({ kind: 'open_once', expiresAt: link.expiresAt });
+    expect(await s.sharing.preview(link.id, key)).toEqual({ kind: 'open_once', expiresAt: link.expiresAt });
+    expect((await s.sharing.list(IDS.ramesh))[0].openedAt).toBeNull();
+    expect((await s.sharing.open(link.id, key)).id).toBe(a.id);
+    await rejectsWith(s.sharing.open(link.id, key), 'expired');
+    await rejectsWith(s.sharing.preview(link.id, key), 'expired');
+    await rejectsWith(s.sharing.preview(link.id, 'wrong'), 'not_found');
+    // An ordinary link: the page shows it straight away.
+    const plain = await s.sharing.create(a.id, 1);
+    expect(await s.sharing.preview(plain.id, plain.url.split('#')[1])).toMatchObject({ kind: 'passport', shared: { id: a.id } });
   });
 
   it('todayFor: sample profiles stay on the sample date, others use the device date', async () => {

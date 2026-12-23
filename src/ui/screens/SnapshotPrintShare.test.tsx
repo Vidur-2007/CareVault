@@ -145,16 +145,16 @@ describe('the printed QR', () => {
     expect(await within(dialog).findByText('Passport 1 · prepared 14 Nov 2026')).toBeInTheDocument();
     // Nothing is recorded as shared until a link is made.
     expect(await s.passport.snapshots(IDS.ramesh)).toEqual([]);
-    expect(within(dialog).getAllByRole('radio').map((r) => r.textContent)).toEqual(['10 minutes', '30 minutes', '1 hour', '1 day', '3 days', '7 days']);
+    expect(within(dialog).getAllByRole('radio').map((r) => r.textContent)).toEqual(['10 minutes', '30 minutes', '1 hour', '1 day']);
     expect(within(dialog).queryByRole('radio', { checked: true })).toBeNull();
-    await userEvent.click(within(dialog).getByRole('radio', { name: '3 days' }));
+    await userEvent.click(within(dialog).getByRole('radio', { name: '1 day' }));
     await within(dialog).findByText(/KB of 200 KB/);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create link' }));
 
-    // Three days, with the reports chosen for the planned visit ticked to start with.
+    // One day, with the reports chosen for the planned visit ticked to start with.
     const defaults = initialReportIds(await s.documents.list(IDS.ramesh), '2026-11-14', await s.visits.next(IDS.ramesh));
     expect(defaults.length).toBeGreaterThan(0);
-    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.any(String), 72, defaults, { once: false }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.any(String), 24, defaults, { once: false }));
     const link = await create.mock.results[0].value;
     const [snap] = await s.passport.snapshots(IDS.ramesh);
     expect(snap).toMatchObject({ id: create.mock.calls[0][0], reason: 'share' });
@@ -259,7 +259,7 @@ describe('a prescription line that is not settled', () => {
   it('shows on the page a doctor opens from the link', async () => {
     const s = withLine();
     const snap = await s.passport.snapshot(IDS.ramesh, 'share');
-    s.sharing.open = async () => ({ ...snap, reports: null });
+    s.sharing.preview = async () => ({ kind: 'passport', shared: { ...snap, reports: null } });
     renderAt('/share/00000000-0000-4000-8000-000000000001#key', s);
     expect(await screen.findByRole('region', { name: 'On a prescription, not settled' })).toHaveTextContent('Aspirin · strength unclear');
   });
@@ -354,7 +354,7 @@ describe('the public share page', () => {
 
     // The doctor's device has no profiles: the page is not sent to Welcome.
     const empty = make({ seeded: false });
-    vi.spyOn(empty.sharing, 'open').mockResolvedValue({ ...snap, reports: null });
+    vi.spyOn(empty.sharing, 'preview').mockResolvedValue({ kind: 'passport', shared: { ...snap, reports: null } });
     document.body.innerHTML = '';
     const other = renderAt(sharePath(link), empty);
     expect(await screen.findByRole('heading', { level: 1, name: 'Health passport' })).toBeInTheDocument();
@@ -377,11 +377,11 @@ describe('the public share page', () => {
     await router.navigate(sharePath(link));
     expect(await screen.findByRole('heading', { level: 1, name: 'This link was turned off' })).toBeInTheDocument();
 
-    const open = vi.spyOn(s.sharing, 'open').mockRejectedValueOnce(new ServiceError('expired', 'This link has expired.'));
+    const open = vi.spyOn(s.sharing, 'preview').mockRejectedValueOnce(new ServiceError('expired', 'This link has expired.'));
     await router.navigate(`/share/${id}#other`);
     expect(await screen.findByRole('heading', { level: 1, name: 'This passport link has expired' })).toBeInTheDocument();
 
-    open.mockRejectedValueOnce(new ServiceError('network', 'offline')).mockResolvedValueOnce({ ...snap, reports: null });
+    open.mockRejectedValueOnce(new ServiceError('network', 'offline')).mockResolvedValueOnce({ kind: 'passport', shared: { ...snap, reports: null } });
     await router.navigate(`/share/${id}#again`);
     expect(await screen.findByRole('heading', { level: 1, name: 'The passport could not be opened' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -412,7 +412,7 @@ describe('the week on paper and on the shared page', () => {
     const s = make();
     const snap = await s.passport.snapshot(IDS.ramesh, 'share');
     expect(snap.passport.currentMedicines.find((m) => m.productName === 'Amlodipine 10 mg')?.schedule).toMatchObject({ slots: ['after_breakfast'], confirmed: true });
-    s.sharing.open = async () => ({ ...snap, reports: null });
+    s.sharing.preview = async () => ({ kind: 'passport', shared: { ...snap, reports: null } });
     renderAt('/share/00000000-0000-4000-8000-000000000001#key', s);
     const week = await screen.findByRole('region', { name: 'Medicines this week' });
     expect(within(week).getByRole('img', { name: amlodipine })).toBeInTheDocument();
@@ -422,7 +422,7 @@ describe('the week on paper and on the shared page', () => {
     const s = make();
     const snap = await s.passport.snapshot(IDS.ramesh, 'share');
     const old = { ...snap, passport: { ...snap.passport, currentMedicines: snap.passport.currentMedicines.map((m) => omit(m, ['schedule', 'medicineId', 'reason'])) } };
-    s.sharing.open = async () => ({ ...old, reports: null });
+    s.sharing.preview = async () => ({ kind: 'passport', shared: { ...old, reports: null } });
     renderAt('/share/00000000-0000-4000-8000-000000000001#key', s);
     const week = await screen.findByRole('region', { name: 'Medicines this week' });
     expect(within(week).queryAllByRole('img')).toHaveLength(0);

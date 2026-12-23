@@ -19,5 +19,9 @@ create table if not exists shares (
 alter table shares add column if not exists once boolean not null default false;
 alter table shares add column if not exists opened_at timestamptz;
 
+-- The server deletes rows once they expire (a link lasts a day at most), every ten minutes or so,
+-- by itself: nothing to schedule here. Optional, for a large table: an index makes that delete quick.
+create index if not exists shares_expires_at_idx on shares (expires_at);
+
 -- No policies: only the service role, used by the server, can read or write.
 alter table shares enable row level security;
