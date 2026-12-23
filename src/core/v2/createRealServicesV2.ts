@@ -56,8 +56,9 @@ import { keptQuestions, planDecisions, rebuildWith } from './rules/decide';
 import { buildPassport, planSnapshot } from './rules/passport';
 import { ACTIVITY_KEY, activityEntry, addActivity, readActivity, type ActivityInput } from '../../contract/activity';
 import { answerOnDevice, assembleAnswer, buildChunks, generalAnswerFrom, isRecordLookup, MAX_CHUNKS, namedMedicinesAnswer, pickChunks } from '../../contract/assistant';
+import { generalPayload, PREVIEW_STALE, recordsPayload, samePayload } from '../../contract/askCloud';
 import { askGeneralInServer, askInServer } from './ask/client';
-import { deidentify, maskGeneralQuestion, type AskIdentity } from './ask/deidentify';
+import { deidentify, maskGeneralQuestion, otherPeople, type AskIdentity } from './ask/deidentify';
 import { callApi, errorFor } from './http';
 
 import { newestFirst, searchRecords } from './rules/search';
@@ -512,7 +513,8 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       caregiverName: profile.caregiverName,
       birthYear: profile.birthYear,
       emergencyContact: profile.emergencyContact,
-      otherNames: (await repos.profiles.all()).filter((p) => p.id !== profileId).map((p) => p.name),
+      // The other people on this device, with their caregivers and emergency contacts.
+      otherNames: otherPeople((await repos.profiles.all()).filter((p) => p.id !== profileId)),
       facilities: (documents ?? await ownDocuments(profileId)).map((d) => d.facility ?? '').filter(Boolean),
       prescribers: (prescribers ?? await repos.prescribers.byProfile(profileId)).map((p) => p.name),
     };
@@ -1225,9 +1227,12 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         // and birth dates, phones, addresses and record numbers are removed (contract/askMask.ts).
         // The names are put back into the answer here, before it is shown.
         const guard = deidentify(plan.text, plan.sent, plan.identity);
+        // Exactly what the family saw in the preview, or nothing.
+        const payload = recordsPayload(guard);
+        if (options?.approved && !samePayload(options.approved, payload)) throw new ServiceError('stale', PREVIEW_STALE);
         // The model named by the last health check, if any: logging never adds a request.
         const model = features ? (await features).assistantModel : null;
-        const reply = await sending({ kind: 'ask', profileId, count: guard.records.length, model }, () => askInServer(guard.question, guard.records, fetcher, featuresChanged));
+        const reply = await sending({ kind: 'ask', profileId, count: payload.records.length, model }, () => askInServer(payload.question, payload.records, fetcher, featuresChanged));
         const answer = assembleAnswer({ question: plan.text, reply: { ...reply, answer: guard.restore(reply.answer) }, sent: plan.sent, data: plan.data, duplicates: plan.duplicates });
         return {
           ...answer,
@@ -1240,24 +1245,23 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       // The same records, masked the same way, as askAssistant would send them. Nothing is sent.
       previewAssistant: guarded(async (profileId, question) => {
         const plan = await assistantPlan(profileId, question, false);
-        const guard = deidentify(plan.text, plan.sent, plan.identity);
-        return { to: 'records' as const, question: guard.question, records: guard.records.map((r) => ({ id: r.id, text: r.text })), masked: guard.masked };
+        return recordsPayload(deidentify(plan.text, plan.sent, plan.identity));
       }),
 
       // A general health question: only the masked question goes, to the server's general model.
-      askGeneral: guarded(async (profileId, question) => {
+      askGeneral: guarded(async (profileId, question, options) => {
         const text = askText(question);
         if ((await repos.settings.get<boolean>(ASSISTANT_KEY)) !== true) {
           throw new ServiceError('cloud_consent_required', 'Turn on AI first. It sends the question, masked, to the server to answer.');
         }
         const guard = maskGeneralQuestion(text, await identityOf(profileId));
+        if (options?.approved && !samePayload(options.approved, generalPayload(guard))) throw new ServiceError('stale', PREVIEW_STALE);
         const reply = await sending({ kind: 'ask', profileId, count: 0, model: 'gemini' }, () => askGeneralInServer(guard.question, fetcher, featuresChanged));
         return generalAnswerFrom(text, reply, guard);
       }),
 
       previewGeneral: guarded(async (profileId, question) => {
-        const guard = maskGeneralQuestion(askText(question), await identityOf(profileId));
-        return { to: 'general' as const, question: guard.question, records: [], masked: guard.masked };
+        return generalPayload(maskGeneralQuestion(askText(question), await identityOf(profileId)));
       }),
 
       // Deterministic: fixed patterns, no model. The question and the records are only data.

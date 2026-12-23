@@ -26,7 +26,7 @@ import { answerLocally } from '../../lib/localModel';
 import { statusPill } from '../passport/passportText';
 import { LabValues, LibraryCards, resultLink } from './AnswerParts';
 import { DoctorHandoff, EmergencyPanel } from './AskSafetyPanels';
-import { ASSISTANT_SENDING, ASSISTANT_SLOW_MS, ASSISTANT_STARTING, ASSISTANT_WAITING, elapsedText, GENERAL_SENDING } from './askText';
+import { ASSISTANT_SENDING, ASSISTANT_SLOW_MS, ASSISTANT_STARTING, ASSISTANT_WAITING, elapsedText, GENERAL_SENDING, sourceLink } from './askText';
 import { CloudPreview, CloudSent } from './CloudPreview';
 import { HowFound } from './HowFound';
 import { previewSkipped, skipPreview, type PreviewTo } from './previewPrefs';
@@ -52,13 +52,17 @@ function useRoutedRun<R>({ to, prepare, send, onBusy }: {
   /** null: answered on this device, nothing to preview. */
   to: PreviewTo | null;
   prepare: () => Promise<Preview>;
-  send: () => Promise<R>;
+  /** approved: the preview shown, which is exactly what may go (null: nothing leaves the device). */
+  send: (approved: Preview | null) => Promise<R>;
   onBusy: (busy: boolean) => void;
 }) {
   const [phase, setPhase] = useState<Phase<R>>(() => (to ? { step: 'preparing' } : { step: 'sending', preview: null, skipped: false, startedAt: Date.now() }));
   const [sendToken, setSendToken] = useState(to ? 0 : 1);
+  // Prepared again when what would go changed after the preview.
+  const [prepareToken, setPrepareToken] = useState(0);
   const [maskMs, setMaskMs] = useState<number | null>(null);
   const calls = useRef({ prepare, send });
+  const approved = useRef<Preview | null>(null);
   useEffect(() => {
     calls.current = { prepare, send };
   });
@@ -75,6 +79,7 @@ function useRoutedRun<R>({ to, prepare, send, onBusy }: {
         (preview) => {
           if (!live) return;
           setMaskMs(Date.now() - started);
+          approved.current = preview;
           if (previewSkipped(to)) {
             setPhase({ step: 'sending', preview, skipped: true, startedAt: Date.now() });
             setSendToken((n) => n + 1);
@@ -88,7 +93,7 @@ function useRoutedRun<R>({ to, prepare, send, onBusy }: {
     return () => {
       live = false;
     };
-  }, [to]);
+  }, [to, prepareToken]);
 
   useEffect(() => {
     if (sendToken === 0) return;
@@ -96,15 +101,26 @@ function useRoutedRun<R>({ to, prepare, send, onBusy }: {
     queueMicrotask(() => {
       if (!live) return;
       const started = Date.now();
-      calls.current.send().then(
+      calls.current.send(approved.current).then(
         (result) => live && setPhase((p) => ({ step: 'done', preview: previewOf(p), skipped: skippedOf(p), result, ms: Date.now() - started })),
-        (err: unknown) => live && setPhase((p) => ({ step: 'error', preview: previewOf(p), skipped: skippedOf(p), error: toServiceError(err), ms: Date.now() - started, stage: 'send' })),
+        (err: unknown) => {
+          if (!live) return;
+          const error = toServiceError(err);
+          // The records or names changed since the preview, and nothing was sent: show what would go now.
+          if (error.code === 'stale' && to) {
+            approved.current = null;
+            setPhase({ step: 'preparing' });
+            setPrepareToken((n) => n + 1);
+            return;
+          }
+          setPhase((p) => ({ step: 'error', preview: previewOf(p), skipped: skippedOf(p), error, ms: Date.now() - started, stage: 'send' }));
+        },
       );
     });
     return () => {
       live = false;
     };
-  }, [sendToken]);
+  }, [sendToken, to]);
 
   // The screen keeps the question while an answer is on its way (AskScreen: the minute only starts
   // when the answer arrives).
@@ -124,6 +140,7 @@ function useRoutedRun<R>({ to, prepare, send, onBusy }: {
   const elapsed = phase.step === 'sending' ? Math.max(0, now - phase.startedAt) : 0;
 
   const go = (preview: Preview | null) => {
+    approved.current = preview;
     setPhase({ step: 'sending', preview, skipped: false, startedAt: Date.now() });
     setNow(Date.now());
     setSendToken((n) => n + 1);
@@ -220,10 +237,10 @@ export function RecordsAssistant({ profileId, question, decision, serverModel, l
   const run = useRoutedRun<AssistantAnswer>({
     to: onDevice ? null : 'records',
     prepare: () => services.records.previewAssistant(profileId, question),
-    send: () => (onDevice
+    send: (approved) => (onDevice
       // The model in this browser reads the records unmasked: nothing leaves the device.
       ? services.records.askAssistant(profileId, question, { onDevice: (q, records) => answerLocally(q, records) })
-      : whileSending(ASSISTANT_SENDING, () => services.records.askAssistant(profileId, question))),
+      : whileSending(ASSISTANT_SENDING, () => services.records.askAssistant(profileId, question, approved ? { approved } : undefined))),
     onBusy,
   });
   const { phase } = run;
@@ -461,7 +478,7 @@ export function GeneralAssistant({ profileId, question, decision, guardMs, libra
   const run = useRoutedRun<GeneralAnswer>({
     to: 'general',
     prepare: () => services.records.previewGeneral(profileId, question),
-    send: () => whileSending(GENERAL_SENDING, () => services.records.askGeneral(profileId, question)),
+    send: (approved) => whileSending(GENERAL_SENDING, () => services.records.askGeneral(profileId, question, approved ? { approved } : undefined)),
     onBusy,
   });
   const { phase } = run;
@@ -506,14 +523,12 @@ export function GeneralAssistant({ profileId, question, decision, guardMs, libra
   );
 }
 
-/** A web address as a link that sends nothing with it, or the source's name as written. */
+/**
+ * A web address on a public health site (askText.ts sourceLink) as a link that sends nothing with
+ * it; anything else, the source as written, as plain text.
+ */
 function Source({ text }: { text: string }) {
-  let url: URL | null;
-  try {
-    url = /^https:\/\//i.test(text) ? new URL(text) : null;
-  } catch {
-    url = null;
-  }
+  const url = sourceLink(text);
   return url
     ? <a href={url.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="font-semibold text-teal-ink underline underline-offset-2">{url.hostname.replace(/^www\./, '')}</a>
     : <span>{text}</span>;

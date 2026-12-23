@@ -66,6 +66,8 @@ export interface DeidentifyOptions {
 
 export const PATIENT = 'Patient A';
 export const CAREGIVER = 'Caregiver A';
+/** The emergency contact, when the contact names someone other than the person and the caregiver. */
+export const CONTACT = 'Contact A';
 export const REMOVED = {
   birth: '[date of birth removed]',
   phone: '[phone removed]',
@@ -75,6 +77,32 @@ export const REMOVED = {
   contact: '[contact removed]',
   relative: '[relative removed]',
 } as const;
+
+// Words in an emergency contact that say who the person is to them, not their name.
+const CONTACT_WORDS = new Set(['son', 'daughter', 'wife', 'husband', 'brother', 'sister', 'father', 'mother', 'uncle', 'aunt', 'nephew', 'niece',
+  'cousin', 'grandson', 'granddaughter', 'friend', 'neighbour', 'neighbor', 'relative', 'caregiver', 'carer', 'guardian', 'in', 'law', 'and',
+  'or', 'of', 'the', 'call', 'phone', 'mobile', 'mob', 'ph', 'tel', 'cell', 'whatsapp', 'contact', 'emergency', 'home', 'office', 'work', 'no']);
+
+/**
+ * The name in an emergency contact as people write it ("Anjali Iyer, +91 90000 00000",
+ * "Ravi (son) 98400 12345"): the words before the number, without the relation. '' when none.
+ */
+export function contactName(contact: string | null | undefined): string {
+  const words = (contact ?? '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, ' ')
+    .split(/[^\p{L}'’.-]+/u)
+    .map((w) => w.replace(/^[.'’-]+|[.'’-]+$/g, ''))
+    .filter((w) => w.length > 0 && !CONTACT_WORDS.has(w.toLowerCase()) && !TITLES.has(w.toLowerCase()));
+  const name = words.join(' ');
+  return name.replace(/[^\p{L}]/gu, '').length >= 3 ? name : '';
+}
+
+/** The names of the other people on this device, their caregivers and emergency contacts, once each. */
+export function otherPeople(profiles: readonly { name: string; caregiverName?: string | null; emergencyContact?: string | null }[]): string[] {
+  const names = profiles.flatMap((p) => [p.name, p.caregiverName ?? '', contactName(p.emergencyContact)]).map((n) => n.trim()).filter(Boolean);
+  return [...new Map(names.map((n) => [n.toLowerCase(), n])).values()];
+}
 
 // The server takes at most these (server/ask.ts); a replacement may be a little longer than the text.
 const MAX_QUESTION = 500;
@@ -281,7 +309,7 @@ const ACRONYM_HOSPITAL_RES: RegExp[] = [
 // Anyone else named with a title: "Mr. Sharma", "Smt. Radha Krishnan". The title stays.
 // In capitals MR and MS need the full stop: "MR" and "MS" alone are mitral regurgitation and stenosis.
 const PERSON_TITLE = String.raw`(?:(?:Mr|Mrs|Ms|Mx|Miss|Smt|Shri|Sri|Shrimati|Kumari|Kum|Master|Baby|MRS|SMT|SHRI)\.?|(?:MR|MS)\.)`;
-const NOT_A_NAME = String.raw`(?:Patient A|Caregiver A|Family member|Hospital \d|City \d|Doctor \d|Person \d|The|A|An|And|Or|Of|Health|Check|Checkup|Package|Plan|Card|Food|Formula|Powder|Oil|Lotion|Cream|Soap|Shampoo|Wipes|Aspirin|Dose|Doses|Any|One|Lanka|Self|Same|Nil|None|Ambulance|Police|Relatives?|Family|Friends?|Neighbou?rs?|Staff|Husband|Wife|Son|Daughter|Male|Female|Unknown|NA|N\/A)(?![\p{L}])`;
+const NOT_A_NAME = String.raw`(?:Patient A|Caregiver A|Contact A|Family member|Hospital \d|City \d|Doctor \d|Person \d|The|A|An|And|Or|Of|Health|Check|Checkup|Package|Plan|Card|Food|Formula|Powder|Oil|Lotion|Cream|Soap|Shampoo|Wipes|Aspirin|Dose|Doses|Any|One|Lanka|Self|Same|Nil|None|Ambulance|Police|Relatives?|Family|Friends?|Neighbou?rs?|Staff|Husband|Wife|Son|Daughter|Male|Female|Unknown|NA|N\/A)(?![\p{L}])`;
 const NAME_WORDS = String.raw`(?!${NOT_A_NAME})[A-Z][\p{L}'’-]+(?:[ \t]+(?!${NOT_A_NAME})[A-Z][\p{L}'’-]+){0,2}`;
 const TITLED_PERSON_RE = new RegExp(String.raw`(?<![\p{L}])(${PERSON_TITLE}[ \t]+)(${NAME_WORDS})`, 'gu');
 // A name in a field for one: "Witness: Sunita Reddy", "Attendant - Ravi", "Referred by Ravi Kumar".
@@ -289,7 +317,34 @@ const TITLED_PERSON_RE = new RegExp(String.raw`(?<![\p{L}])(${PERSON_TITLE}[ \t]
 const PERSON_FIELD = anyCase('(?:witness|informant|attendant|guardian|nominee|next of kin|contact person|patient name|pt\\.? name)');
 const PERSON_FIELD_RE = new RegExp(String.raw`((?:(?:\b${PERSON_FIELD}|(?<=^|[\n|;][ \t]*)${anyCase('name')})[ \t]*[:\-][ \t]*|\b${anyCase('(?:referred|accompanied|brought|escorted)')}[ \t]+${anyCase('by')}[ \t]+)(?:${PERSON_TITLE}[ \t]+)?)(${NAME_WORDS})`, 'gu');
 
-const PLACEHOLDER_RE = /\b(?:Patient A|Caregiver A|Family member \d+|Hospital \d+|City \d+|Doctor \d+|Person \d+)\b/g;
+// Before any rule runs, text is written the way the rules read it, so a number or a name cannot slip
+// through in another form: characters that show nothing (zero-width spaces, word joiners, soft
+// hyphens, direction marks) go, and so do the private-use characters used below to set text aside;
+// joiners stay inside Indian scripts, where they shape letters. Other spaces become a space, other
+// hyphens a hyphen, full-width letters and signs plain ones, and digits of other scripts
+// (Devanagari, Tamil, Bengali, Arabic…) plain digits: "९८४००१२३४५" is a phone number too.
+const INVISIBLE_RE = /[\u00AD\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uE000-\uF8FF]|\u034F|\u17B4|\u17B5|\p{Variation_Selector}/gu;
+const JOINER_RE = /(?<=[\p{Script=Latin}\p{N}@.+-])[\u200C\u200D]+|[\u200C\u200D]+(?=[\p{Script=Latin}\p{N}@.+-])/gu;
+const SPACE_RE = /[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g;
+const HYPHEN_RE = /[\u2010-\u2013\u2212\uFE63]/g;
+const FULL_WIDTH_RE = /[\uFF01-\uFF5E]/g;
+const DIGIT_ZEROS = [0x0660, 0x06f0, 0x07c0, 0x0966, 0x09e6, 0x0a66, 0x0ae6, 0x0b66, 0x0be6, 0x0c66, 0x0ce6, 0x0d66, 0x0de6, 0x0e50, 0x0ed0, 0x0f20, 0x1040, 0x1090, 0x17e0, 0x1810, 0x1946, 0x19d0, 0xa8d0, 0xa900, 0xa9d0, 0xaa50, 0xabf0];
+const hex = (n: number) => n.toString(16).padStart(4, '0');
+const DIGIT_RE = new RegExp(`[${DIGIT_ZEROS.map((z) => `\\u${hex(z)}-\\u${hex(z + 9)}`).join('')}]`, 'gu');
+export function readable(text: string): string {
+  return text
+    .replace(INVISIBLE_RE, '')
+    .replace(JOINER_RE, '')
+    .replace(SPACE_RE, ' ')
+    .replace(HYPHEN_RE, '-')
+    .replace(FULL_WIDTH_RE, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(DIGIT_RE, (c) => {
+      const code = c.charCodeAt(0);
+      return String(code - DIGIT_ZEROS.find((z) => code >= z && code <= z + 9)!);
+    });
+}
+
+const PLACEHOLDER_RE = /\b(?:Patient A|Caregiver A|Contact A|Family member \d+|Hospital \d+|City \d+|Doctor \d+|Person \d+)\b/g;
 
 /**
  * The question and records as they go to the model, and the function that puts names back.
@@ -324,13 +379,22 @@ export function deidentify(question: string, records: readonly AskChunk[], who: 
   const people: { name: string; as: string }[] = [];
   if (who.name.trim()) people.push({ name: who.name.trim(), as: PATIENT });
   if (who.caregiverName?.trim()) people.push({ name: who.caregiverName.trim(), as: CAREGIVER });
-  (who.otherNames ?? []).map((n) => n.trim()).filter(Boolean).forEach((name, i) => people.push({ name, as: `Family member ${i + 1}` }));
+  // Each other name once, and not again when it is the person's or the caregiver's (one caregiver
+  // often looks after two parents).
+  const others = (who.otherNames ?? []).map((n) => n.trim()).filter(Boolean)
+    .filter((name, i, all) => all.findIndex((n) => n.toLowerCase() === name.toLowerCase()) === i && !people.some((p) => p.name.toLowerCase() === name.toLowerCase()));
+  others.forEach((name, i) => people.push({ name, as: `Family member ${i + 1}` }));
+  // The emergency contact's name, when it is not already one of the names above: the whole contact
+  // is removed where it is written out, but the name alone ("Ravi called") is a name too.
+  const contactPerson = contactName(who.emergencyContact);
+  if (contactPerson && !people.some((p) => exact(contactPerson).test(p.name))) people.push({ name: contactPerson, as: CONTACT });
   for (const p of people) if (!back.has(p.as)) back.set(p.as, p.name);
   const knownPlaces = [...new Set((who.facilities ?? []).map((f) => f.trim()).filter((f) => f.length >= 3))].sort((a, b) => b.length - a.length);
   const doctors = [...new Set((who.prescribers ?? []).map((d) => d.trim()).filter(Boolean))].sort((a, b) => b.length - a.length);
   const contact = who.emergencyContact?.trim() ?? '';
   // The words of names the device knows: never taken for a place, even when one is ("Kalyani").
   const ownWords = new Set([...people.map((p) => p.name), ...doctors].flatMap((n) => nameParts(n)).map((w) => w.toLowerCase()));
+  const personWords = new Set(people.flatMap((p) => nameParts(p.name)).map((w) => w.toLowerCase()));
 
   const clean = (input: string, max: number) => {
     // Doctors' names are set aside first, so a shared surname stays a doctor's name.
@@ -346,8 +410,19 @@ export function deidentify(question: string, records: readonly AskChunk[], who: 
       const p = placeholder(pool, prefix, m);
       return note('place', p, p);
     };
-    let t = input;
+    let t = readable(input);
     for (const d of doctors) t = t.replace(exact(d), keep);
+    // In a general question a doctor's name is masked in part too ("Rao told me", "S. Rao"), as
+    // the doctor's placeholder. Not a word of a name the device masks as a person, or a word.
+    if (options.maskDoctors) {
+      for (const d of doctors) {
+        for (const part of nameParts(d).filter((w) => !WORDS.has(w.toLowerCase()) && !personWords.has(w.toLowerCase()))) {
+          // With the title and initials before it: "Dr. Rao", "K. Rao".
+          const withTitle = new RegExp(`(?:(?<![\\p{L}])(?:Dr\\.?\\s+)?(?:\\p{Lu}\\.\\s*){0,3})?${exact(part).source}`, CAPITAL_ONLY.has(part.toLowerCase()) ? 'gu' : 'giu');
+          t = t.replace(withTitle, () => hold(note('doctor', d, placeholder(doctorNames, 'Doctor', d))));
+        }
+      }
+    }
     // "Dr Lal PathLabs" is a lab, not a doctor.
     t = t.replace(DOCTOR_FACILITY_RE, (m) => hold(place(facilities, 'Hospital')(m)));
     t = t.replace(/\bDr\.?\s+[A-Z][\p{L}.]*(?:\s+[A-Z][\p{L}]*){0,2}/gu, keep);

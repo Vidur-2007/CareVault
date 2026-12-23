@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deidentify, maskedText, maskGeneralQuestion, REMOVED, type AskIdentity } from './askMask';
+import { contactName, deidentify, maskedText, maskGeneralQuestion, otherPeople, REMOVED, type AskIdentity } from './askMask';
 
 const WHO: AskIdentity = {
   name: 'Ramesh Iyer',
@@ -50,5 +50,86 @@ describe('a general question for Gemini', () => {
 
   it('masks a doctor it does not know by the Dr. pattern', () => {
     expect(maskGeneralQuestion('Dr. Suresh Menon said statins. What are they?', WHO).question).toBe('Doctor 1 said statins. What are they?');
+  });
+});
+
+describe('the emergency contact and the other people around them', () => {
+  const who: AskIdentity = {
+    name: 'Ramesh Iyer',
+    caregiverName: 'Anjali Iyer',
+    emergencyContact: 'Ravi Iyer (son), +91 98400 12345',
+    otherNames: otherPeople([{ name: 'Lakshmi Iyer', caregiverName: 'Anjali Iyer', emergencyContact: 'Mrs. Meena Rao, neighbour, 044 2811 2233' }]),
+    prescribers: [],
+  };
+
+  it('reads the name in a contact as people write it', () => {
+    expect(contactName('Anjali Iyer, +91 90000 00000')).toBe('Anjali Iyer');
+    expect(contactName('Ravi (son) 98400 12345')).toBe('Ravi');
+    expect(contactName('Son Ravi - 9840012345')).toBe('Ravi');
+    expect(contactName('Mrs. Meena Rao, neighbour, 044 2811 2233')).toBe('Meena Rao');
+    expect(contactName('9840012345')).toBe('');
+    expect(contactName(null)).toBe('');
+  });
+
+  it('masks the contact’s name on its own, in the question and the records, and puts it back', () => {
+    const out = deidentify('Ravi called about the reports. Did Meena bring them?', [
+      { id: 'n1', text: 'Escort: Ravi Iyer. Brought by Meena Rao, neighbour of Lakshmi.', medicineId: null, documentId: null, always: false },
+    ], who);
+    const sent = JSON.stringify([out.question, out.records]);
+    expect(sent).not.toMatch(/Ravi|Meena|Lakshmi|Rao/);
+    expect(out.question).toBe('Contact A called about the reports. Did Family member 2 bring them?');
+    expect(out.restore('Contact A called.')).toBe('Ravi Iyer called.');
+  });
+
+  it('a caregiver shared by two people is the caregiver, not another family member', () => {
+    expect(who.otherNames).toEqual(['Lakshmi Iyer', 'Anjali Iyer', 'Meena Rao']);
+    const out = deidentify('Anjali and Lakshmi', [], who);
+    expect(out.question).toBe('Caregiver A and Family member 1');
+  });
+});
+
+describe('numbers and names written in other forms', () => {
+  const sent = (text: string) => deidentify(text, [], WHO).question;
+
+  it('a character that shows nothing does not hide a number or a name', () => {
+    expect(sent('Call 98400\u200b12345')).toBe(`Call ${REMOVED.phone}`);
+    expect(sent('Call 98400\u206012345 or 98400\u00ad12345')).toBe(`Call ${REMOVED.phone} or ${REMOVED.phone}`);
+    expect(sent('Ram\u200besh has a fever')).toBe('Patient A has a fever');
+    expect(sent('Aadhaar 2345\u20036789\u20030123')).toBe(REMOVED.id);
+    expect(sent('Call 98400\u201112345')).toBe(`Call ${REMOVED.phone}`);
+  });
+
+  it('digits of other scripts and full-width forms are numbers too', () => {
+    expect(sent('फ़ोन ९८४००१२३४५')).toBe(`फ़ोन ${REMOVED.phone}`);
+    expect(sent('आधार २३४५ ६७८९ ०१२३')).toBe(`आधार ${REMOVED.id}`);
+    expect(sent('தொலைபேசி ௯௮௪௦௦ ௧௨௩௪௫')).toBe(`தொலைபேசி ${REMOVED.phone}`);
+    expect(sent('ramesh＠example.com')).toBe(REMOVED.email);
+    expect(sent('９８４００１２３４５')).toBe(REMOVED.phone);
+  });
+
+  it('joiners stay where they shape an Indian script', () => {
+    expect(sent('ക്ഷ\u200dീണം')).toBe('ക്ഷ\u200dീണം');
+    expect(sent('क्\u200dष')).toBe('क्\u200dष');
+  });
+
+  it('a private-use character in the text cannot stand for something set aside', () => {
+    const out = deidentify('\ue100 and Dr. Kavita Rao', [], WHO);
+    expect(out.question).toBe(' and Dr. Kavita Rao');
+  });
+});
+
+describe('a doctor named in part, in a general question', () => {
+  it('is masked as the doctor, and put back as the doctor', () => {
+    const out = maskGeneralQuestion('Rao told me to ask. Kavita said the same. Is K. Rao right about statins? Dr. Rao agreed.', WHO);
+    expect(out.question).not.toMatch(/Rao|Kavita/);
+    expect(out.question).toBe('Doctor 1 told me to ask. Doctor 1 said the same. Is Doctor 1 right about statins? Doctor 1 agreed.');
+    expect(out.masked).toEqual({ doctor: 1 });
+    expect(out.restore('Doctor 1')).toBe('Dr. Kavita Rao');
+  });
+
+  it('a word the doctor shares with the family stays the family’s, and record questions keep doctors’ names', () => {
+    const who = { ...WHO, prescribers: ['Dr. Suresh Iyer'] };
+    expect(maskGeneralQuestion('Iyer family: what are statins?', who).question).toBe('Patient A family: what are statins?');
+    expect(deidentify('Rao told me', [], WHO).question).toBe('Rao told me');
   });
 });

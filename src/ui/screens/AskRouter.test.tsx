@@ -163,6 +163,30 @@ describe('Ask: record questions', () => {
     expect(screen.queryByRole('region', { name: 'What the cloud sees' })).toBeNull();
   });
 
+  it('sends the preview it showed, and when the records changed since, shows what would go now instead of sending', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    const preview = vi.spyOn(s.records, 'previewAssistant');
+    const ask = vi.spyOn(s.records, 'askAssistant');
+    await renderAt(s);
+    await askHere('How is Amlodipine taken?');
+    const first = await screen.findByRole('region', { name: 'What the cloud sees' });
+    const shown = await preview.mock.results[0].value;
+    // The records change behind the open preview.
+    await s.health.add(IDS.ramesh, { kind: 'note', text: 'Amlodipine taken after breakfast', noneKnown: false, source: 'caregiver_reported', documentId: null });
+    await userEvent.click(within(first).getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+    expect(ask.mock.calls[0][2]).toEqual({ approved: shown });
+    await expect(ask.mock.results[0].value).rejects.toMatchObject({ code: 'stale' });
+    // Nothing went: the new preview waits for Send, with the new note in it.
+    const again = await screen.findByRole('region', { name: 'What the cloud sees' });
+    await waitFor(() => expect(again).toHaveTextContent('Amlodipine taken after breakfast'));
+    expect(preview).toHaveBeenCalledTimes(2);
+    await userEvent.click(within(again).getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+    expect(await within(screen.getByRole('region', { name: 'Assistant' })).findByRole('list', { name: 'What the prescriptions say' })).toBeInTheDocument();
+  });
+
   it('sends nothing when the family chooses not to, and shows the device’s own search', async () => {
     const s = make();
     await s.settings.setAssistantAllowed(true);
@@ -266,6 +290,25 @@ describe('Ask: the answer checker', () => {
     expect(within(region).getByRole('region', { name: 'General information' })).toHaveTextContent('HbA1c');
     const trace = await steps(region);
     expect(trace.filter((t) => /^Answer checker · /.test(t))).toEqual([expect.stringMatching(/Checked before it was shown.*Held back: the answer named no source\./)]);
+  });
+
+  it('links a source only on a public health site over https; any other address is plain text', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    localStorage.setItem(PREVIEW_KEYS.general, '1');
+    withSettings(s, { generalAvailable: true });
+    const sources = ['https://www.nhs.uk/conditions/', 'https://evil.example/share/abc', 'javascript:alert(1)', 'data:text/html,<b>x</b>', 'https://user@medlineplus.gov/', 'https://nhs.uk.evil.example/', 'MedlinePlus'];
+    vi.spyOn(s.records, 'askGeneral').mockImplementation(async (_p, q) => generalAnswerFrom(q, { answer: 'HbA1c is a blood test of average sugar over about three months.', sources }, guard));
+    await renderAt(s);
+    await askHere('What is HbA1c?');
+    const region = await screen.findByRole('region', { name: 'General answer' });
+    await within(region).findByText(/average sugar/);
+    const named = within(region).getByText((_, el) => el?.tagName === 'P' && (el.textContent ?? '').startsWith('Sources:'));
+    const links = within(named).getAllByRole('link');
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['https://www.nhs.uk/conditions/']);
+    expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(links[0]).toHaveAttribute('referrerpolicy', 'no-referrer');
+    for (const text of sources.slice(1)) expect(named).toHaveTextContent(text);
   });
 
   it('holds back a dose in a general answer and sends the family to a doctor or pharmacist', async () => {

@@ -3,7 +3,7 @@
 // through docs/contract-requests-<side>.md. The v1 contract is in ./legacy until the merge checkpoint.
 
 import type { ActivityEntry } from './activity';
-import type { AssistantOptions, CloudPreview, GeneralAnswer } from './askCloud';
+import type { AssistantOptions, CloudPreview, GeneralAnswer, GeneralOptions } from './askCloud';
 import type * as T from './types';
 
 export interface CareVaultServices {
@@ -134,7 +134,9 @@ export interface CareVaultServices {
     // general model (Gemini): only the question, masked with this profile's names, never a record.
     // 'cloud_consent_required' until AI is allowed; 'not_configured' when the server has no
     // general model (settings.get().generalAvailable); 'network' when it cannot be reached.
-    askGeneral(profileId: T.ID, question: string): Promise<GeneralAnswer>;
+    // options.approved, for both: the preview the family saw; 'stale', and nothing sent, if what
+    // would go is no longer exactly that.
+    askGeneral(profileId: T.ID, question: string, options?: GeneralOptions): Promise<GeneralAnswer>;
     previewGeneral(profileId: T.ID, question: string): Promise<CloudPreview>;
   };
 

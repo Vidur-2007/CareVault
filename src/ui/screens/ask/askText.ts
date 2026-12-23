@@ -57,6 +57,30 @@ export function elapsedText(ms: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+// Public health sources a general answer may link to. A model writes its sources (server/ask.ts
+// asks for names, never addresses), so an address it writes is a link only on one of these sites.
+const SOURCE_HOSTS = [
+  'who.int', 'nhs.uk', 'nice.org.uk', 'medlineplus.gov', 'nih.gov', 'cdc.gov', 'fda.gov', 'cancer.gov', 'mohfw.gov.in', 'icmr.gov.in',
+  'nhp.gov.in', 'healthdirect.gov.au', 'ema.europa.eu', 'mayoclinic.org', 'clevelandclinic.org',
+];
+
+/**
+ * A source the model named, as a link when it is an https address on a public health site above,
+ * with no name, password or port in it; otherwise null, and the source is shown as plain text.
+ */
+export function sourceLink(text: string): URL | null {
+  if (!/^https:\/\//i.test(text.trim())) return null;
+  let url: URL;
+  try {
+    url = new URL(text.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  return SOURCE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`)) ? url : null;
+}
+
 /** A phone number someone typed, as a tel: link, or null when it is not one. */
 export function telHref(text: string | null): string | null {
   const digits = (text ?? '').replace(/[^\d+]/g, '');

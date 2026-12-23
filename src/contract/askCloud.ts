@@ -2,7 +2,7 @@
 // (the "what the cloud sees" preview), which model answered and how long each try took (route),
 // and the answer to a general health question. Shared by core, the mock and the screens.
 import type { CheckSummary } from './answerCheck';
-import type { MaskCounts } from './askMask';
+import type { Deidentified, MaskCounts } from './askMask';
 import type { UrgentTopic } from './askSafety';
 
 export type { MaskCounts, MaskKind } from './askMask';
@@ -132,6 +132,35 @@ export interface AssistantOptions {
    * links, the advice check) is built the same way.
    */
   onDevice?: (question: string, records: { id: string; text: string }[]) => Promise<OnDeviceReply>;
+  /**
+   * The preview the family saw ("what the cloud sees"). What goes must be exactly this: if the
+   * records or names changed since, nothing is sent and the call rejects with 'stale'.
+   */
+  approved?: CloudPreview;
+}
+
+export interface GeneralOptions {
+  /** As AssistantOptions.approved: the masked question must be exactly the one previewed. */
+  approved?: CloudPreview;
+}
+
+/** Why nothing was sent when what would go no longer matches the preview. */
+export const PREVIEW_STALE = 'What would be sent changed after the preview, so nothing was sent. Look at it again before sending.';
+
+/** What a record question sends, from the masked question and records: the preview is this too. */
+export function recordsPayload(guard: Pick<Deidentified, 'question' | 'records' | 'masked'>): CloudPreview {
+  return { to: 'records', question: guard.question, records: guard.records.map((r) => ({ id: r.id, text: r.text })), masked: guard.masked };
+}
+
+/** What a general question sends: the masked question alone. */
+export function generalPayload(guard: Pick<Deidentified, 'question' | 'masked'>): CloudPreview {
+  return { to: 'general', question: guard.question, records: [], masked: guard.masked };
+}
+
+/** The same destination, question and records, in the same order: the same request. */
+export function samePayload(a: Pick<CloudPreview, 'to' | 'question' | 'records'>, b: Pick<CloudPreview, 'to' | 'question' | 'records'>): boolean {
+  return a.to === b.to && a.question === b.question && a.records.length === b.records.length
+    && a.records.every((r, i) => r.id === b.records[i].id && r.text === b.records[i].text);
 }
 
 /** Who answered an assistant question. */
