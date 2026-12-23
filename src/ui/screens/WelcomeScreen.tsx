@@ -38,9 +38,16 @@ export function WelcomeScreen() {
   });
   useDocumentTitle(creating && profiles.length > 0 ? 'Add a profile' : 'Welcome');
 
+  // Home opens once the profile list has the new person: going there before it does finds no
+  // profile and is sent back here.
+  const [entering, setEntering] = useState<string | null>(null);
+  useEffect(() => {
+    if (entering && profiles.some((p) => p.id === entering)) void navigate('/');
+  }, [entering, profiles, navigate]);
+
   const enter = (profile: Profile) => {
     setProfileId(profile.id);
-    navigate('/');
+    setEntering(profile.id);
   };
 
   const adding = params.get('new') === 'profile' && profiles.length > 0;
