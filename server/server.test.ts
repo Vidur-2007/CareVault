@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs';
 import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_IMAGE_BYTES, SYSTEM_INSTRUCTION, userPrompt } from './extract.ts';
@@ -650,6 +651,11 @@ describe('static files', () => {
     expect((await get('/assets/index-new456.js')).cache).toBe('public, max-age=31536000, immutable');
     // The API keeps its own JSON 404.
     expect(await (await app.request('/api/missing.js')).json()).toEqual({ error: 'Not found.' });
+  });
+
+  it('the app’s page itself asks for no referrer, also where it is served without these headers', () => {
+    const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    expect(page).toMatch(/<meta name="referrer" content="no-referrer" \/>/);
   });
 
   it('tells page addresses from files', () => {
