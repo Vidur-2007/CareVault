@@ -27,6 +27,7 @@ Collect a record → read it on the device → you check what matters
 - **Record completeness.** Ten plain checks on what has been recorded (allergies, emergency contact, blood group, how often each medicine is taken, values waiting for a check, undated or unfiled records, a recent result, the next visit), each with a link to fix it.
 - **Compare prescriptions.** Any prescription beside the same doctor's previous one (or any other): medicines changed, added, no longer listed or the same, with exactly what changed. It shows what was printed and never changes the routine.
 - **Doses and refills.** Each dose logged as taken, late or skipped; tablets left, the run-out date and the expiry date; optional reminders that never show a medicine's name.
+- **FHIR export.** The open profile as one FHIR R4 file for a hospital system or health app, made on the device.
 - **Large text and read aloud.** Text in three sizes, and the day's medicines read aloud with the browser's own voice.
 - **Discharge mode.** A discharge summary's medicines beside the list before admission and, if a record lists them, the medicines given in hospital: what was started, stopped and changed. It never changes the routine.
 - **Medical journey.** Records, medicine changes, results from paper reports, saved passports and the next visit in one timeline by month; anything without a date is listed apart with the reason.
@@ -121,6 +122,17 @@ Each medicine's page has **At home**: how many are left, the day they were count
 **Settings › Display** sets the text size: *Standard*, *Large* (15% larger) or *Larger* (30% larger). Every text size in the app (except the chart labels and the logo) is a multiple of one value (`--text-scale` in `src/ui/styles/index.css`), so all pages grow together while spacing and the layout stay as they are. The choice is kept in this browser and applies before the first paint; the printed passport keeps its usual size.
 
 **Read aloud** on Home's today's medicines and on the Doses page reads the day: each time, then each medicine due with its amount, and on the Doses page what was logged ("Metformin 500 mg, 1 tablet, taken late"). It uses the browser's built-in speech (the Web Speech API); CareVault sends nothing for it, though some browsers use an online voice of their own. In a browser without speech the button is not shown and Settings says so. The screens are in English only: machine-translated Hindi, Telugu or Tamil screens are left out, because a wrong translation of a medicine instruction is worse than none.
+
+### FHIR export
+
+**Settings › Export as FHIR** saves the open profile as one FHIR R4 (4.0.1) Bundle of type `collection` (`carevault-<name>-<date>.fhir.json`, `application/fhir+json`). It is built on the device by `src/contract/fhir.ts`; nothing is sent. The file holds:
+- **Patient:** the name, the birth year (FHIR allows a year alone) and the emergency contact.
+- **MedicationStatement** for each medicine, with a contained Medication (ingredients and strengths in UCUM), the instruction, *as needed*, and the reason. The status is what the family said: taking → `active`, not started → `not-taken`, not sure → `unknown`, stopped → `stopped`.
+- **AllergyIntolerance** for each allergy. "No known allergies" uses SNOMED CT 716186003.
+- **Condition** for each condition, with no clinical status, because CareVault does not record one.
+- **Observation** for each lab result checked against its report (with comparator, unit and reference range), plus the blood group (LOINC 882-1). Results not checked yet are left out, and the screen says how many.
+
+Names are written as recorded (`code.text`), without RxNorm, SNOMED or LOINC codes. CareVault does not store those codes, and guessing them would claim more than the family recorded. Documents are not included. Unlike the backup, the file is not encrypted, and the screen says so. Tests check the R4 JSON rules on every resource: no empty values, unique `urn:uuid` full URLs, and every reference resolving.
 
 ### Discharge mode
 
