@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "engines": {
-    "node": ">=22.12"
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
     "dev": "vite",
@@ -74,6 +74,9 @@
   },
   "overrides": {
     "@babel/plugin-transform-runtime": "^7.29.0",
+    "cross-spawn": "^7.1.1",
+    "glob": "^14.0.9",
+    "terser": "^5.51.3",
     "eslint-plugin-react": {
       "eslint": "$eslint"
     }

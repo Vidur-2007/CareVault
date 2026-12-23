@@ -14,7 +14,12 @@ permissions: {}
 
 jobs:
   deploy:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    # Only a passing CI run for a push to this repository's main deploys: never a pull request's
+    # run, and never a run for a fork's commits.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Ask Render to deploy this commit

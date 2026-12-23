@@ -2,7 +2,12 @@ node_modules
 dist
 dist-server
 dev-dist
+# Secrets: every env file except the placeholder template, and private keys.
 .env
+.env.*
+!.env.example
+*.pem
+*.key
 *.log
 .DS_Store
 .carevault-local/
@@ -11,3 +16,5 @@ __pycache__/
 playwright-report/
 test-results/
 .lighthouseci/
+# TypeScript incremental build info
+*.tsbuildinfo

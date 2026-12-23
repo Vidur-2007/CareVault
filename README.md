@@ -267,8 +267,11 @@ Home and Passport › Possible conflicts show four kinds of caution, worked out 
 Every push and pull request runs, besides the tests:
 
 - **Secret scan** with [gitleaks](https://github.com/gitleaks/gitleaks) over the whole git history. A key or token committed by mistake fails CI.
-- **`npm audit`**. A high or critical advisory in a package that ships to users fails CI. Advisories that affect only build and test tools are reported in the log but do not fail it.
-- **Dependabot** ([.github/dependabot.yml](.github/dependabot.yml)) opens weekly update pull requests for npm packages and GitHub Actions.
+- **`npm audit`**. A high or critical advisory in a package that ships to users fails CI. Advisories that affect only build and test tools are reported in the log but do not fail it; the known ones are fixed with `overrides` in package.json.
+- **Dependabot** ([.github/dependabot.yml](.github/dependabot.yml)) opens weekly update pull requests for npm packages and GitHub Actions (minor and patch updates grouped; version updates wait 3 days after a release, security updates do not).
+- **CodeQL** ([.github/workflows/codeql.yml](.github/workflows/codeql.yml)) runs GitHub's static analysis with the default JavaScript/TypeScript queries on pushes to main, on pull requests and every Monday. Findings appear under Security → Code scanning. It needs no secret.
+- **Pinned actions.** Every GitHub Action is pinned to a full commit SHA with its version in a comment, and CI fails if one is not. Checkouts keep no token, and CI installs with `npm ci --ignore-scripts`, so no dependency's install script runs.
+- **Ignored secret files.** CI checks that `.env*` (except `.env.example`), `*.pem`, `*.key` and `.carevault-local/` are git-ignored, and that no tracked file matches an ignore rule.
 - **End-to-end smoke tests** ([e2e/](e2e/)): the production build in headless Chromium, on a phone and a desktop screen. They cover the first visit with the sample family, the emergency card (also offline, from the service worker), an Ask answer with its trace, a question kept for the doctor with nothing sent, and every main page with one heading and no console errors. Run them with `npm run e2e` (about 15 s; the first time, `npx playwright install chromium`). No server or keys are needed. A failed run leaves a report: `npx playwright show-report`.
 - **Lighthouse budgets** ([lighthouserc.cjs](lighthouserc.cjs)): after the build passes, the `lighthouse` job serves the production build and runs Lighthouse (mobile, 3 runs each) on `/welcome`, `/welcome?new=profile` and a share link opened without its key. It fails below accessibility 0.95, best practices 0.9, SEO 0.8, or performance 0.9 on the second and third page. On `/welcome`, performance below 0.8 is only a warning, because on shared CI runners the same build scored 0.72 to 0.86. Last measured: performance 0.86 / 1.00 / 1.00 and accessibility 1.00 on all three. The reports are kept as the `lighthouse-reports` artifact for 14 days and uploaded nowhere else. Run it with `npm run lighthouse` (about a minute).
 
@@ -276,7 +279,7 @@ GitHub's own secret scanning and push protection are on by default for public re
 
 ## Run it locally
 
-You need Node.js 22.12 or later.
+You need Node.js 22.22.2 or later (24.15+ or 26+ also work).
 
 ```bash
 npm ci
