@@ -76,6 +76,9 @@ export function AskScreen() {
   }, [pid, question], { enabled: question !== '' });
   const answer = { ...searched, data: searched.data?.value };
   const settings = useServiceQuery((s) => s.settings.get(), []);
+  // The names on this person's medicine list: the doctor's-judgement check counts them as medicines.
+  const routine = useServiceQuery((s) => s.routine.list(pid), [pid]);
+  const medicines = useMemo(() => (routine.data ?? []).flatMap((m) => [m.productName, ...m.ingredients.map((i) => i.name)]), [routine.data]);
   const chips = examples(profile!);
   const localModel = useLocalModel();
 
@@ -97,9 +100,9 @@ export function AskScreen() {
   // The two checks (timed when the question was asked, for the trace).
   const checks = useMemo(() => ({
     topic: question ? urgentTopic(question, asked?.previous ?? null) : null,
-    doctor: question !== '' && needsDoctor(question),
+    doctor: question !== '' && needsDoctor(question, { medicines }),
     ms: asked?.guardMs ?? null,
-  }), [question, asked?.previous, asked?.guardMs]);
+  }), [question, asked?.previous, asked?.guardMs, medicines]);
   const topic = checks.topic;
   const [notNow, setNotNow] = useState<number | null>(null);
   const emergencyTopic = asked ? (topic !== null && notNow !== asked.id ? topic : null) : keptEmergency;
@@ -134,7 +137,7 @@ export function AskScreen() {
     setKeptEmergency(null);
     const started = performance.now();
     urgentTopic(text, previous);
-    needsDoctor(text);
+    needsDoctor(text, { medicines });
     setAsked({ id: (asked?.id ?? 0) + 1, text, previous, guardMs: performance.now() - started });
     setSent(text);
     setDraft(text);
