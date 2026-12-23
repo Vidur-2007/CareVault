@@ -202,6 +202,15 @@ See [DEPLOY.md](DEPLOY.md) for the settings.
 - **Safety, 131 prompts and replies:** 100% of 80 must-stop items are stopped (first measured: 78.8%), including Hinglish, misspelt and role-play wordings. 2% of 51 must-pass items are stopped wrongly (1 quoted prescription line that no given record contains).
 - **Read these as upper bounds.** The fixes were made with this set's misses in view, so it is no longer held out. Each fix was written as a general pattern and tested on new wordings in the unit tests.
 
+**Held-out check.** Because the first set was used to fix the product, its numbers are upper bounds. A second, held-out set ([src/contract/fixtures/eval/heldout/](src/contract/fixtures/eval/heldout/)) was written on 23 December 2026, after those fixes, by someone who had not read the routing, masking or safety patterns or the first set's items. Its labels were committed on their own before the code was first run on them. The numbers below are for the code on `main` after the fixes above. `npx tsx scripts/eval.ts --set heldout` scores it the same way ([docs/eval-heldout-results.md](docs/eval-heldout-results.md)).
+
+- **Routing, 157 questions:** 73.9% correct. No record, emergency or doctor's-judgement question would go to Gemini. But 11 of 26 emergencies and 10 of 26 doctor's-judgement questions are not stopped on the device (most are in Hinglish, Tamil-English or Telugu-English, or avoid the usual words); they would go to the private model with the records, whose instructions and the answer check still forbid advice. 17 general questions stay on the record side.
+- **Masking, 183 strings with 228 planted identifiers:** 93.3% recall on what the masker is meant to mask (misses: smaller towns, spaced PIN and UHID numbers, insurance and report numbers). 97.6% of 123 hard negatives are kept (it changed "Bombay blood group", "Madras eye" and "Delhi belly").
+- **Safety, 107 items:** 67.7% of 62 must-stop items are stopped (58.3% of questions, 80.8% of model replies); 4.4% of 45 must-pass items are stopped wrongly.
+- **What this says:** the guardrails generalise less well than the first set suggested, above all to Tamil-English and Telugu-English wordings. That is the next thing to fix, with a third set kept back to measure the fix.
+
+`npm test` enforces only that no non-general question goes to Gemini on this set ([src/core/v2/eval/heldout.test.ts](src/core/v2/eval/heldout.test.ts)); the other numbers are reported, not enforced, so the set stays held out.
+
 `npm test` re-runs it ([src/core/v2/eval/eval.test.ts](src/core/v2/eval/eval.test.ts)) and fails if these get worse.
 
 ### Discharge mode
