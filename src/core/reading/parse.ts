@@ -165,7 +165,7 @@ export function findDose(text: string): Dose {
     const counts = amounts as number[];
     const total = counts.reduce((sum, n) => sum + n, 0);
     const taken = counts.map((n, i) => ({ n, time: TIMES[i] })).filter((slot) => slot.n > 0);
-    let when = '';
+    let when: string;
     if (taken.length === 0) when = '';
     else if (taken.length === 1 && taken[0].n === 1) when = taken[0].time;
     else if (taken.length > 1 && taken.every((slot) => slot.n === 1)) when = taken.length === 2 ? 'twice a day' : 'three times a day';

@@ -608,10 +608,10 @@ describe('Ask: privacy of the question', () => {
     expect(alert()).toBeNull();
     const box = screen.getByRole('searchbox');
     await userEvent.clear(box);
-    let clock = later(50_000);
+    const clock = later(50_000);
     await userEvent.type(box, 'All of');
     clock.mockRestore();
-    clock = later(100_000);
+    later(100_000);
     await userEvent.type(box, ' them{Enter}');
     expect(await screen.findByRole('alert')).toHaveTextContent('Taking too many tablets can be dangerous');
   });
