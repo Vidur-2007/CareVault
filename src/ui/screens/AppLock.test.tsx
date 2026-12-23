@@ -7,7 +7,7 @@ import { IDS } from '../../contract/fixtures/sampleCase';
 import type { CareVaultServices } from '../../contract/services';
 import { App } from '../app/App';
 import { routes } from '../app/routes';
-import { DEFAULT_OPTIONS, LOCK_KEY, LOCK_STATE_KEY, makeLock, readLock, writeLock, type LockOptions } from '../lib/appLock';
+import { checkPassphrase, DEFAULT_OPTIONS, LOCK_KEY, LOCK_STATE_KEY, makeLock, PBKDF2_ITERATIONS, readLock, writeLock, type LockOptions } from '../lib/appLock';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
 
 const make = () => createMockServicesV2({ delayMs: 0, fail: () => null });
@@ -103,6 +103,22 @@ describe('the lock screen', () => {
     expect(screen.queryByRole('navigation')).toBeNull();
     await unlock();
     expect(await screen.findByRole('heading', { level: 1, name: /passport/i })).toBeInTheDocument();
+  });
+
+  it('a lock made with fewer rounds is made again at full strength when it is opened', async () => {
+    writeLock(await makeLock(PASS, { ...DEFAULT_OPTIONS, idleMinutes: 15 }, 500));
+    const before = readLock()!;
+    renderAt('/', make());
+    await lockScreen();
+    await unlock();
+    await waitFor(() => expect(readLock()!.iterations).toBe(1000));
+    expect(readLock()).toMatchObject({ idleMinutes: 15 });
+    expect(readLock()!.salt).not.toBe(before.salt);
+    expect(await checkPassphrase(readLock()!, PASS)).toBe(true);
+  });
+
+  it('new locks use the OWASP iteration count', () => {
+    expect(PBKDF2_ITERATIONS).toBe(600_000);
   });
 
   it('the emergency card can be left off the lock screen', async () => {

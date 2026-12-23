@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
-  checkPassphrase, makeLock, readLock, readLockState, secondsToWait, shouldLock, writeLock, writeLockState,
+  checkPassphrase, makeLock, needsRehash, PBKDF2_ITERATIONS, readLock, readLockState, secondsToWait, shouldLock, writeLock, writeLockState,
   type LockConfig, type LockOptions,
 } from '../../lib/appLock';
 import { AppLockContext } from '../contexts';
@@ -78,12 +78,19 @@ export function AppLockProvider({ children, iterations }: AppLockProviderProps) 
     if (await checkPassphrase(current, passphrase)) {
       writeLockState({ ...state, failures: 0, lastFailureAt: null });
       setLocked(false);
+      // A lock made with fewer rounds (an earlier version) is made again at today's strength.
+      if (needsRehash(current, iterations ?? PBKDF2_ITERATIONS)) {
+        const { idleMinutes, hiddenMinutes, showEmergency } = current;
+        const made = await makeLock(passphrase, { idleMinutes, hiddenMinutes, showEmergency }, iterations);
+        writeLock(made);
+        setConfig(made);
+      }
       return { ok: true as const };
     }
     const failed = { ...state, failures: state.failures + 1, lastFailureAt: Date.now() };
     writeLockState(failed);
     return { ok: false as const, seconds: secondsToWait(failed, Date.now()) };
-  }, []);
+  }, [iterations]);
 
   const enable = useCallback(async (passphrase: string, options: LockOptions) => {
     const next = await makeLock(passphrase, options, iterations);
