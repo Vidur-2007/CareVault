@@ -1,4 +1,5 @@
-// The share store: encrypted passports, kept until they expire (a day at most), then deleted.
+// The share store: encrypted passports, kept until they expire (a day at most), are revoked, or an
+// open-once link is opened, then deleted.
 // The server sees ciphertext only and cannot read a passport.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -33,14 +34,16 @@ export type MarkOpened = 'marked' | 'already_opened' | 'unsupported';
 export interface ShareStore {
   create(row: Omit<ShareRow, 'id' | 'revoked' | 'opened_at'>): Promise<string>;
   get(id: string): Promise<ShareRow | null>;
+  /** Turns the link off and deletes its passport (the ciphertext): only the row saying it was revoked is kept. */
   revoke(id: string): Promise<void>;
   /** Whether the table has the once and opened_at columns (server/schema.sql). Absent: it has not. */
   openTracking?(): Promise<boolean>;
   /**
    * Records the first opening. 'already_opened' when it was opened before: for an open-once link
    * this is decided in one conditional update, so two people opening at once cannot both get in.
+   * With forget, the same update deletes the passport (an open-once link, now used up).
    */
-  markOpened?(id: string, at: string): Promise<MarkOpened>;
+  markOpened?(id: string, at: string, forget?: boolean): Promise<MarkOpened>;
   /** Deletes the rows that expired before this time. */
   prune?(before: string): Promise<void>;
   /**
@@ -52,6 +55,9 @@ export interface ShareStore {
 
 /** The minimum of the Supabase client this file uses, so tests can pass a fake. */
 export type SupabaseLike = Pick<SupabaseClient, 'from'>;
+
+/** What a row holds once its passport is deleted: the columns stay (not null), empty. */
+export const FORGOTTEN = { ciphertext: '', iv: '' } as const;
 
 /** Postgres's undefined_column, or the same said in words. */
 const missingColumn = (error: { code?: string; message?: string }) =>
@@ -93,14 +99,14 @@ export function createSupabaseShareStore(client: SupabaseLike, clock: () => numb
       return (data as unknown as ShareRow | null) ?? null;
     },
     openTracking,
-    async markOpened(id, at) {
+    async markOpened(id, at, forget = false) {
       if (!(await openTracking())) return 'unsupported';
-      const { data, error } = await client.from('shares').update({ opened_at: at }).eq('id', id).is('opened_at', null).select('id');
+      const { data, error } = await client.from('shares').update({ opened_at: at, ...(forget ? FORGOTTEN : {}) }).eq('id', id).is('opened_at', null).select('id');
       if (error) throw new Error('The share could not be updated.');
       return (data as unknown[] | null)?.length ? 'marked' : 'already_opened';
     },
     async revoke(id) {
-      const { error } = await client.from('shares').update({ revoked: true }).eq('id', id);
+      const { error } = await client.from('shares').update({ revoked: true, ...FORGOTTEN }).eq('id', id);
       if (error) throw new Error('The share could not be revoked.');
     },
     prune,
@@ -302,7 +308,8 @@ export function shareRoutes({
     if (found instanceof Response) return found;
     const { id, row } = found;
     if (row.once) {
-      if ((await store!.markOpened?.(id, now().toISOString())) !== 'marked') {
+      // The passport is answered from the row already read, and deleted from the store in the same update.
+      if ((await store!.markOpened?.(id, now().toISOString(), true)) !== 'marked') {
         return c.json({ error: 'This link could be opened only once, and it has been opened.', reason: 'used' }, 410);
       }
     } else {

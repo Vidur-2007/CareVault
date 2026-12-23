@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { ShareRow, ShareStore } from './share.ts';
+import { FORGOTTEN, type ShareRow, type ShareStore } from './share.ts';
 
 export const DEFAULT_LOCAL_SHARE_PATH = '.carevault-local/shares.json';
 
@@ -43,13 +43,14 @@ export function createLocalShareStore(path: string, now: () => Date = () => new 
       return row ? { once: false, opened_at: null, ...row } : null;
     },
     openTracking: async () => true,
-    async markOpened(id, at) {
+    async markOpened(id, at, forget = false) {
       // One process: reading and writing the file has no gap another request could use.
       const rows = load();
       const row = rows.find((r) => r.id === id);
       if (!row) return 'already_opened';
       if (row.opened_at) return 'already_opened';
       row.opened_at = at;
+      if (forget) Object.assign(row, FORGOTTEN);
       save(rows);
       return 'marked';
     },
@@ -58,6 +59,7 @@ export function createLocalShareStore(path: string, now: () => Date = () => new 
       const row = rows.find((r) => r.id === id);
       if (!row) return;
       row.revoked = true;
+      Object.assign(row, FORGOTTEN);
       save(rows);
     },
     async prune(before) {

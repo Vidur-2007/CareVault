@@ -34,6 +34,11 @@ describe('the local share store', () => {
     await restarted.revoke(id);
     expect(await store.get(id)).toMatchObject({ revoked: true });
     expect(await store.get('missing')).toBeNull();
+    // Revoked: the passport itself is gone from the file at once, not only when the link expires.
+    expect(await store.get(id)).toMatchObject({ ciphertext: '', iv: '' });
+    const once = await store.create({ ...row('2026-12-01T10:00:00.000Z'), once: true });
+    expect(await store.markOpened!(once, '2026-11-30T10:05:00.000Z', true)).toBe('marked');
+    expect(await store.get(once)).toMatchObject({ ciphertext: '', iv: '', opened_at: '2026-11-30T10:05:00.000Z' });
     await store.revoke('missing');
     expect(await store.ping()).toBe(true);
   });

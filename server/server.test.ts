@@ -267,6 +267,22 @@ describe('share routes', () => {
     expect((await json('DELETE', `/api/share/${id}`, undefined, { 'x-revoke-token': revokeToken })).status).toBe(204);
   });
 
+  it('a revoked link, and an open-once link once opened, keep no passport on the server', async () => {
+    const { json, db } = setup();
+    const revoked = (await (await json('POST', '/api/share', share())).json()) as { id: string; revokeToken: string };
+    const once = (await (await json('POST', '/api/share', { ...share(), once: true })).json()) as { id: string };
+    const ordinary = (await (await json('POST', '/api/share', share())).json()) as { id: string };
+    await json('DELETE', `/api/share/${revoked.id}`, undefined, { 'x-revoke-token': revoked.revokeToken });
+    expect(await (await json('POST', `/api/share/${once.id}/open`)).json()).toEqual({ ciphertext: 'Y2lwaGVydGV4dA', iv: 'aXZpdml2aXZpdml2' });
+    expect((await json('POST', `/api/share/${ordinary.id}/open`)).status).toBe(200);
+    const row = (id: string) => db.rows.find((r) => r.id === id)!;
+    expect(row(revoked.id)).toMatchObject({ revoked: true, ciphertext: '', iv: '' });
+    expect(row(once.id)).toMatchObject({ ciphertext: '', iv: '', opened_at: '2026-11-14T10:00:00.000Z' });
+    // An ordinary link opens as often as needed until it expires.
+    expect(row(ordinary.id)).toMatchObject({ ciphertext: 'Y2lwaGVydGV4dA' });
+    expect((await json('POST', `/api/share/${ordinary.id}/open`)).status).toBe(200);
+  });
+
   it('a wrong or missing revoke token gives 403 and revokes nothing', async () => {
     const { json, db } = setup();
     const { id } = (await (await json('POST', '/api/share', share())).json()) as { id: string };
