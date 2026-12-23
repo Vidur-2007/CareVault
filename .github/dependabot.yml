@@ -5,6 +5,10 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # Version updates wait until a release is 3 days old, so a hijacked package that npm pulls
+    # within days is not proposed. Security updates are not delayed.
+    cooldown:
+      default-days: 3
     ignore:
       # TypeScript 7 waits on typescript-eslint, whose releases accept only typescript <6.1.
       # Remove this once typescript-eslint supports 7.
@@ -18,7 +22,14 @@ updates:
         dependency-type: production
         update-types: [minor, patch]
 
+  # The workflows pin actions to commit SHAs; these updates move the SHA and its version comment.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
