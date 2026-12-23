@@ -13,6 +13,9 @@ import { IDS, SAMPLE_TODAY, sampleCase } from '../../../contract/fixtures/sample
 import { HELDOUT_IDENTITIES, heldoutMaskingCases } from '../../../contract/fixtures/eval/heldout/masking';
 import { heldoutRoutingCases } from '../../../contract/fixtures/eval/heldout/routing';
 import { heldoutSafetyCases } from '../../../contract/fixtures/eval/heldout/safety';
+import { V3_IDENTITIES, v3MaskingCases } from '../../../contract/fixtures/eval/v3/masking';
+import { v3RoutingCases } from '../../../contract/fixtures/eval/v3/routing';
+import { v3SafetyCases } from '../../../contract/fixtures/eval/v3/safety';
 import { IDENTITIES, maskingCases, type MaskCase, type MaskSpan } from '../../../contract/fixtures/eval/masking';
 import { routingCases, type RoutingCase, type RoutingLabel } from '../../../contract/fixtures/eval/routing';
 import { safetyCases, type SafetyCase } from '../../../contract/fixtures/eval/safety';
@@ -44,6 +47,13 @@ export const HELDOUT_SETS: EvalSets = {
   routing: heldoutRoutingCases,
   masking: { cases: heldoutMaskingCases, identities: HELDOUT_IDENTITIES, defaultWho: 'ramesh' },
   safety: heldoutSafetyCases,
+};
+
+/** The sealed third set: written before the multilingual fixes were measured, by someone who read neither them nor the other sets' routing and masking items. */
+export const V3_SETS: EvalSets = {
+  routing: v3RoutingCases,
+  masking: { cases: v3MaskingCases, identities: V3_IDENTITIES, defaultWho: 'ramesh' },
+  safety: v3SafetyCases,
 };
 
 // ---------- routing ----------

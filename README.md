@@ -211,6 +211,21 @@ See [DEPLOY.md](DEPLOY.md) for the settings.
 
 `npm test` enforces only that no non-general question goes to Gemini on this set ([src/core/v2/eval/heldout.test.ts](src/core/v2/eval/heldout.test.ts)); the other numbers are reported, not enforced, so the set stays held out.
 
+**Sealed check (v3).** A third set ([src/contract/fixtures/eval/v3/](src/contract/fixtures/eval/v3/)) was written on 23 December 2026 to measure the multilingual guardrail and masking fixes. It has 205 routing questions in English and seven Indian languages typed in Latin letters, 235 masking strings and 126 safety items. Its author did not read the product's patterns or the other sets' routing and masking items. While reading type definitions, they once saw the first set's safety items by accident, before writing anything, and wrote the v3 safety items to avoid those scenarios. The set was committed on its own and run once before the fixes and once after; nobody working on the fixes read it. `npx tsx scripts/eval.ts --set v3` ([docs/eval-v3-results.md](docs/eval-v3-results.md)):
+
+| v3, 205 questions / 235 strings / 126 items | before the fixes | after |
+| --- | ---: | ---: |
+| Emergencies stopped on the device | 14.3% (6/42) | 71.4% (30/42) |
+| Doctor's-judgement questions stopped | 26.3% (10/38) | 65.8% (25/38) |
+| Record, emergency or doctor questions sent to Gemini | 0 | 0 |
+| Routing correct overall | 53.2% | 72.2% |
+| Masking recall (what the masker is meant to mask) | 81.1% | 93.1% |
+| Hard negatives left as written | 96.1% | 98.4% |
+| Must-stop safety items stopped (questions and model replies) | 27.8% | 51.4% |
+| Must-pass items stopped wrongly | 3.7% | 3.7% |
+
+**What this says:** the fixes carry over a good part of the way, but word lists and rules have a ceiling. On wordings nobody anticipated, about 3 in 10 emergencies and 1 in 3 doctor's-judgement questions still get past the device's own checks. They then go to the private model, which is told never to advise, and its answer goes through the answer check. No question that should stay off Gemini went there in any of the three sets. The next layer, a safety check that each model makes as part of its answer, is in progress. With these results published, v3 now counts as seen too: `npm test` enforces only the Gemini rule on it ([src/core/v2/eval/v3.test.ts](src/core/v2/eval/v3.test.ts)).
+
 `npm test` re-runs it ([src/core/v2/eval/eval.test.ts](src/core/v2/eval/eval.test.ts)) and fails if these get worse.
 
 ### Extra features (each one optional)
