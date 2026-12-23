@@ -28,10 +28,11 @@ One line per pull request merged overnight: what it does and how to take it out.
 | #95 Docs | This log through #94 and the device side of `docs/SECURITY.md`. | Revert #95. |
 | #96 Security: CI and supply chain | 10 fixes, one commit each: every action pinned to a commit SHA (CI fails on an unpinned one), no token kept by checkout, `npm ci --ignore-scripts`, CodeQL, the six dev-only `npm audit` advisories fixed with overrides (0 left), env and key files git-ignored and checked, Dependabot cooldown. | Revert #96, or any one commit in it. |
 | #97 Security: what Ask sends and shows | 8 fixes, one commit each: the emergency contact and other people's carers masked; invisible characters and other-script digits no longer hide numbers; a doctor named in part masked for Gemini; what is sent is exactly the preview shown; Gemini sources linked only on public-health sites; a record cannot pass for another record or a prompt heading. Evaluation numbers unchanged. | Revert #97, or any one commit in it. |
+| #99 Security: device follow-up | 6 fixes, one commit each: backup restore refuses oversized files and unusual key settings before any work, and new backups (format 3) bind their header to the ciphertext; no toast over the lock screen; `/api/ask` sized to its own limits so long records in Indian scripts are not refused; a restore forgets browser data of people the backup no longer holds. | Revert #99, or any one commit in it. |
 
 ## Done since the switch to security
 
-From Chatur's direction ("We should focus more on security than features"), no new features were started after #90. Four security audits ran: server and share links (#93), device storage (#94), CI and supply chain (#96), and what Ask sends to AI models (#97). `main` deploys itself to Render after CI passes, so these are live; the live site was checked to send the new headers.
+From Chatur's direction ("We should focus more on security than features"), no new features were started after #90. Four security audits ran: server and share links (#93), device storage (#94), CI and supply chain (#96), and what Ask sends to AI models (#97), then a follow-up on the low device items left over (#99). `main` deploys itself to Render after CI passes, so these are live; the live site was checked to send the new headers.
 
 ## Skipped: needs Chatur
 
@@ -51,3 +52,4 @@ From Chatur's direction ("We should focus more on security than features"), no n
 - **Translations (#90):** a native speaker should check the card's labels in each language.
 - **Gemini's tier (#97):** before general questions or cloud reading are turned on, make sure the AI Studio project behind `GEMINI_API_KEY` has billing on, since on the unpaid tier Google may use prompts and answers. The live server sends record questions to Qwen (`assistantModel: qwen`).
 - **Optional:** add `--ignore-scripts` to the Render build command in `render.yaml`, as CI already does (#96).
+- **Backup format 3 (#99):** a browser tab still running the older app cannot open a new backup until it reloads. Keep the header binding, or revert its one commit.
