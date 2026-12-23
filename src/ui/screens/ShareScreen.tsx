@@ -1,16 +1,25 @@
 // Public shared passport, /share/:id (UI spec 4.11). No app shell, no navigation, no analytics or
 // external requests. The key is read from location.hash and never sent to the server. States:
-// loading, missing key, expired, revoked, not found, and any other error with Try again.
-import { Clock, FileQuestion, Link2Off, Lock, Printer, TriangleAlert } from 'lucide-react';
-import type { ReactNode } from 'react';
+// loading, missing key, expired, revoked, not found, already used, and any other error with Try
+// again. A link that opens only once waits for View passport: loading the page does not use it up,
+// so a chat app that fetches the link for a preview card leaves it for the person it was sent to.
+import { Clock, Eye, FileQuestion, Link2Off, Lock, Printer, TriangleAlert } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { useLocation, useParams } from 'react-router';
+import type { ServiceError, SharedPassport } from '../../contract/types';
 import { Button } from '../components/Button';
 import { Logo } from '../components/Logo';
 import { PassportView } from '../components/PassportView';
 import { SkeletonList } from '../components/Skeleton';
+import { useServices } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceQuery } from '../hooks/useServiceQuery';
+import { toServiceError } from '../hooks/toServiceError';
+import { formatLocalDateTime } from '../lib/format';
 import { LINK_USED_MESSAGE } from '../../contract/visitShare';
+
+/** Shown on an open-once link before anything is opened. */
+export const OPEN_ONCE_NOTICE = 'This link can be opened once. Press View passport when you are ready.';
 import { SharedReports, SharedTrends, SharedVisitBrief } from './share/VisitShareSections';
 
 function Frame({ children }: { children: ReactNode }) {
@@ -34,12 +43,68 @@ function StateMessage({ icon, title, children }: { icon: ReactNode; title: strin
   );
 }
 
+/** Why a link does not open, in words for the person holding it. */
+function ErrorState({ error, onRetry }: { error: ServiceError; onRetry: () => void }) {
+  switch (error.code) {
+    case 'expired':
+      if (error.message === LINK_USED_MESSAGE) {
+        return (
+          <StateMessage icon={<Link2Off />} title="This link has already been opened">
+            It could be opened only once, and it has been. Ask the person who shared it for a new link.
+          </StateMessage>
+        );
+      }
+      return (
+        <StateMessage icon={<Clock />} title="This passport link has expired">
+          Shared passports can be opened for a limited time only. Ask for a new link.
+        </StateMessage>
+      );
+    case 'revoked':
+      return (
+        <StateMessage icon={<Link2Off />} title="This link was turned off">
+          The person who shared it revoked this link, so the passport can no longer be opened with it.
+        </StateMessage>
+      );
+    case 'not_found':
+      return (
+        <StateMessage icon={<FileQuestion />} title="This passport could not be found">
+          The link may have expired, or be mistyped or incomplete. Expired passports are deleted from the server. Check the link, or
+          ask for a new one.
+        </StateMessage>
+      );
+    default:
+      return (
+        <StateMessage icon={<TriangleAlert />} title="The passport could not be opened">
+          <p>{error.message}</p>
+          <Button variant="secondary" className="mt-5" onClick={onRetry}>Try again</Button>
+        </StateMessage>
+      );
+  }
+}
+
 export function ShareScreen() {
   useDocumentTitle('Shared passport');
+  const services = useServices();
   const { id = '' } = useParams();
   const { hash } = useLocation();
   const key = hash.startsWith('#') ? hash.slice(1) : hash;
-  const shared = useServiceQuery((s) => s.sharing.open(id, key), [id, key], { enabled: key !== '' });
+  // Only a look: an open-once link answers that it is one, and stays unused.
+  const [viewed, setViewed] = useState<SharedPassport | null>(null);
+  const preview = useServiceQuery((s) => s.sharing.preview(id, key), [id, key], { enabled: key !== '' && viewed === null });
+  const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState<ServiceError | null>(null);
+
+  const view = async () => {
+    setOpening(true);
+    setOpenError(null);
+    try {
+      setViewed(await services.sharing.open(id, key));
+    } catch (err) {
+      setOpenError(toServiceError(err));
+    } finally {
+      setOpening(false);
+    }
+  };
 
   if (!key) {
     return (
@@ -50,7 +115,10 @@ export function ShareScreen() {
     );
   }
 
-  if (shared.loading) {
+  // Once opened, the passport stays on the page: asking again would find an open-once link used.
+  if (viewed) return <SharedView shared={viewed} />;
+
+  if (preview.loading) {
     return (
       <Frame>
         <header><Logo /></header>
@@ -65,46 +133,30 @@ export function ShareScreen() {
     );
   }
 
-  if (shared.error) {
-    switch (shared.error.code) {
-      case 'expired':
-        if (shared.error.message === LINK_USED_MESSAGE) {
-          return (
-            <StateMessage icon={<Link2Off />} title="This link has already been opened">
-              It could be opened only once, and it has been. Ask the person who shared it for a new link.
-            </StateMessage>
-          );
-        }
-        return (
-          <StateMessage icon={<Clock />} title="This passport link has expired">
-            Shared passports can be opened for a limited time only. Ask for a new link.
-          </StateMessage>
-        );
-      case 'revoked':
-        return (
-          <StateMessage icon={<Link2Off />} title="This link was turned off">
-            The person who shared it revoked this link, so the passport can no longer be opened with it.
-          </StateMessage>
-        );
-      case 'not_found':
-        return (
-          <StateMessage icon={<FileQuestion />} title="This passport could not be found">
-            The link may be mistyped or incomplete, or the passport was removed. Check the link, or ask for a new one.
-          </StateMessage>
-        );
-      default:
-        return (
-          <StateMessage icon={<TriangleAlert />} title="The passport could not be opened">
-            <p>{shared.error.message}</p>
-            <Button variant="secondary" className="mt-5" onClick={shared.reload}>Try again</Button>
-          </StateMessage>
-        );
-    }
+  if (preview.error) return <ErrorState error={preview.error} onRetry={preview.reload} />;
+  if (openError) return <ErrorState error={openError} onRetry={() => void view()} />;
+  if (!preview.data) return null;
+
+  if (preview.data.kind === 'open_once') {
+    const { expiresAt } = preview.data;
+    return (
+      <StateMessage icon={<Eye />} title="A passport was shared with you">
+        <p className="font-semibold text-ink">{OPEN_ONCE_NOTICE}</p>
+        <p className="mt-2">
+          After that, the link no longer opens, so keep this page open while you read it, or print it.
+          {expiresAt ? ` The link works until ${formatLocalDateTime(expiresAt)}.` : ''}
+        </p>
+        <Button className="mt-5" icon={<Eye aria-hidden className="size-5" />} loading={opening} onClick={() => void view()}>
+          View passport
+        </Button>
+      </StateMessage>
+    );
   }
 
-  if (!shared.data) return null;
-  const s = shared.data;
+  return <SharedView shared={preview.data.shared} />;
+}
 
+function SharedView({ shared: s }: { shared: SharedPassport }) {
   return (
     <Frame>
       <header className="mb-5 flex flex-wrap items-center justify-between gap-3 print:hidden">

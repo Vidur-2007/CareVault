@@ -14,7 +14,7 @@
 // - "Today" is todayFor(profileId, device date): the sample profiles stay on 14 Nov 2026.
 // Reading scenarios are chosen by file name: see ./reading.ts.
 import { activityEntry, addActivity, type ActivityEntry, type ActivityInput } from '../../../contract/activity';
-import { buildSharedReports, LINK_USED_MESSAGE, MAX_SHARE_CHARS, sealedChars, sharePayload, tooLargeMessage, validShareHours } from '../../../contract/visitShare';
+import { buildSharedReports, LINK_USED_MESSAGE, MAX_SHARE_CHARS, sealedChars, SHARE_HOURS_MESSAGE, sharePayload, tooLargeMessage, validShareHours } from '../../../contract/visitShare';
 import { holdsMedicines } from '../../../contract/documentKinds';
 import { checkDose, checkSupply } from '../../../contract/doses';
 import type { CareVaultServices } from '../../../contract/services';
@@ -186,6 +186,16 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
     const active = state.shares.filter((s) => (profileId === null || s.link.profileId === profileId) && !s.link.revoked && Date.parse(s.link.expiresAt) > Date.now());
     if (active.length > 0 && failing('sharing')) throw new T.ServiceError('network', 'The server could not be reached. Check the connection and try again.');
     for (const s of active) s.link.revoked = true;
+  }
+
+  /** A link that can still be opened, as the server checks it; otherwise the error the page shows. */
+  function openableShare(id: T.ID, key: string) {
+    const share = state.shares.find((s) => s.link.id === id);
+    if (!share || share.key !== key) throw new T.ServiceError('not_found', 'This link is not valid. Ask for a new one.');
+    if (share.link.revoked) throw new T.ServiceError('revoked', 'This link was turned off by the person who shared it.');
+    if (Date.parse(share.link.expiresAt) <= Date.now()) throw new T.ServiceError('expired', 'This link has expired.');
+    if (share.link.once && share.link.openedAt) throw new T.ServiceError('expired', LINK_USED_MESSAGE);
+    return share;
   }
 
   /** Stores the original first, as pending_review, with its hash (9.1). */
@@ -772,7 +782,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         const reports = documentIds ? await reportsFor(getSnapshot(snapshotId).profileId, documentIds) : null;
         return write('sharing', () => {
           const snapshot = getSnapshot(snapshotId);
-          if (!validShareHours(hours)) throw new T.ServiceError('unknown', 'A link can last from 10 minutes to 7 days.');
+          if (!validShareHours(hours)) throw new T.ServiceError('unknown', SHARE_HOURS_MESSAGE);
           const chars = sealedChars(sharePayload(snapshot, reports));
           if (chars > MAX_SHARE_CHARS) throw new T.ServiceError('unknown', tooLargeMessage(chars));
           const id = ctx.newId();
@@ -798,13 +808,15 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         const share = state.shares.find((s) => s.link.id === id) ?? notFound('link');
         share.link.revoked = true;
       }),
+      // As on the server: an open-once link is not used up until View passport (open).
+      preview: async (id, key) => {
+        const share = await read('sharing', () => openableShare(id, key));
+        if (share.link.once) return { kind: 'open_once' as const, expiresAt: share.link.expiresAt };
+        return { kind: 'passport' as const, shared: await services.sharing.open(id, key) };
+      },
       open: (id, key) => read('sharing', () => {
-        const share = state.shares.find((s) => s.link.id === id);
-        if (!share || share.key !== key) throw new T.ServiceError('not_found', 'This link is not valid. Ask for a new one.');
-        if (share.link.revoked) throw new T.ServiceError('revoked', 'This link was turned off by the person who shared it.');
-        if (Date.parse(share.link.expiresAt) <= Date.now()) throw new T.ServiceError('expired', 'This link has expired.');
+        const share = openableShare(id, key);
         // As on the server: the first opening is recorded, and an open-once link opens only then.
-        if (share.link.once && share.link.openedAt) throw new T.ServiceError('expired', LINK_USED_MESSAGE);
         if (!share.link.openedAt) {
           share.link.openedAt = ctx.now();
           logActivity({ kind: 'share_opened', profileId: share.link.profileId, count: 0, expiresAt: share.link.expiresAt, once: share.link.once, ok: true });

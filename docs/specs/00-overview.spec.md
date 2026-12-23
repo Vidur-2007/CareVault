@@ -829,11 +829,12 @@ Further rules:
 ### 9.7 Sharing
 
 - `sharing.create(snapshotId, hours)` encrypts that snapshot on the device (AES-GCM, 256-bit key, key in the URL fragment), uploads only ciphertext, and stores the link with its profile and snapshot.
-  - The lifetime is between 1 hour and 7 days; the server enforces the 7-day cap.
+  - The lifetime is between 10 minutes and 1 day; the server cuts a longer request to 1 day, deletes rows once they expire, and lets one caller make at most 20 links a day.
   - The encrypted payload is versioned (`{ v: 2, snapshot }`).
 - The QR printed on a passport is always the QR of a link to that exact snapshot. When no such link exists, no QR is printed.
 - `sharing.list(profileId)` returns only that profile's links. v1 links (owner unknown) are never returned for a profile and never shown as a QR. `sharing.listUnowned()` returns them for Settings, where they stay revocable until they expire.
-- `sharing.open` returns the snapshot; it accepts v1 payloads (a bare v1 passport) by wrapping them.
+- `sharing.preview` is what the share page asks first: an ordinary link's snapshot, or, for an open-once link, only that it is one. It never uses up an open-once link, so a chat app fetching the link for a preview card does not.
+- `sharing.open` (View passport) returns the snapshot, and counts as an open-once link's one opening; it accepts v1 payloads (a bare v1 passport) by wrapping them.
 
 ### 9.8 Search and Ask
 
@@ -963,8 +964,9 @@ Routes:
 | Method and path | Body | Returns |
 | --- | --- | --- |
 | POST `/api/extract` | `{ imageBase64, mimeType, page? }` | candidate fields with `engine: 'cloud'`; 503 when not configured |
-| POST `/api/share` | `{ ciphertext, iv, expiresAt }` | `{ id, revokeToken, expiresAt }`; 503 when not configured |
-| GET `/api/share/:id` | — | `{ ciphertext, iv }`, 404, or 410 with `reason` |
+| POST `/api/share` | `{ ciphertext, iv, expiresAt, once? }` | `{ id, revokeToken, expiresAt, once }` (expiry at most 1 day); 429 with `retry-after` past a caller's daily limit; 503 when not configured |
+| GET `/api/share/:id` | — | `{ ciphertext, iv }`, or `{ once: true, expiresAt }` for an open-once link (nothing used up); 404, or 410 with `reason` |
+| POST `/api/share/:id/open` | — | View passport: `{ ciphertext, iv }`, and an open-once link is used up; 404, or 410 with `reason` (`used` after) |
 | DELETE `/api/share/:id` | header `x-revoke-token` | 204 |
 | GET `/api/health` | — | `{ ok, shareStore, cloudReading }` |
 

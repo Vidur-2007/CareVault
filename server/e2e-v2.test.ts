@@ -12,7 +12,7 @@ import { decryptJson, encryptJson } from '../src/core/share/crypto.ts';
 import { createRealServicesV2 } from '../src/core/v2/createRealServicesV2.ts';
 import { CareVaultDbV2 } from '../src/core/v2/db/schema.ts';
 import { MESSAGES } from '../src/core/v2/share/client.ts';
-import { createApp } from './index.ts';
+import { createApp, type AppOptions } from './index.ts';
 import type { ShareRow, ShareStore } from './share.ts';
 
 function memoryStore(): ShareStore & { rows: ShareRow[] } {
@@ -64,8 +64,8 @@ const linkParts = (url: string) => {
   return { id: parsed.pathname.split('/').pop()!, key: parsed.hash.slice(1) };
 };
 
-function servicesOn(db: CareVaultDbV2, shareStore: ShareStore | null = store) {
-  const app = createApp({ extractor: null, shareStore, now: () => clock, rateLimit: 1000, staticRoot: null });
+function servicesOn(db: CareVaultDbV2, shareStore: ShareStore | null = store, over: Partial<AppOptions> = {}) {
+  const app = createApp({ extractor: null, shareStore, now: () => clock, rateLimit: 1000, staticRoot: null, ...over });
   fetchVia = async (input, init) => app.request(String(input), init);
   return createRealServicesV2({ db, now: () => clock, fetch: fetchVia, origin: () => 'https://carevault.example', backupIterations: 1000 });
 }
@@ -97,6 +97,8 @@ describe('sharing a snapshot, end to end', () => {
     expect(link).not.toHaveProperty('revokeToken');
 
     const { id, key } = linkParts(link.url);
+    // An ordinary link: the page shows the passport straight away.
+    expect(await doctor.sharing.preview(id, key)).toEqual({ kind: 'passport', shared: { ...snapshot, reports: null } });
     expect(await doctor.sharing.open(id, key)).toEqual({ ...snapshot, reports: null });
     // What the server stores is the versioned payload, encrypted.
     const row = store.rows[0];
@@ -107,7 +109,7 @@ describe('sharing a snapshot, end to end', () => {
   it('a visit share carries the chosen reports, frozen and encrypted; the doctor opens them', async () => {
     const snapshot = await phone.passport.snapshot(IDS.ramesh, 'share');
     const reports = shareableReports(await phone.documents.list(IDS.ramesh)).map((d) => d.id);
-    const link = await phone.sharing.create(snapshot.id, 72, reports);
+    const link = await phone.sharing.create(snapshot.id, 24, reports);
     const { id, key } = linkParts(link.url);
     const opened = await doctor.sharing.open(id, key);
     expect(opened.passport).toEqual(snapshot.passport);
@@ -167,9 +169,16 @@ describe('sharing a snapshot, end to end', () => {
     expect(link).toMatchObject({ once: true, openedAt: null });
     expect((await phone.settings.get()).shareOpenOnce).toBe(true);
     const { id, key } = linkParts(link.url);
+    clock = new Date('2026-11-14T10:01:00.000Z');
+    // A chat app fetching the link for its preview card, and the doctor loading the page: neither uses it up.
+    expect(await doctor.sharing.preview(id, key)).toEqual({ kind: 'open_once', expiresAt: '2026-11-14T10:30:00.000Z' });
+    expect(await doctor.sharing.preview(id, key)).toEqual({ kind: 'open_once', expiresAt: '2026-11-14T10:30:00.000Z' });
+    expect((await phone.sharing.list(IDS.ramesh))[0].openedAt).toBeNull();
+    // View passport.
     clock = new Date('2026-11-14T10:03:00.000Z');
-    await doctor.sharing.open(id, key);
+    expect((await doctor.sharing.open(id, key)).id).toBe(snapshot.id);
     expect(await codeOf(doctor.sharing.open(id, key))).toBe('expired');
+    expect((await doctor.sharing.preview(id, key).catch((e: Error) => e)).message).toBe(MESSAGES.used);
     const [listed] = await phone.sharing.list(IDS.ramesh);
     expect(listed).toMatchObject({ id: link.id, once: true, openedAt: '2026-11-14T10:03:00.000Z' });
   });
@@ -191,11 +200,11 @@ describe('sharing a snapshot, end to end', () => {
     expect(await doctor.activity.list()).toEqual([]);
   });
 
-  it('lifetimes from 10 minutes to 7 days only', async () => {
+  it('lifetimes from 10 minutes to 1 day only', async () => {
     const snapshot = await phone.passport.snapshot(IDS.ramesh, 'share');
     expect((await phone.sharing.create(snapshot.id, 10 / 60)).expiresAt).toBe('2026-11-14T10:10:00.000Z');
-    for (const hours of [0, 0.1, 24 * 7 + 1, Number.NaN]) expect(await codeOf(phone.sharing.create(snapshot.id, hours)), String(hours)).toBe('unknown');
-    expect((await phone.sharing.create(snapshot.id, 24 * 7)).expiresAt).toBe('2026-11-21T10:00:00.000Z');
+    for (const hours of [0, 0.1, 25, 24 * 3, 24 * 7, Number.NaN]) expect(await codeOf(phone.sharing.create(snapshot.id, hours)), String(hours)).toBe('unknown');
+    expect((await phone.sharing.create(snapshot.id, 24)).expiresAt).toBe('2026-11-15T10:00:00.000Z');
     expect(await codeOf(phone.sharing.create('nope', 1))).toBe('not_found');
     expect(store.rows).toHaveLength(2);
   });
@@ -257,6 +266,15 @@ describe('sharing a snapshot, end to end', () => {
 
   it('no error message carries a status code', () => {
     for (const message of Object.values(MESSAGES)) expect(message).not.toMatch(/\d{3}/);
+  });
+
+  it('past the daily limit, the caregiver reads when to try again, in the server\'s words', async () => {
+    const limited = servicesOn(phoneDb, store, { sharesPerDay: 1 });
+    const snapshot = await limited.passport.snapshot(IDS.ramesh, 'share');
+    await limited.sharing.create(snapshot.id, 1);
+    const error = await limited.sharing.create(snapshot.id, 1).catch((e: ServiceError) => e);
+    expect(error).toMatchObject({ code: 'network', message: 'Too many links were made today. Please try again tomorrow.' });
+    expect(await phoneDb.shares.count()).toBe(1);
   });
 
   it('offline: a network error, and nothing is stored', async () => {

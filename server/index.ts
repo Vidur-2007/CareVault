@@ -4,7 +4,8 @@
 //                             with an optional backup copy tried when the first fails)
 //   POST   /api/ask/general  a general health question, no records -> a short answer (Gemini only)
 //   POST   /api/share        store an encrypted passport
-//   GET    /api/share/:id    fetch it
+//   GET    /api/share/:id    fetch it (an open-once link: only that it opens once)
+//   POST   /api/share/:id/open  View passport (uses up an open-once link)
 //   DELETE /api/share/:id    revoke it
 //   GET    /api/health       liveness, one cheap share-store query, and what AI this server offers
 //   POST   /api/ask/warm     start the open model if it is asleep (sends no records)
@@ -238,7 +239,7 @@ export function createApp(options: AppOptions): Hono {
     // The same budget as cloud reading, for record and general questions: they all cost money.
     budget: (c) => (!callerPages(address(c)) ? HOUR / 1000 : !allPages('all') ? DAY / 1000 : null),
   }));
-  app.route('/api/share', shareRoutes({ store: options.shareStore, now, allowCreate: () => allShares('all') }));
+  app.route('/api/share', shareRoutes({ store: options.shareStore, now, allowCreate: () => allShares('all'), callerKey: address }));
   app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
 
   if (options.staticRoot) {
