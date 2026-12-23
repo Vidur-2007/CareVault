@@ -1,8 +1,9 @@
 // @vitest-environment node
+import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_IMAGE_BYTES, SYSTEM_INSTRUCTION, userPrompt } from './extract.ts';
-import { createApp, limitsFromEnv, type AppOptions } from './index.ts';
-import { createSupabaseShareStore, hashToken, MAX_CIPHERTEXT_CHARS, type ShareRow, type SupabaseLike } from './share.ts';
+import { createApp, isPageAddress, limitsFromEnv, type AppOptions } from './index.ts';
+import { createSupabaseShareStore, hashToken, MAX_CIPHERTEXT_CHARS, shareRoutes, SHARES_PER_CALLER_PER_DAY, type ShareRow, type ShareStore, type SupabaseLike } from './share.ts';
 
 /** A stand-in for the Supabase client: just the query shapes share.ts uses, over an array. */
 function fakeSupabase(rows: ShareRow[] = [], { tracking = true } = {}) {
@@ -74,13 +75,13 @@ function fakeSupabase(rows: ShareRow[] = [], { tracking = true } = {}) {
 
 const CODE = 'a-long-test-code';
 
-function setup(over: Partial<AppOptions> = {}, tracking = true) {
+function setup(over: Partial<AppOptions> = {}, tracking = true, wrap: (store: ShareStore) => ShareStore = (s) => s) {
   const db = fakeSupabase([], { tracking });
   let time = new Date('2026-11-14T10:00:00.000Z');
   const app = createApp({
     extractor: null,
     accessCode: CODE,
-    shareStore: createSupabaseShareStore(db.client),
+    shareStore: wrap(createSupabaseShareStore(db.client, () => time.getTime())),
     now: () => time,
     rateLimit: 1000,
     staticRoot: null,
@@ -98,6 +99,16 @@ function setup(over: Partial<AppOptions> = {}, tracking = true) {
 const share = (expiresAt = '2026-11-14T18:00:00.000Z') => ({ ciphertext: 'Y2lwaGVydGV4dA', iv: 'aXZpdml2aXZpdml2', expiresAt });
 
 describe('share routes', () => {
+  it('each visitor can make at most the daily number of links, counted by the address the trusted proxy saw', async () => {
+    const { json } = setup({ trustedProxies: 1 });
+    const make = (ip: string) => json('POST', '/api/share', share(), { 'x-forwarded-for': ip });
+    for (let i = 0; i < SHARES_PER_CALLER_PER_DAY; i += 1) expect((await make('1.1.1.1')).status).toBe(201);
+    const over = await make('1.1.1.1');
+    expect(over.status).toBe(429);
+    expect(Number(over.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect((await make('2.2.2.2')).status).toBe(201);
+  });
+
   it('create stores ciphertext and a hash of the revoke token, never the token', async () => {
     const { json, db } = setup();
     const response = await json('POST', '/api/share', share());
@@ -128,18 +139,62 @@ describe('share routes', () => {
     expect(Object.keys(db.rows[0]).sort()).toEqual(['ciphertext', 'expires_at', 'id', 'iv', 'once', 'opened_at', 'revoke_token_hash', 'revoked']);
   });
 
-  it('an open-once link opens for the first person only', async () => {
-    const { json } = setup();
+  it('an open-once link opens for the first person who presses View passport only', async () => {
+    const { json, setTime } = setup();
     const created = await json('POST', '/api/share', { ...share(), once: true });
     expect(created.status).toBe(201);
     const { id, revokeToken, once } = (await created.json()) as { id: string; revokeToken: string; once: boolean };
     expect(once).toBe(true);
-    const [first, second] = await Promise.all([json('GET', `/api/share/${id}`), json('GET', `/api/share/${id}`)]);
+    const status = async () => (await json('GET', `/api/share/${id}/status`, undefined, { 'x-revoke-token': revokeToken })).json();
+    // Link previews (chat apps fetch the link) and loading the page only GET: they get no passport and use nothing up.
+    for (let i = 0; i < 3; i += 1) {
+      const looked = await json('GET', `/api/share/${id}`);
+      expect(looked.status).toBe(200);
+      expect(looked.headers.get('cache-control')).toBe('no-store');
+      expect(await looked.json()).toEqual({ once: true, expiresAt: '2026-11-14T18:00:00.000Z' });
+    }
+    expect(await status()).toMatchObject({ once: true, openedAt: null });
+    // Two people pressing View passport at once: one gets in.
+    setTime('2026-11-14T10:20:00.000Z');
+    const [first, second] = await Promise.all([json('POST', `/api/share/${id}/open`), json('POST', `/api/share/${id}/open`)]);
     expect([first.status, second.status].sort()).toEqual([200, 410]);
-    const third = await json('GET', `/api/share/${id}`);
-    expect(third.status).toBe(410);
-    expect(await third.json()).toEqual({ error: 'This link could be opened only once, and it has been opened.', reason: 'used' });
-    expect(await (await json('GET', `/api/share/${id}/status`, undefined, { 'x-revoke-token': revokeToken })).json()).toMatchObject({ once: true, openedAt: '2026-11-14T10:00:00.000Z' });
+    const opened = first.status === 200 ? first : second;
+    expect(opened.headers.get('cache-control')).toBe('no-store');
+    expect(await opened.json()).toEqual({ ciphertext: 'Y2lwaGVydGV4dA', iv: 'aXZpdml2aXZpdml2' });
+    for (const method of ['POST', 'GET']) {
+      const again = await json(method, method === 'POST' ? `/api/share/${id}/open` : `/api/share/${id}`);
+      expect(again.status).toBe(410);
+      expect(await again.json()).toEqual({ error: 'This link could be opened only once, and it has been opened.', reason: 'used' });
+    }
+    expect(await status()).toMatchObject({ once: true, openedAt: '2026-11-14T10:20:00.000Z' });
+  });
+
+  it('View passport on an ordinary link opens it as often as needed and records the first time', async () => {
+    const { json, setTime } = setup();
+    const { id, revokeToken } = (await (await json('POST', '/api/share', share())).json()) as { id: string; revokeToken: string };
+    setTime('2026-11-14T10:05:00.000Z');
+    for (let i = 0; i < 2; i += 1) {
+      const opened = await json('POST', `/api/share/${id}/open`);
+      expect(opened.status).toBe(200);
+      expect(await opened.json()).toEqual({ ciphertext: 'Y2lwaGVydGV4dA', iv: 'aXZpdml2aXZpdml2' });
+      setTime('2026-11-14T10:07:00.000Z');
+    }
+    expect(await (await json('GET', `/api/share/${id}/status`, undefined, { 'x-revoke-token': revokeToken })).json()).toMatchObject({ openedAt: '2026-11-14T10:05:00.000Z' });
+  });
+
+  it('View passport says why a link no longer opens: unknown, revoked or expired', async () => {
+    const { json, setTime } = setup();
+    expect((await json('POST', '/api/share/00000000-0000-4000-8000-999999999999/open')).status).toBe(404);
+    expect((await json('POST', '/api/share/not-a-uuid/open')).status).toBe(404);
+    const { id, revokeToken } = (await (await json('POST', '/api/share', { ...share(), once: true })).json()) as { id: string; revokeToken: string };
+    const later = (await (await json('POST', '/api/share', { ...share(), once: true })).json()) as { id: string };
+    await json('DELETE', `/api/share/${id}`, undefined, { 'x-revoke-token': revokeToken });
+    expect(await (await json('POST', `/api/share/${id}/open`)).json()).toMatchObject({ reason: 'revoked' });
+    expect(await (await json('GET', `/api/share/${id}`)).json()).toMatchObject({ reason: 'revoked' });
+    setTime('2026-11-14T18:00:00.000Z');
+    const expired = await json('POST', `/api/share/${later.id}/open`);
+    expect(expired.status).toBe(410);
+    expect(await expired.json()).toMatchObject({ reason: 'expired' });
   });
 
   it('a table made before open-once links: ordinary links still work, open-once is refused and health says so', async () => {
@@ -205,11 +260,16 @@ describe('share routes', () => {
     expect((await json('DELETE', '/api/share/00000000-0000-4000-8000-999999999999', undefined, { 'x-revoke-token': 'x' })).status).toBe(404);
   });
 
-  it('caps the expiry at seven days and rejects one in the past', async () => {
+  it('caps the expiry at one day and rejects one in the past', async () => {
     const { json, db } = setup();
-    const response = await json('POST', '/api/share', share('2027-01-01T00:00:00.000Z'));
-    expect(((await response.json()) as { expiresAt: string }).expiresAt).toBe('2026-11-21T10:00:00.000Z');
-    expect(db.rows[0].expires_at).toBe('2026-11-21T10:00:00.000Z');
+    // An app from before the one-day limit may still ask for three or seven days: it gets one.
+    for (const asked of ['2026-11-21T10:00:00.000Z', '2026-11-17T10:00:00.000Z', '2027-01-01T00:00:00.000Z']) {
+      const response = await json('POST', '/api/share', share(asked));
+      expect(response.status).toBe(201);
+      expect(((await response.json()) as { expiresAt: string }).expiresAt).toBe('2026-11-15T10:00:00.000Z');
+    }
+    expect(db.rows.map((r) => r.expires_at)).toEqual(Array(3).fill('2026-11-15T10:00:00.000Z'));
+    expect(((await (await json('POST', '/api/share', share('2026-11-15T10:00:00.000Z'))).json()) as { expiresAt: string }).expiresAt).toBe('2026-11-15T10:00:00.000Z');
     expect((await json('POST', '/api/share', share('2026-11-14T09:59:59.000Z'))).status).toBe(400);
   });
 
@@ -224,23 +284,98 @@ describe('share routes', () => {
     expect(db.rows).toHaveLength(1);
   });
 
-  it('deletes passports a week after they expired when a new link is made, and a failure there does not matter', async () => {
+  it('deletes passports once they expired when a new link is made', async () => {
     const { json, db, setTime } = setup();
     const { id } = (await (await json('POST', '/api/share', share())).json()) as { id: string };
-    setTime('2026-11-20T10:00:00.000Z');
-    await json('POST', '/api/share', share('2026-11-20T12:00:00.000Z'));
-    expect(db.rows).toHaveLength(2);
-    expect((await json('GET', `/api/share/${id}`)).status).toBe(410); // still says that it expired
-    setTime('2026-11-22T10:00:00.000Z');
-    await json('POST', '/api/share', share('2026-11-22T12:00:00.000Z'));
+    setTime('2026-11-14T18:00:00.000Z');
+    await json('POST', '/api/share', share('2026-11-14T20:00:00.000Z'));
+    expect(db.rows.map((r) => r.id)).toContain(id); // expires_at < now only: this one ends exactly now
+    setTime('2026-11-14T18:00:01.000Z');
+    await json('POST', '/api/share', share('2026-11-14T20:00:00.000Z'));
     expect(db.rows.map((r) => r.id)).not.toContain(id);
     expect(db.rows).toHaveLength(2);
+  });
+
+  it('deletes expired passports on its own, at most every ten minutes, with nobody making links', async () => {
+    const { json, db, app, setTime } = setup();
+    const { id } = (await (await json('POST', '/api/share', share('2026-11-14T10:30:00.000Z'))).json()) as { id: string };
+    // Someone opens a link after it ended: the row is deleted then and there, and the link is not found.
+    setTime('2026-11-14T10:31:00.000Z');
+    const response = await json('GET', `/api/share/${id}`);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: 'This link does not exist, or it has expired.' });
+    expect(db.rows).toHaveLength(0);
+
+    // The keep-alive job asks /api/health every ten minutes: that sweeps too, with no share request at all.
+    const second = (await (await json('POST', '/api/share', share('2026-11-14T10:45:00.000Z'))).json()) as { id: string };
+    await json('POST', '/api/share', share('2026-11-14T10:50:00.000Z'));
+    setTime('2026-11-14T10:46:00.000Z');
+    expect((await app.request('/api/health')).status).toBe(200);
+    expect(db.rows.map((r) => r.id)).not.toContain(second.id);
+    expect(db.rows).toHaveLength(1);
+    // Not more often than every ten minutes.
+    setTime('2026-11-14T10:51:00.000Z');
+    await app.request('/api/health');
+    expect(db.rows).toHaveLength(1);
+    setTime('2026-11-14T10:57:00.000Z');
+    await app.request('/api/health');
+    expect(db.rows).toHaveLength(0);
+  });
+
+  it('a failed sweep never fails a new link', async () => {
+    const { json } = setup({}, true, (store) => ({ ...store, prune: async () => { throw new Error('database is down'); } }));
+    expect((await json('POST', '/api/share', share())).status).toBe(201);
   });
 
   it('stops making links at the daily limit', async () => {
     const { json } = setup({ sharesPerDay: 1 });
     expect((await json('POST', '/api/share', share())).status).toBe(201);
     expect((await json('POST', '/api/share', share())).status).toBe(429);
+  });
+
+  it('limits the links one caller makes in a day, with a plain message and when to try again', async () => {
+    const db = fakeSupabase();
+    let time = new Date('2026-11-14T10:00:00.000Z');
+    const app = new Hono();
+    app.route('/api/share', shareRoutes({
+      store: createSupabaseShareStore(db.client, () => time.getTime()),
+      now: () => time,
+      callerKey: (c) => c.req.header('x-test-caller') ?? 'unknown',
+      perCallerPerDay: 2,
+    }));
+    const make = (caller: string, body: unknown = share()) =>
+      app.request('/api/share', { method: 'POST', headers: { 'content-type': 'application/json', 'x-test-caller': caller }, body: JSON.stringify(body) });
+    expect((await make('a')).status).toBe(201);
+    // A refused request does not count.
+    expect((await make('a', { ciphertext: 'abc' })).status).toBe(400);
+    time = new Date('2026-11-14T13:00:00.000Z');
+    expect((await make('a', share('2026-11-14T18:00:00.000Z'))).status).toBe(201);
+    const refused = await make('a', share('2026-11-14T18:00:00.000Z'));
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('retry-after')).toBe(String(21 * 3600));
+    expect(await refused.json()).toEqual({
+      error: 'You have made a lot of links today. You can make more in 21 hours. Links you already made still work.', reason: 'caller_limit',
+    });
+    expect(db.rows).toHaveLength(2);
+    // Someone else is not held back, and links already made still open.
+    expect((await make('b', share('2026-11-14T18:00:00.000Z'))).status).toBe(201);
+    expect((await app.request(`/api/share/${db.rows[0].id}`)).status).toBe(200);
+    time = new Date('2026-11-15T09:59:30.000Z');
+    const soon = await make('a', share('2026-11-15T12:00:00.000Z'));
+    expect(soon.headers.get('retry-after')).toBe('30');
+    expect(((await soon.json()) as { error: string }).error).toContain('in 1 minute.');
+    time = new Date('2026-11-15T10:00:00.000Z');
+    expect((await make('a', share('2026-11-15T12:00:00.000Z'))).status).toBe(201);
+  });
+
+  it('a caller may make 20 links a day by default', async () => {
+    expect(SHARES_PER_CALLER_PER_DAY).toBe(20);
+    const db = fakeSupabase();
+    const time = new Date('2026-11-14T10:00:00.000Z');
+    const app = shareRoutes({ store: createSupabaseShareStore(db.client, () => time.getTime()), now: () => time, callerKey: () => 'one' });
+    const make = () => app.request('/', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(share()) });
+    for (let i = 0; i < 20; i += 1) expect((await make()).status).toBe(201);
+    expect((await make()).status).toBe(429);
   });
 
   it('answers 500 without detail when the database fails, and 503 when sharing is not set up', async () => {
@@ -351,13 +486,13 @@ describe('health, rate limit and unknown routes', () => {
     const { app, db } = setup();
     const response = await app.request('/api/health');
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true, shareStore: true, cloudReading: false, assistant: false, assistantModel: null, aiSignIn: false, aiSignedIn: false, shareOpenOnce: true });
+    expect(await response.json()).toEqual({ ok: true, shareStore: true, cloudReading: false, assistant: false, assistantModel: null, assistantBackup: false, general: false, aiSignIn: false, aiSignedIn: false, shareOpenOnce: true });
     db.fail(true);
     const down = await app.request('/api/health');
     expect(down.status).toBe(200);
     expect(await down.json()).toMatchObject({ ok: true, shareStore: false });
     const bare = createApp({ extractor: async () => ({}), shareStore: null, accessCode: CODE, staticRoot: null });
-    expect(await (await bare.request('/api/health')).json()).toEqual({ ok: true, shareStore: false, cloudReading: true, assistant: false, assistantModel: null, aiSignIn: false, aiSignedIn: false, shareOpenOnce: false });
+    expect(await (await bare.request('/api/health')).json()).toEqual({ ok: true, shareStore: false, cloudReading: true, assistant: false, assistantModel: null, assistantBackup: false, general: false, aiSignIn: false, aiSignedIn: false, shareOpenOnce: false });
     const noCode = createApp({ extractor: async () => ({}), shareStore: null, staticRoot: null });
     expect(await (await noCode.request('/api/health')).json()).toMatchObject({ cloudReading: false });
   });
@@ -389,7 +524,17 @@ describe('health, rate limit and unknown routes', () => {
       const policy = headers.get('content-security-policy') ?? '';
       expect(policy).toContain("default-src 'self'");
       expect(policy).toContain("frame-ancestors 'none'");
-      expect(policy).not.toMatch(/'unsafe-eval'|script-src[^;]*'unsafe-inline'|\*/);
+      expect(policy).not.toMatch(/'unsafe-eval'|script-src[^;]*'unsafe-inline'/);
+      // No source may be a bare wildcard; subdomain wildcards only for model downloads.
+      const sources = policy.split(';').flatMap((d) => d.trim().split(/\s+/).slice(1));
+      expect(sources.filter((s) => s.includes('*')).sort()).toEqual(['https://*.hf.co', 'https://*.huggingface.co']);
+      for (const directive of policy.split(';').map((d) => d.trim()).filter((d) => !d.startsWith('connect-src'))) expect(directive).not.toContain('*');
+      // No frames, no Google sign-in; WebLLM may download its public model files and wasm.
+      expect(policy).toContain("frame-src 'none'");
+      expect(policy).not.toMatch(/google/);
+      expect(policy).toMatch(/connect-src 'self' data: blob: https:\/\/huggingface\.co https:\/\/\*\.huggingface\.co https:\/\/\*\.hf\.co https:\/\/raw\.githubusercontent\.com;/);
+      expect(policy).toContain("worker-src 'self' blob:");
+      expect(policy).toContain("script-src 'self' 'wasm-unsafe-eval';");
       expect(headers.get('x-content-type-options')).toBe('nosniff');
       expect(headers.get('referrer-policy')).toBe('no-referrer');
       expect(headers.get('strict-transport-security')).toContain('max-age=');
@@ -432,5 +577,42 @@ describe('static files', () => {
     expect(await header('/passport')).toEqual([200, 'no-cache']); // a client route gets the shell
     expect(await header('/assets/index-abc123.js')).toEqual([200, 'public, max-age=31536000, immutable']);
     expect((await app.request('/api/health')).headers.get('cache-control')).not.toBe('public, max-age=31536000, immutable');
+  });
+  it('a missing file is a 404, never the app shell; only page addresses fall back to index.html', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+    const { join, relative } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const dir = mkdtempSync(join(tmpdir(), 'cv-static-'));
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><title>CareVault</title>');
+    writeFileSync(join(dir, 'manifest.webmanifest'), '{}');
+    writeFileSync(join(dir, 'assets', 'index-new456.js'), 'console.log(2);');
+    const app = createApp({ extractor: null, shareStore: null, staticRoot: relative(process.cwd(), dir) });
+    const get = async (path: string) => {
+      const res = await app.request(path);
+      return { status: res.status, cache: res.headers.get('cache-control'), type: res.headers.get('content-type') ?? '', text: await res.text() };
+    };
+    // A page still open from the last deploy asks for a hashed file that is gone.
+    for (const path of ['/assets/index-old123.js', '/assets/index-old123.css', '/assets/nested/x', '/missing.png', '/ocr/eng.traineddata']) {
+      const res = await get(path);
+      expect(res.status, path).toBe(404);
+      expect(res.cache, path).toBe('no-store');
+      expect(res.text, path).not.toContain('<title>CareVault');
+    }
+    for (const path of ['/', '/passport', '/share/0b7c1d2e-aaaa-4bbb-8ccc-123456789abc', '/ask/']) {
+      const res = await get(path);
+      expect([res.status, res.cache], path).toEqual([200, 'no-cache']);
+      expect(res.type, path).toContain('text/html');
+      expect(res.text, path).toContain('<title>CareVault');
+    }
+    expect((await get('/manifest.webmanifest')).cache).toBe('no-cache');
+    expect((await get('/assets/index-new456.js')).cache).toBe('public, max-age=31536000, immutable');
+    // The API keeps its own JSON 404.
+    expect(await (await app.request('/api/missing.js')).json()).toEqual({ error: 'Not found.' });
+  });
+
+  it('tells page addresses from files', () => {
+    for (const page of ['/', '/passport', '/share/abc', '/ask/']) expect(isPageAddress(page), page).toBe(true);
+    for (const file of ['/assets/x', '/assets/a.js', '/sw.js', '/favicon.ico', '/icons/a.png']) expect(isPageAddress(file), file).toBe(false);
   });
 });

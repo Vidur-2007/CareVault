@@ -59,8 +59,8 @@ import { deidentify } from './ask/deidentify';
 import { callApi, errorFor } from './http';
 
 import { newestFirst, searchRecords } from './rules/search';
-import { downloadSnapshot, linkStatus, revokeLink, uploadShare } from './share/client';
-import { buildSharedReports, MAX_SHARE_CHARS, sealedChars, sharePayload, tooLargeMessage, validShareHours } from '../../contract/visitShare';
+import { downloadSnapshot, linkStatus, previewSnapshot, revokeLink, uploadShare } from './share/client';
+import { buildSharedReports, MAX_SHARE_CHARS, sealedChars, SHARE_HOURS_MESSAGE, sharePayload, tooLargeMessage, validShareHours } from '../../contract/visitShare';
 import { createTokenSource, type TokenSource } from '../gmail/token';
 import { downloadAttachment, findCandidates as findGmailCandidates, MESSAGES as GMAIL_MESSAGES } from './gmail/api';
 import { buildProposal, hasNothingToAsk, sameProposal, toPublic, type StoredProposal } from './rules/proposal';
@@ -1408,8 +1408,8 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     sharing: {
       create: guarded(async (snapshotId, hours, documentIds, createOptions) => {
         const snapshot = await need(repos.snapshots.get(snapshotId), 'passport');
-        // Between ten minutes and seven days. The server applies the same limits.
-        if (!validShareHours(hours)) throw new ServiceError('unknown', 'A link can last from 10 minutes to 7 days.');
+        // Between ten minutes and one day. The server applies the same limits.
+        if (!validShareHours(hours)) throw new ServiceError('unknown', SHARE_HOURS_MESSAGE);
         const once = createOptions?.once === true;
         const expiresAt = new Date(clock().getTime() + hours * 3_600_000).toISOString();
         // The reports are frozen now, with the passport; nothing is read again when the link opens.
@@ -1470,6 +1470,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         await repos.shares.put({ ...share, revoked: true });
       }),
 
+      preview: guarded((id, key) => previewSnapshot(id, key, fetcher)),
       open: guarded((id, key) => downloadSnapshot(id, key, fetcher)),
     },
 

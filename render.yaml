@@ -9,6 +9,9 @@
 # AI is on for every visitor (AI_PUBLIC=true), answered by the open model on Modal. Its cost is
 # bounded by the per-caller and daily limits (EXTRACT_PER_HOUR, EXTRACT_PER_DAY) and by the model
 # scaling to zero. To keep AI for some people only, remove AI_PUBLIC and set AI_ACCESS_CODE instead.
+# A second copy of the model on another Modal account (ASK_MODEL_BACKUP_*) answers when the first
+# fails or runs out of credit. Gemini (GEMINI_*) answers general health questions only, with no
+# records; cloud reading stays off unless CLOUD_READING=gemini.
 # .github/workflows/keepalive.yml pings the site every 10 minutes so the free plan does not sleep.
 services:
   - type: web
@@ -42,6 +45,23 @@ services:
       # Secrets: typed in Render's dashboard, never in this file.
       - key: ASK_MODEL_KEY
         sync: false
+      # The backup copy of the model, deployed by a teammate on their own Modal account (DEPLOY.md,
+      # "A backup model"). Both empty: no backup, and Ask works as before. Its model name is
+      # ASK_MODEL_NAME unless ASK_MODEL_BACKUP_NAME is set.
+      - key: ASK_MODEL_BACKUP_URL
+        sync: false
+      - key: ASK_MODEL_BACKUP_KEY
+        sync: false
+      # General health questions (POST /api/ask/general), with no records, answered by Gemini.
+      # Without the key they are off and the rest of the app works as before.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
+      # Cloud reading sends a photo of a record to Gemini, whose free tier may use content to
+      # improve Google's products: off here. Set to gemini only with a paid key.
+      - key: CLOUD_READING
+        value: "off"
       # Ask answers with the open model, for every visitor.
       - key: ASK_PROVIDER
         value: qwen

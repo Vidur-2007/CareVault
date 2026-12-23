@@ -558,6 +558,14 @@ export interface SharedPassport extends PassportSnapshot {
   reports: SharedReport[] | null;
 }
 
+/**
+ * What the /share/:id page finds before anything is opened: an ordinary link's passport at once,
+ * or, for a link that opens only once, just that, until the person presses View passport.
+ */
+export type SharePreview =
+  | { kind: 'passport'; shared: SharedPassport }
+  | { kind: 'open_once'; expiresAt: ISODateTime | null };
+
 /** The encrypted size of a share before it is made, against the server's limit. */
 export interface ShareSize {
   chars: number;

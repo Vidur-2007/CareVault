@@ -1,6 +1,6 @@
 // Share with a QR code (UI spec 4.11), bound to one snapshot: a visit share for a doctor. The patient
 // chooses the reports (the last 12 months to start with) and sees the encrypted size against the
-// server's limit, then how long the link lasts (10 minutes to 7 days, none chosen for them) and
+// server's limit, then how long the link lasts (10 minutes to 1 day, none chosen for them) and
 // whether it opens once only; then the QR of the link just made, its expiry, when it was opened,
 // Copy link, Turn off, and printing with that QR. The QR shown is the link chosen by id; the other
 // links listed are those of the same snapshot only.
@@ -138,7 +138,7 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
             {onceAvailable && (
               <Checkbox
                 label="Can be opened only once"
-                description="The first person to open it sees the passport. After that the link no longer opens, even before it expires."
+                description="The first person to press View passport on the link's page sees the passport. After that the link no longer opens, even before it expires. A preview of the link in a chat app does not use it up."
                 checked={once}
                 onChange={(e) => setOnce(e.target.checked)}
               />

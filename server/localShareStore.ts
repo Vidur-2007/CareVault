@@ -26,10 +26,13 @@ export function createLocalShareStore(path: string, now: () => Date = () => new 
     renameSync(temp, path);
   };
 
+  /** The rows still within their time at this moment. */
+  const unexpired = (rows: ShareRow[]) => rows.filter((r) => Date.parse(r.expires_at) > now().getTime());
+
   return {
     async create(row) {
       // Expired links are dropped as new ones are made, so the file stays small.
-      const rows = load().filter((r) => Date.parse(r.expires_at) > now().getTime());
+      const rows = unexpired(load());
       const id = randomUUID();
       rows.push({ once: false, ...row, id, revoked: false, opened_at: null });
       save(rows);
@@ -57,9 +60,16 @@ export function createLocalShareStore(path: string, now: () => Date = () => new 
       row.revoked = true;
       save(rows);
     },
+    async prune(before) {
+      const rows = load();
+      // As in Supabase: delete where expires_at < before.
+      const kept = rows.filter((r) => Date.parse(r.expires_at) >= Date.parse(before));
+      if (kept.length !== rows.length) save(kept);
+    },
     async ping() {
       try {
-        save(load());
+        // The health check writes the file anyway: expired links go with it.
+        save(unexpired(load()));
         return true;
       } catch {
         return false;

@@ -4,11 +4,11 @@
 // Error messages are written for the caregiver: no status codes in the text.
 import { z } from 'zod';
 import type * as L from '../../../contract/v1Data';
-import { ServiceError, type ISODateTime, type MealSlot, type Passport, type PassportSnapshot, type SharedPassport, type SharedReport, type Weekday } from '../../../contract/types';
+import { ServiceError, type ISODateTime, type MealSlot, type Passport, type PassportSnapshot, type SharedPassport, type SharePreview, type SharedReport, type Weekday } from '../../../contract/types';
 import { LINK_USED_MESSAGE, VISIT_SHARE_VERSION } from '../../../contract/visitShare';
 import { MEAL_SLOTS, WEEKDAYS } from '../../../contract/schedule';
 import { decryptJson, encryptJson, type Sealed } from '../../share/crypto';
-import { callApi, errorFor } from '../http';
+import { callApi, errorFor, tooMany } from '../http';
 
 type Fetcher = typeof fetch;
 
@@ -32,6 +32,8 @@ const call = (fetcher: Fetcher, path: string, init?: RequestInit) => callApi(fet
 const created = z.object({ id: z.string().min(1), revokeToken: z.string().min(1), expiresAt: z.string().optional(), once: z.boolean().optional() });
 const status = z.object({ openedAt: z.string().nullable(), once: z.boolean(), tracked: z.boolean() });
 const fetched = z.object({ ciphertext: z.string().min(1), iv: z.string().min(1) });
+/** An open-once link before View passport: no ciphertext yet. */
+const onceOnly = z.object({ once: z.literal(true), expiresAt: z.string().nullish() });
 
 const isoDate = z.string();
 const snapshotDocument = z.object({
@@ -161,6 +163,11 @@ export async function uploadShare(payload: unknown, expiresAt: ISODateTime, fetc
   if (response.status === 503) throw new ServiceError('not_configured', MESSAGES.notConfigured);
   if (response.status === 409) throw new ServiceError('not_configured', MESSAGES.onceUnavailable);
   if (response.status === 413) throw new ServiceError('unknown', MESSAGES.tooLarge);
+  if (response.status === 429) {
+    // The daily limits say when more links can be made: the server's own words, written for the caregiver.
+    const said = ((await response.json().catch(() => null)) as { error?: unknown } | null)?.error;
+    throw typeof said === 'string' && said && !/\d{3}/.test(said) ? new ServiceError('network', said) : tooMany('sharing');
+  }
   if (!response.ok) throw errorFor(response, 'sharing');
   const body = created.safeParse(await response.json().catch(() => null));
   if (!body.success) throw new ServiceError('unknown', MESSAGES.unreadable);
@@ -172,8 +179,8 @@ export async function uploadShare(payload: unknown, expiresAt: ISODateTime, fetc
 export const uploadSnapshot = (snapshot: PassportSnapshot, expiresAt: ISODateTime, fetcher: Fetcher) =>
   uploadShare({ v: PAYLOAD_VERSION, snapshot }, expiresAt, fetcher);
 
-export async function downloadSnapshot(id: string, key: string, fetcher: Fetcher): Promise<SharedPassport> {
-  const response = await call(fetcher, `/api/share/${encodeURIComponent(id)}`);
+/** The body of an answer from a link that can be opened, or the error saying why it cannot. */
+async function linkBody(response: Response): Promise<unknown> {
   if (response.status === 404) throw new ServiceError('not_found', MESSAGES.notFound);
   if (response.status === 410) {
     const reason = ((await response.json().catch(() => null)) as { reason?: string } | null)?.reason;
@@ -183,7 +190,28 @@ export async function downloadSnapshot(id: string, key: string, fetcher: Fetcher
   }
   if (response.status === 503) throw new ServiceError('not_configured', MESSAGES.notConfigured);
   if (!response.ok) throw errorFor(response, 'sharing');
-  const sealed = fetched.safeParse(await response.json().catch(() => null));
+  return response.json().catch(() => null);
+}
+
+/**
+ * What the share page shows first. An ordinary link: its passport. An open-once link: only that it
+ * is one; nothing is used up, so a link preview fetched by a chat app leaves it for the doctor.
+ */
+export async function previewSnapshot(id: string, key: string, fetcher: Fetcher): Promise<SharePreview> {
+  const body = await linkBody(await call(fetcher, `/api/share/${encodeURIComponent(id)}`));
+  const once = onceOnly.safeParse(body);
+  if (once.success) return { kind: 'open_once', expiresAt: once.data.expiresAt ?? null };
+  return { kind: 'passport', shared: await unseal(body, id, key) };
+}
+
+/** View passport: opens the link, and uses up an open-once link. */
+export async function downloadSnapshot(id: string, key: string, fetcher: Fetcher): Promise<SharedPassport> {
+  const response = await call(fetcher, `/api/share/${encodeURIComponent(id)}/open`, { method: 'POST' });
+  return unseal(await linkBody(response), id, key);
+}
+
+async function unseal(body: unknown, id: string, key: string): Promise<SharedPassport> {
+  const sealed = fetched.safeParse(body);
   if (!sealed.success) throw new ServiceError('unknown', MESSAGES.unreadable);
 
   let data: unknown;

@@ -1,22 +1,19 @@
-// Sections of Settings (UI spec 4.13): profiles, doctors, cloud reading, Gmail, older share links and
-// sample data. Backup is in BackupSection.tsx.
-import { CloudUpload, Link2Off, Mail, Pencil, Plus, RotateCcw, Stethoscope, Users } from 'lucide-react';
+// Sections of Settings (UI spec 4.13): profiles, doctors, cloud reading, older share links and sample
+// data. Backup is in BackupSection.tsx.
+import { CloudUpload, Link2Off, Pencil, Plus, RotateCcw, Stethoscope, Users } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link } from 'react-router';
 import type { Profile } from '../../../contract/types';
 import { Button } from '../../components/Button';
 import { ErrorPanel } from '../../components/ErrorPanel';
 import { Field } from '../../components/Field';
 import { Sheet } from '../../components/Sheet';
 import { Skeleton, SkeletonList } from '../../components/Skeleton';
-import { toServiceError } from '../../hooks/toServiceError';
-import { useCloudNotice, useProfile, useServices, useToast } from '../../hooks/useContexts';
+import { useProfile, useToast } from '../../hooks/useContexts';
 import { useServiceAction } from '../../hooks/useServiceAction';
 import { useServiceQuery } from '../../hooks/useServiceQuery';
 import { cx } from '../../lib/cx';
 import { ageFrom, formatLocalDateTime } from '../../lib/format';
-import { markGmailConnected, useGmailConnected } from '../../lib/gmailSession';
 import { isActive } from '../passport/shareLinks';
 import { CreateProfileForm } from '../welcome/CreateProfileForm';
 
@@ -190,51 +187,6 @@ export function CloudReadingSection() {
         <p className="mt-3 text-ink-2">Cloud reading is not set up on this server. Pages are read on this device, by a reader for printed English only; handwriting and other languages are typed in, and nothing is sent.</p>
       ) : (
         <Switch on={on} label="Send hard-to-read pages without asking" pending={set.pending} onFlip={() => void set.run(!on)} />
-      )}
-    </section>
-  );
-}
-
-// ---------- Gmail ----------
-
-export function GmailSection() {
-  const services = useServices();
-  const cloud = useCloudNotice();
-  const connected = useGmailConnected();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // gmail.connect runs straight from the tap, so the browser allows Google's window.
-  const connect = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await cloud.run('Connecting to Gmail', () => services.gmail.connect());
-      markGmailConnected();
-    } catch (err) {
-      setError(toServiceError(err).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <section aria-labelledby="gmail-settings-title">
-      <h2 id="gmail-settings-title" className={title}>
-        <Mail aria-hidden className="size-6 text-ink-3" />
-        Gmail
-      </h2>
-      <p className="mt-3 text-ink-2">
-        Finds report PDFs in your inbox when you ask, for this session only.
-      </p>
-      {error && <ErrorPanel className="mt-4" title="Gmail could not be connected" message={error} />}
-      {connected ? (
-        <p className="mt-4 flex flex-wrap items-center gap-2 text-ink">
-          <span className="font-semibold">Gmail connected for this session ·</span>
-          <Link to="/records/add?from=gmail" className="font-semibold text-teal underline underline-offset-2">Check for new reports</Link>
-        </p>
-      ) : (
-        <Button className="mt-4" variant="secondary" onClick={() => void connect()} loading={busy}>Connect Gmail for this session</Button>
       )}
     </section>
   );
