@@ -1,13 +1,15 @@
 // The CareVault server: two small APIs and the built app.
 //   POST   /api/extract      one image -> structured fields (Gemini)
-//   POST   /api/ask          a question and some of one person's records -> a short answer (Gemini, or Qwen: askModel.ts)
+//   POST   /api/ask          a question and some of one person's records -> a short answer (Gemini, or Qwen: askModel.ts,
+//                             with an optional backup copy tried when the first fails)
+//   POST   /api/ask/general  a general health question, no records -> a short answer (Gemini only)
 //   POST   /api/share        store an encrypted passport
 //   GET    /api/share/:id    fetch it
 //   DELETE /api/share/:id    revoke it
 //   GET    /api/health       liveness, one cheap share-store query, and what AI this server offers
 //   POST   /api/ask/warm     start the open model if it is asleep (sends no records)
 //   POST   /api/ai-session   sign in with the AI access code (AI_ACCESS_CODE); DELETE signs out
-//   everything else          the built app from dist/, with index.html as the fallback
+//   everything else          the built app from dist/; a page address gets index.html, a missing file 404
 import { pathToFileURL } from 'node:url';
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
@@ -15,7 +17,7 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context } from 'hono';
 import { deleteCookie, setCookie } from 'hono/cookie';
 import { AI_SESSION_COOKIE, AI_SESSION_HOURS, aiAvailable, createAiSignIn, sameSiteJson, signedIn } from './aiAccess.ts';
-import { askRoutes, type Answerer } from './ask.ts';
+import { askEndpoints, askRoutes, generalAnswererFromEnv, type Answerer, type AskEndpoint, type GeneralModel } from './ask.ts';
 import { answererFromEnv, type AskProvider } from './askModel.ts';
 import { extractRoutes, geminiExtractorFromEnv, MIN_ACCESS_CODE, type Extractor } from './extract.ts';
 import { createLocalShareStore, DEFAULT_LOCAL_SHARE_PATH } from './localShareStore.ts';
@@ -23,10 +25,17 @@ import { shareRoutes, supabaseShareStoreFromEnv, tracksOpening, type ShareStore 
 
 export interface AppOptions {
   extractor: Extractor | null;
-  /** Answers questions from records sent by the device. Absent or null: the assistant is off. */
-  answerer?: Answerer | null;
+  /**
+   * Answers questions from records sent by the device: one model, or several tried in turn (the
+   * open model, then its backup). Absent or null: the assistant is off.
+   */
+  answerer?: Answerer | readonly AskEndpoint[] | null;
   /** Which model answers, so the app can say where the question goes. */
   askProvider?: AskProvider;
+  /** The model's name, for a single answerer's route metadata. */
+  askModelName?: string | null;
+  /** General health questions with no records (Gemini). Absent or null: off. */
+  general?: GeneralModel | null;
   /** Starts the open model if it scaled to zero. */
   warmAsk?: (() => void) | null;
   /** AI for every visitor (AI_PUBLIC=true), with no code: the owner accepts the model's cost. */
@@ -94,17 +103,31 @@ function rateLimiter(limit: number, now: () => Date, windowMs = MINUTE) {
 }
 
 /**
- * The page may run this app's own code and its on-device reader (wasm), and talk to this server and,
- * for Gmail import, to Google. Nothing else: the page holds decrypted records.
+ * The page may run this app's own code and its on-device reader (wasm), and talk to this server.
+ * The on-device assistant (WebLLM on WebGPU) also downloads public
+ * model files; it sends nothing there. Nothing else: the page holds decrypted records.
  */
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client",
-  "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
+  // 'wasm-unsafe-eval': the on-device reader and WebLLM's model library are WebAssembly.
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  "connect-src 'self' data: blob: https://gmail.googleapis.com https://accounts.google.com/gsi/",
-  "frame-src https://accounts.google.com/gsi/",
+  [
+    "connect-src 'self' data: blob:",
+    // WebLLM's model weights, tokenizer and config: https://huggingface.co/mlc-ai/<model>/resolve/main/...
+    'https://huggingface.co',
+    // Hugging Face answers those with a redirect to its file CDN (cdn-lfs.huggingface.co,
+    // cdn-lfs-us-1.huggingface.co, and the Xet store at cas-bridge.xethub.hf.co).
+    'https://*.huggingface.co https://*.hf.co',
+    // WebLLM's prebuilt model libraries (model_lib, .wasm): its default appConfig fetches them
+    // from https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/.
+    'https://raw.githubusercontent.com',
+  ].join(' '),
+  // No frames at all. Kept explicit: without it frames would fall back to default-src 'self'.
+  "frame-src 'none'",
+  // The app's own workers (on-device reading, WebLLM's engine), including blob: workers made by libraries.
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
@@ -165,6 +188,10 @@ export function createApp(options: AppOptions): Hono {
       cloudReading: options.extractor !== null && aiAvailable(c, access),
       assistant: Boolean(options.answerer) && aiAvailable(c, access),
       assistantModel: options.answerer ? options.askProvider ?? null : null,
+      // A second copy of the open model answers when the first fails.
+      assistantBackup: askEndpoints(options.answerer ?? null).some((e) => e.endpoint === 'backup') && aiAvailable(c, access),
+      // General health questions, with no records (POST /api/ask/general).
+      general: Boolean(options.general) && aiAvailable(c, access),
       // Whether visitors type the AI access code, and whether this browser already has.
       aiSignIn: Boolean(access.signIn),
       aiSignedIn: signedIn(c, access),
@@ -202,10 +229,13 @@ export function createApp(options: AppOptions): Hono {
   }));
   app.route('/api/ask', askRoutes({
     answerer: options.answerer ?? null,
+    provider: options.askProvider ?? null,
+    model: options.askModelName ?? null,
+    general: options.general ?? null,
     warm: options.warmAsk ?? null,
     ...access,
     timeoutMs: options.askTimeoutMs,
-    // The same budget as cloud reading: both cost money, from the same key.
+    // The same budget as cloud reading, for record and general questions: they all cost money.
     budget: (c) => (!callerPages(address(c)) ? HOUR / 1000 : !allPages('all') ? DAY / 1000 : null),
   }));
   app.route('/api/share', shareRoutes({ store: options.shareStore, now, allowCreate: () => allShares('all') }));
@@ -220,10 +250,26 @@ export function createApp(options: AppOptions): Hono {
       c.res.headers.set('cache-control', staticCacheControl(new URL(c.req.url).pathname));
     });
     app.use('/*', serveStatic({ root: options.staticRoot }));
+    // A file that is not there is a 404, never the app shell: an old page asking for a hashed file
+    // from a previous deploy must fail loudly, not get HTML (and keep it for a year).
+    app.get('*', async (c, next) => {
+      if (!isPageAddress(new URL(c.req.url).pathname)) {
+        c.header('cache-control', 'no-store');
+        return c.text('Not found.', 404);
+      }
+      await next();
+    });
     // Client-side routes such as /share/<id> are served the app shell.
     app.get('*', serveStatic({ root: options.staticRoot, path: 'index.html' }));
   }
   return app;
+}
+
+/** A page of the app (/, /passport, /share/<id>), not a file: no /assets/ and no file extension. */
+export function isPageAddress(pathname: string): boolean {
+  if (pathname.startsWith('/assets/')) return false;
+  const last = pathname.slice(pathname.lastIndexOf('/') + 1);
+  return !last.includes('.');
 }
 
 /** How long a browser may keep a static file without asking again. */
@@ -251,6 +297,19 @@ export function limitsFromEnv(env: NodeJS.ProcessEnv): Pick<AppOptions, 'accessC
   };
 }
 
+/**
+ * Cloud reading (POST /api/extract) sends a photo of a record to Gemini, so it needs its own yes:
+ * CLOUD_READING=gemini turns it on, CLOUD_READING=off keeps it off. Unset, it follows the record
+ * assistant: on when Gemini already answers record questions (ASK_PROVIDER unset or gemini, as in
+ * local development), off with ASK_PROVIDER=qwen, where GEMINI_* is meant for general questions only.
+ */
+export function cloudReadingFromEnv(env: NodeJS.ProcessEnv): boolean {
+  const set = env.CLOUD_READING?.trim().toLowerCase();
+  if (set) return set === 'gemini';
+  const provider = env.ASK_PROVIDER?.trim().toLowerCase();
+  return !provider || provider === 'gemini';
+}
+
 /** Supabase when it is set up; otherwise the local file store if SHARE_STORE=local; otherwise none. */
 export function shareStoreFromEnv(env: NodeJS.ProcessEnv): { store: ShareStore | null; kind: 'supabase' | 'local' | null } {
   const supabase = supabaseShareStoreFromEnv(env);
@@ -260,17 +319,22 @@ export function shareStoreFromEnv(env: NodeJS.ProcessEnv): { store: ShareStore |
 }
 
 function start() {
-  const extractor = geminiExtractorFromEnv(process.env);
-  const { answerer, provider, timeoutMs: askTimeoutMs, warm: warmAsk } = answererFromEnv(process.env);
+  const cloudReading = cloudReadingFromEnv(process.env);
+  const extractor = cloudReading ? geminiExtractorFromEnv(process.env) : null;
+  const { answerer, provider, timeoutMs: askTimeoutMs, warm: warmAsk, backup, backupIgnored } = answererFromEnv(process.env);
+  const general = generalAnswererFromEnv(process.env);
   const { store: shareStore, kind } = shareStoreFromEnv(process.env);
   const limits = limitsFromEnv(process.env);
-  const app = createApp({ extractor, answerer, askProvider: provider, warmAsk, shareStore, ...limits, askTimeoutMs, staticRoot: './dist' });
+  const app = createApp({ extractor, answerer, askProvider: provider, warmAsk, general, shareStore, ...limits, askTimeoutMs, staticRoot: './dist' });
   const port = Number(process.env.PORT ?? 8787);
   serve({ fetch: app.fetch, port }, (info) => {
     console.log(`CareVault server listening on http://localhost:${info.port}`);
-    if (provider === 'qwen') console.log('The assistant uses the open model at ASK_MODEL_URL.');
-    if (!extractor) console.log(provider === 'qwen' ? 'Cloud reading is off: set GEMINI_API_KEY and GEMINI_MODEL.' : 'Cloud reading and the assistant are off: set GEMINI_API_KEY and GEMINI_MODEL.');
-    if (extractor || answerer) {
+    if (provider === 'qwen') console.log(backup ? 'The assistant uses the open model at ASK_MODEL_URL, and ASK_MODEL_BACKUP_URL when it fails.' : 'The assistant uses the open model at ASK_MODEL_URL.');
+    if (backupIgnored) console.log('The backup model is off: ASK_MODEL_BACKUP_URL needs ASK_MODEL_BACKUP_KEY and an https address.');
+    if (!answerer) console.log(provider === null && process.env.ASK_PROVIDER?.trim() ? 'The assistant is off: ASK_PROVIDER needs ASK_MODEL_URL, ASK_MODEL_KEY and ASK_MODEL_NAME.' : 'The assistant is off: set GEMINI_API_KEY and GEMINI_MODEL, or ASK_PROVIDER=qwen with ASK_MODEL_*.');
+    if (!extractor) console.log(cloudReading ? 'Cloud reading is off: set GEMINI_API_KEY and GEMINI_MODEL.' : 'Cloud reading is off (set CLOUD_READING=gemini to send hard-to-read pages to Gemini).');
+    console.log(general ? 'General questions go to Gemini, with no records.' : 'General questions are off: set GEMINI_API_KEY and GEMINI_MODEL.');
+    if (extractor || answerer || general) {
       if (limits.aiPublic) console.log('AI is on for every visitor (AI_PUBLIC=true). The limits below bound its cost.');
       else if (limits.aiSignInCode) console.log('AI is for visitors who sign in with AI_ACCESS_CODE.');
       else if (limits.localAi) console.log('AI access is limited to local browser requests.');

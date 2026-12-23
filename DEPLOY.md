@@ -6,6 +6,8 @@ CareVault can run for a judging period without a computer of yours staying on:
 | --- | --- | --- | --- | --- |
 | The site | Render, free plan | `render.yaml` | The built app and its small server (`server/index.ts`) | Free; it sleeps after about 15 idle minutes |
 | The AI model for Ask | Modal | `deploy/modal/ask_qwen.py` | Qwen 2.5 7B Instruct on vLLM, one L4 GPU | Nothing: it scales to zero 5 minutes after the last question |
+| A backup copy of that model (optional) | A teammate's own Modal account | the same file | The same model, tried when the first fails | Nothing when idle |
+| General health questions (optional) | Google's Gemini API, free tier | `server/ask.ts` | Gemini Flash, for questions with no records | Free within the free tier's limits |
 
 Records stay in each visitor's browser (IndexedDB). The site's server stores only encrypted share
 links. The model container stores only the model weights.
@@ -20,9 +22,11 @@ links. The model container stores only the model weights.
    to approve Render's access.
 2. Choose **New**, then **Blueprint**, pick the CareVault repository and the `main` branch, and
    choose **Apply**. Render reads `render.yaml` and creates the free web service `carevault`.
-3. Render asks for `ASK_MODEL_KEY`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Leave
+3. Render asks for `ASK_MODEL_KEY`, `ASK_MODEL_BACKUP_URL`, `ASK_MODEL_BACKUP_KEY`,
+   `GEMINI_API_KEY`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Leave
    `ASK_MODEL_KEY` empty until the model is deployed: AI stays off without it (see **AI on the
-   public site** below). Fill in the two
+   public site** below). The backup and Gemini values are optional: empty, they are simply off
+   (parts 3 and 4 below). Fill in the two
    Supabase values so share links survive restarts (see **Share links that last** below), or leave
    them empty to try the site first.
 4. The first build takes a few minutes. Render then shows the address, ending in `onrender.com`.
@@ -40,6 +44,12 @@ repository. If the service was made from the repository's address instead, eithe
 
 This repository uses the deploy hook: each merge to `main` reaches the live site a few minutes
 after CI passes, with no manual deploy.
+
+**Caching after a deploy.** Files under `/assets/` have a hash in their name and are kept by
+browsers for a year. `index.html`, the service worker (`sw.js`) and the manifest are checked on
+every load, so a new deploy is picked up at once. A request for a file that is not there, such as
+an old hashed file from the previous deploy, gets a 404, never the app page; only page addresses
+(`/`, `/passport`, `/share/<id>`, which have no file extension) get `index.html`.
 
 On the free plan the site sleeps when nobody uses it, and the first visit after that takes about a
 minute, unless the keep-alive below is on.
@@ -93,6 +103,9 @@ after deploying the model (part 2 below). Then `/api/health` shows `"assistant":
 - **Waiting:** the first question after the model has been idle takes a minute or two while its
   GPU starts. Opening Ask with AI on wakes it while the question is typed, and after 8 seconds the
   answer says "The AI assistant is starting up". The next answers take a few seconds.
+- **When the model fails:** with a backup set up (part 3), a question the first model cannot
+  answer goes to the backup. Without one, the answer is "The assistant could not answer", and
+  the app falls back to its rules and library.
 - **For some people only:** remove `AI_PUBLIC` and set `AI_ACCESS_CODE` (12+ characters). The AI
   offer then asks for the code once, and the server keeps that browser signed in for 12 hours. A
   gateway that signs visitors in and adds `EXTRACT_ACCESS_CODE` works too (see the README).
@@ -159,15 +172,111 @@ it passes, say so to the people using it. Every answer still goes through the de
 (advice withheld, links only from record ids), and emergencies and questions for the doctor never
 reach the model. Unset `ASK_PROVIDER` to go back to the rules and library alone.
 
+## 3. A backup model, on a teammate's own Modal account
+
+Modal's free monthly credit belongs to one account. When it runs out, or that app is stopped, the
+model answers 402, 403 or 429 and Ask stops working. A second copy of the same model on a
+teammate's own Modal account, with its own credit, keeps Ask answering. The server tries the
+first model, then, on a network error, any error status (402, 403 and 429 included), a timeout
+or a reply that is not the answer's JSON, the backup, once.
+
+**Timing.** The first model may be starting cold, which is why `ASK_MODEL_TIMEOUT_MS` is
+360000 (6 minutes) on Render. With a backup set up:
+
+- A first model that fails (no credit, stopped, an error) fails at once, and the backup gets
+  the rest of the 6 minutes.
+- A first model that is silent gets at most 60% of the time (3.6 minutes). After 10 seconds
+  without an answer the server wakes the backup (without records), so that by the time the
+  first is given up on, the backup has had minutes to start. The backup gets the remaining 40%.
+- Opening Ask with AI on wakes both.
+
+This was chosen over asking both models every question: that would spend both accounts' credit
+on every question and send the records to both. Here the backup sees records only when the
+first model did not answer.
+
+### What the teammate does, on their own computer and Modal account
+
+1. Create a free account at [modal.com](https://modal.com) with their own email.
+2. Clone the repository (or pull `main`), and in the project folder install Modal and log in:
+   ```sh
+   python3 -m venv .venv && .venv/bin/pip install modal
+   .venv/bin/modal setup
+   ```
+   `modal setup` opens the browser and stores **their** token on **their** computer
+   (`~/.modal.toml`). Check it is their workspace with `.venv/bin/modal profile current`.
+3. Deploy the model:
+   ```sh
+   PATH="$PWD/.venv/bin:$PATH" deploy/modal/deploy.sh qwen
+   ```
+   This creates the Modal secret `carevault-qwen-key` with a new random key in their workspace,
+   and writes that key to their git-ignored `.env` as `ASK_MODEL_KEY`. It prints an address
+   ending in `modal.run`.
+4. Check it: add `ASK_MODEL_URL=<that address>/v1` to their `.env`, then run
+   `PATH="$PWD/.venv/bin:$PATH" deploy/modal/deploy.sh warm` and wait for "The model is awake."
+5. Hand the two values to Chatur **privately**: the address with `/v1` at the end, and the key
+   (the line `ASK_MODEL_KEY=` in their `.env`). Use a one-time, expiring secret link, such as
+   Bitwarden Send (free) set to one view and one day, or read it out in person or on a call.
+   Never put the key in a group chat, an email thread, a GitHub issue, pull request or commit,
+   or a screenshot. The address alone is harmless; the key is what lets anyone use their credit.
+
+The model scales to zero, so it costs their account nothing while it is idle. To change the key
+later: `modal secret delete carevault-qwen-key`, run `deploy/modal/deploy.sh qwen` again, and
+hand over the new key the same way. To stop it: `modal app stop carevault-ask-qwen`.
+
+### What Chatur sets on Render
+
+In the service's **Environment** tab, add (both are `sync: false` in `render.yaml`, so they are
+typed only in the dashboard, never in the repository):
+
+| Name | Value |
+| --- | --- |
+| `ASK_MODEL_BACKUP_URL` | The teammate's address, ending in `modal.run/v1` |
+| `ASK_MODEL_BACKUP_KEY` | The teammate's key (secret) |
+| `ASK_MODEL_BACKUP_NAME` | Optional: only if their model has another name; default `ASK_MODEL_NAME` (`carevault-ask`) |
+
+Save; Render restarts the service. Then `/api/health` shows `"assistantBackup":true`. Each
+answer's `route` says which one answered (`"provider":"qwen"` or `"qwen-backup"`) and how each
+attempt went, never an address or a key. To remove the backup, delete the two values. A backup
+address that is not https, or without its key, is ignored, and the server's log says so.
+
+## 4. General health questions, with Gemini
+
+Ask can answer general questions that need no records ("What is paracetamol for?") through
+`POST /api/ask/general`. The device masks names, ids and phone numbers before sending, and the
+server refuses any request that carries records. Gemini is told to give general information from
+public sources (WHO, NHS, MedlinePlus), never a dose, never to start or stop a medicine and never
+a diagnosis, to say to ask a doctor or pharmacist, and to name the kind of source it relies on.
+The answer is JSON (`answer`, `sources`) with the reply's shape enforced, at temperature 0.
+
+1. Create a key at [Google AI Studio](https://aistudio.google.com) (free, no card).
+2. In the Render service's **Environment** tab, set `GEMINI_API_KEY` (secret). `render.yaml`
+   already sets `GEMINI_MODEL=gemini-3.8-flash`, the current Flash model with a free tier.
+   `GEMINI_GENERAL_MODEL` can name another model for general questions only.
+3. `/api/health` then shows `"general":true`. Without the key it shows `false`, the route answers
+   503 with `"code":"general_off"`, and the rest of Ask works as before, with the open model.
+
+**Why only masked general questions.** Content sent to the Gemini API's free tier may be used to
+improve Google's products. So with `ASK_PROVIDER=qwen`, Gemini gets only general questions with
+names, ids and numbers masked, and no records:
+
+- Questions about records stay on the open model (`ASK_PROVIDER=qwen`).
+- **Cloud reading** (`POST /api/extract`, sending a photo of a hard-to-read page) also uses
+  `GEMINI_*`, but stays off unless `CLOUD_READING=gemini` is set; `render.yaml` sets
+  `CLOUD_READING=off`. Turn it on only with a paid Gemini key, whose content is not used that way.
+- Without `ASK_PROVIDER` (local development with only `GEMINI_*`), Gemini answers record
+  questions too and cloud reading is on, as before; `CLOUD_READING=off` turns reading off there.
+
 ## What protects the records
 
 - **Opt-in first:** nothing goes to any model until the family turns on the assistant in Ask.
 - **Some questions never reach a model:** emergencies, questions for the doctor, questions asked
   back, and general questions answered from the library.
+- **General questions carry no records:** `/api/ask/general` accepts a question and nothing
+  else, masked on the device first.
 - **Only what's needed is sent:** the device sends only the few records that match the question.
   Every reply is checked on the device: advice is withheld, and links come only from record ids.
 - **The model endpoint is locked:** it refuses requests without the key. Only the CareVault
-  server holds the key, never the browser. The server sends to an https address only, or to
+  server holds the keys (the backup has its own), never the browser. The server sends to an https address only, or to
   http on this computer.
 - **Nothing is logged:** on the model container, vLLM's request logging and access log are off,
   and nothing is written to disk except the weights. The CareVault server never logs request
