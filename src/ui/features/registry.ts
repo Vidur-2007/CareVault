@@ -2,10 +2,12 @@
 // folder. To hide it without removing it: turn it off in Settings › Extra features, or list its id
 // in VITE_FEATURES_OFF (comma-separated) at build time.
 import { tourFeature } from './tour';
+import { agentsFeature } from './agents';
 import type { FeatureModule } from './types';
 import { visitPrep } from './visit-prep';
 
 export const FEATURES: FeatureModule[] = [
   tourFeature,
   visitPrep,
+  agentsFeature,
 ];
