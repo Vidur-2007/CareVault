@@ -70,7 +70,7 @@ describe('backup v2', () => {
     const backup = await exportBackupV2(source, 'correct horse 42', FAST);
     expect(backup.type).toBe(BACKUP_MIME_TYPE);
     const header = JSON.parse((await backup.text()).split('\n')[0]);
-    expect(header).toMatchObject({ format: 'carevault-backup', version: 2, kdf: 'PBKDF2-HMAC-SHA256', iterations: 1000 });
+    expect(header).toMatchObject({ format: 'carevault-backup', version: 3, kdf: 'PBKDF2-HMAC-SHA256', iterations: 1000 });
     expect(await backup.text()).not.toContain('Ramesh');
 
     const target = freshV2();
@@ -126,6 +126,21 @@ describe('backup v2', () => {
     expect(await codeOf(importBackupV2(freshV2(), asking(PBKDF2_ITERATIONS), 'pw'))).toBe('bad_passphrase');
   });
 
+  it('the header is bound to the ciphertext: a backup whose header was changed does not open', async () => {
+    const backup = await exportBackupV2(await populated(), 'pw', FAST);
+    const bytes = new Uint8Array(await backup.arrayBuffer());
+    const newline = bytes.indexOf(0x0a);
+    const header = JSON.parse(new TextDecoder().decode(bytes.subarray(0, newline)));
+    const body = bytes.subarray(newline + 1);
+    expect(header.version).toBe(3);
+    // The same fields, written differently; and the version lowered to one that was not bound.
+    const respaced = new Blob([JSON.stringify(header, null, 1).replace(/\n/g, ''), '\n', body]);
+    const lowered = new Blob([JSON.stringify({ ...header, version: 2 }), '\n', body]);
+    expect(await codeOf(importBackupV2(freshV2(), respaced, 'pw', FAST))).toBe('bad_passphrase');
+    expect(await codeOf(importBackupV2(freshV2(), lowered, 'pw', FAST))).toBe('bad_passphrase');
+    expect(await codeOf(importBackupV2(freshV2(), new Blob([bytes]), 'pw', FAST))).toBe('resolved');
+  });
+
   it('rejects an empty passphrase on export', async () => {
     expect(await codeOf(exportBackupV2(freshV2(), ''))).toBe('unknown');
   });
@@ -153,6 +168,20 @@ describe('restoring a v1 backup', () => {
     expect((await target.visits.get(V1_IDS.visit))!.questions).toHaveLength(2);
     // The v2-only tables are empty, not missing.
     expect(await target.healthEntries.all()).toEqual([]);
+  });
+
+  it('a backup made by the v2 app before its header was bound still restores', async () => {
+    // Version 2, exported by the app before this change (the sample profiles, an ECG file and a
+    // share link), with the passphrase 'old passphrase'.
+    const fs = (globalThis as unknown as { process: { getBuiltinModule(m: string): { readFileSync(p: string): Uint8Array } } }).process.getBuiltinModule('node:fs');
+    const backup = new Blob([fs.readFileSync('src/core/v2/backup/fixtures/v2-app-backup.cvbackup') as BlobPart]);
+    expect(JSON.parse((await backup.text()).split('\n')[0]).version).toBe(2);
+    const target = freshV2();
+    await importBackupV2(target, backup, 'old passphrase', FAST);
+    expect((await target.profiles.all()).map((p) => p.id)).toContain(IDS.ramesh);
+    expect(await (await target.files.get(IDS.documents.ecg))!.text()).toBe('%PDF-1.4 v2 ecg');
+    expect(await target.shares.get('v2-share')).toMatchObject({ profileId: IDS.ramesh, revokeToken: 'v2-token' });
+    expect(await target.settings.get('lastBackupAt')).toBe('2026-12-20T10:00:00.000Z');
   });
 
   it('lab results in a backup made before qualifiers were recorded restore as ordinary values', () => {
@@ -198,7 +227,7 @@ describe('refusals leave the device untouched', () => {
     const { repos, before } = await deviceWithData();
     expect(await codeOf(importBackupV2(repos, new Blob(['%PDF-1.4 not a backup']), 'pw'))).toBe('unsupported_file');
     expect(await codeOf(importBackupV2(repos, new Blob([]), 'pw'))).toBe('unsupported_file');
-    const future = JSON.stringify({ format: 'carevault-backup', version: 3, kdf: 'PBKDF2-HMAC-SHA256', iterations: 1000, salt: 'a'.repeat(22), iv: 'b'.repeat(16) });
+    const future = JSON.stringify({ format: 'carevault-backup', version: 4, kdf: 'PBKDF2-HMAC-SHA256', iterations: 1000, salt: 'a'.repeat(22), iv: 'b'.repeat(16) });
     expect(await codeOf(importBackupV2(repos, new Blob([future, '\n', 'xyz']), 'pw', FAST))).toBe('unsupported_file');
     expect(await dump(repos)).toEqual(before);
   });

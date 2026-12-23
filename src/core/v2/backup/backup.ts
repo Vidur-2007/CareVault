@@ -1,9 +1,11 @@
 // Encrypted backup, v2: every v2 table and every stored file in one passphrase-protected blob.
 //
 // Layout (unchanged from v1): one line of JSON (the header), a newline, then the AES-GCM
-// ciphertext. The key comes from the passphrase with PBKDF2-HMAC-SHA256.
+// ciphertext. The key comes from the passphrase with PBKDF2-HMAC-SHA256. From version 3 the
+// header line is the ciphertext's associated data, so it cannot be changed without the file
+// failing to decrypt; its payload is the same as version 2's.
 //
-// Import reads version 1 and version 2 backups. A version 1 payload is brought to v2 with the
+// Import reads versions 1, 2 and 3. A version 1 payload is brought to v2 with the
 // same migrateV1 the database upgrade uses. Nothing on the device changes unless the whole
 // backup decrypts, has the expected shape and every reference in it resolves; the
 // replacement is then one transaction.
@@ -19,7 +21,7 @@ import { BACKUP_TOO_LARGE, MAX_BACKUP_BYTES } from '../../../contract/review';
 import { TABLE_NAMES_V2, type StoredFile, type TableNameV2 } from '../db/schema';
 
 export const BACKUP_FORMAT = 'carevault-backup';
-export const BACKUP_VERSION = 2;
+export const BACKUP_VERSION = 3;
 // OWASP Password Storage Cheat Sheet: PBKDF2-HMAC-SHA256, 600,000 iterations.
 export const PBKDF2_ITERATIONS = 600_000;
 /**
@@ -35,7 +37,7 @@ export const LAST_BACKUP_KEY = 'lastBackupAt';
 
 const headerSchema = z.object({
   format: z.literal(BACKUP_FORMAT),
-  version: z.union([z.literal(1), z.literal(2)]),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   kdf: z.literal('PBKDF2-HMAC-SHA256'),
   iterations: z.number().int().positive(),
   salt: z.string().min(16),
@@ -125,7 +127,6 @@ export async function exportBackupV2(repos: ReposV2, passphrase: string, options
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const iterations = options.iterations ?? PBKDF2_ITERATIONS;
   const key = await deriveKey(passphrase, salt, iterations);
-  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(payload)));
 
   const header: Header = {
     format: BACKUP_FORMAT,
@@ -135,7 +136,9 @@ export async function exportBackupV2(repos: ReposV2, passphrase: string, options
     salt: toBase64Url(salt),
     iv: toBase64Url(iv),
   };
-  return new Blob([JSON.stringify(header), '\n', ciphertext], { type: BACKUP_MIME_TYPE });
+  const headerLine = new TextEncoder().encode(JSON.stringify(header));
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: headerLine }, key, new TextEncoder().encode(JSON.stringify(payload)));
+  return new Blob([headerLine, '\n', ciphertext], { type: BACKUP_MIME_TYPE });
 }
 
 /** The header line is a few hundred bytes; anything longer is not one. */
@@ -144,9 +147,9 @@ const HEADER_MAX_BYTES = 2048;
 const notABackup = () => new ServiceError('unsupported_file', 'This file is not a CareVault backup.');
 const unreadable = (why: string) => new ServiceError('unsupported_file', `This backup could not be read: ${why}`);
 
-/** Brings a decrypted payload of either version to v2 tables. */
-export function payloadToV2(version: 1 | 2, payload: unknown, options: BackupOptions = {}): { tables: DataTables; files: z.infer<typeof fileSchema>[]; exportedAt: string; readingRules: number } {
-  if (version === 2) {
+/** Brings a decrypted payload of any version to v2 tables. */
+export function payloadToV2(version: 1 | 2 | 3, payload: unknown, options: BackupOptions = {}): { tables: DataTables; files: z.infer<typeof fileSchema>[]; exportedAt: string; readingRules: number } {
+  if (version !== 1) {
     const parsed = payloadV2Schema.safeParse(payload);
     if (!parsed.success) throw unreadable('its contents are not complete.');
     const tables = parsed.data.tables as DataTables;
@@ -170,7 +173,7 @@ export function payloadToV2(version: 1 | 2, payload: unknown, options: BackupOpt
 }
 
 /**
- * Replaces everything on this device with the contents of a backup, version 1 or 2.
+ * Replaces everything on this device with the contents of a backup, version 1, 2 or 3.
  * Nothing changes unless the whole backup is valid; the replacement is one transaction.
  */
 export async function importBackupV2(repos: ReposV2, file: Blob, passphrase: string, options: BackupOptions = {}): Promise<void> {
@@ -196,7 +199,9 @@ export async function importBackupV2(repos: ReposV2, file: Blob, passphrase: str
   let text: string;
   try {
     const key = await deriveKey(passphrase, fromBase64Url(header.salt), header.iterations);
-    const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(header.iv) }, key, ciphertext);
+    // Versions 1 and 2 were written without the header bound to the ciphertext.
+    const bound = header.version >= 3 ? { additionalData: head.slice(0, newline) } : {};
+    const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(header.iv), ...bound }, key, ciphertext);
     text = new TextDecoder().decode(plaintext);
   } catch {
     // AES-GCM fails the same way for a wrong passphrase and for a damaged file.
