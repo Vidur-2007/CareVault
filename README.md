@@ -26,6 +26,7 @@ Collect a record → read it on the device → you check what matters
 - **Emergency card.** Name, age, blood group, emergency contact, allergies, medicines, conditions and doctors on one small card that opens without a connection. Its QR code, when there is one, opens the latest saved passport through an active share link.
 - **Record completeness.** Ten plain checks on what has been recorded (allergies, emergency contact, blood group, how often each medicine is taken, values waiting for a check, undated or unfiled records, a recent result, the next visit), each with a link to fix it.
 - **Compare prescriptions.** Any prescription beside the same doctor's previous one (or any other): medicines changed, added, no longer listed or the same, with exactly what changed. It shows what was printed and never changes the routine.
+- **Discharge mode.** A discharge summary's medicines beside the list before admission and, if a record lists them, the medicines given in hospital: what was started, stopped and changed. It never changes the routine.
 - **Medical journey.** Records, medicine changes, results from paper reports, saved passports and the next visit in one timeline by month; anything without a date is listed apart with the reason.
 - **Possible conflicts.** Places where two sources disagree: the same medicine recorded twice with different strengths, two doctors writing the same medicine differently, two values for one test on one day, or one report filed twice. Both sources are shown; you decide.
 - **Second-opinion package.** A printable summary for another doctor, with your question, the essentials, medicines, results, every prescription, and the reports you choose (their originals download one by one).
@@ -104,6 +105,15 @@ Nobody is locked out of their own records: "Forgot the passphrase?" on the lock 
 ### Privacy activity
 
 Settings › Privacy activity ("What left this device") lists each time something was sent off the device: Ask (how many records, to which model), cloud reading (how many page images), share links made (with their expiry and whether they open once) and opened, and Gmail imports. Failed requests are listed too, since what was sent may still have reached the server. The list is kept on the device only and holds the time, whose records and counts: never a medical value, a question, record text, a file name, a link key, a token or a code ([src/contract/activity.ts](src/contract/activity.ts) builds every entry from those fields alone). Deleting a person deletes their lines; the list can also be cleared.
+
+### Discharge mode
+
+A discharge summary with medicines on discharge has **Compare before, in hospital and after**. The screen puts three lists side by side:
+- **Before admission:** the medicine list as it was recorded just before the summary was added, rebuilt from the list's own history.
+- **In hospital:** optional; another record the family chooses, such as a medication chart.
+- **At discharge:** the summary's own medicines.
+
+Below them it lists what was started, stopped and changed (strength, frequency, form or instruction). Medicines are matched by their active ingredients, as in Compare prescriptions. The screen never changes the medicine list; its button leads to Review changes, where each difference is answered on its own.
 
 ### Medicine cautions
 

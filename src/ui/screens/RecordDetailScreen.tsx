@@ -284,6 +284,12 @@ export function RecordDetailScreen() {
             </section>
           )}
 
+          {isDischarge && (lines.data ?? []).length > 0 && (
+            <Button variant="secondary" className="self-start" to={`/records/${d.id}/discharge`}>
+              Compare before, in hospital and after
+            </Button>
+          )}
+
           {isPrescription && (allDocs.data ?? []).some((x) => x.kind === 'prescription' && x.id !== d.id) && (
             <Button variant="secondary" className="self-start" to={`/records/${d.id}/compare`}>
               {previousPrescription(d, allDocs.data ?? []) ? 'Compare with the previous prescription' : 'Compare with another prescription'}

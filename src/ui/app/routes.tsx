@@ -58,6 +58,7 @@ export const routes: RouteObject[] = [
           { path: '/passport/second-opinion', element: screen(() => import('../screens/SecondOpinionScreen'), (m) => m.SecondOpinionScreen) },
           { path: '/records/glossary', element: screen(() => import('../screens/GlossaryScreen'), (m) => m.GlossaryScreen) },
           { path: '/records/:id/compare', element: screen(() => import('../screens/ComparePrescriptionsScreen'), (m) => m.ComparePrescriptionsScreen) },
+          { path: '/records/:id/discharge', element: screen(() => import('../screens/DischargeScreen'), (m) => m.DischargeScreen) },
           { path: '/passport/results', element: screen(() => import('../screens/ResultsScreen'), (m) => m.ResultsScreen) },
           { path: '/passport/visit-brief', element: screen(() => import('../screens/VisitBriefScreen'), (m) => m.VisitBriefScreen) },
           { path: '/passport/emergency', element: screen(() => import('../screens/EmergencyCardScreen'), (m) => m.EmergencyCardScreen) },
