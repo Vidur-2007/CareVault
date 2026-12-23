@@ -98,3 +98,96 @@ describe('identity is taken out before Ask sends anything', () => {
     expect(sent('Grace has a fever. By the grace of the dose.', grace)).toBe(`${PATIENT} has a fever. By the grace of the dose.`);
   });
 });
+
+describe('identifiers in their other shapes', () => {
+  const { id, phone, birth, address } = REMOVED;
+
+  it('removes PAN numbers, labelled or not, and leaves a medicine called Pan alone', () => {
+    expect(sent('PAN: BQRPK4410M')).toBe(id);
+    expect(sent('pan no. bqrpk4410m on the claim')).toBe(`${id} on the claim`);
+    expect(sent('Form signed with AFZPK7190C today')).toBe(`Form signed with ${id} today`);
+    expect(sent('Pan 40 once daily, Pan-D 40 mg')).toBe('Pan 40 once daily, Pan-D 40 mg');
+  });
+
+  it('removes Aadhaar and ABHA numbers whole, with spaces, hyphens or none, and ABHA addresses', () => {
+    expect(sent('Card 3456-7890-1234 on the form')).toBe(`Card ${id} on the form`);
+    expect(sent('aadhaar no 345678901234')).toBe(id);
+    expect(sent('ABHA 12 3456 7890 1234 linked')).toBe(`${id} linked`);
+    expect(sent('Health card 12-3456-7890-1234')).toBe(`Health card ${id}`);
+    expect(sent('abha no 12345678901234')).toBe(id);
+    expect(sent('ABHA address: kamala.s@abdm')).toBe(id);
+    expect(sent('linked to kamala.s@sbx')).toBe(`linked to ${id}`);
+    // A landline with a four-digit code is a phone, not an Aadhaar number.
+    expect(sent('Clinic 0422 2345 6789')).toBe(`Clinic ${phone}`);
+  });
+
+  it('removes record numbers written loosely, as in a question', () => {
+    expect(sent('what is uhid no 44718')).toBe(`what is ${id}`);
+    expect(sent('ip no. 88123 kab mila')).toBe(`${id} kab mila`);
+    expect(sent('MRN# 334455')).toBe(id);
+  });
+
+  it('removes landlines in their Indian shapes', () => {
+    expect(sent('Clinic (080) 4123 4567')).toBe(`Clinic ${phone}`);
+    expect(sent('Home 0422-2345678')).toBe(`Home ${phone}`);
+    expect(sent('Office +91 80 4123 4567')).toBe(`Office ${phone}`);
+    expect(sent('Desk 040 2345 6789')).toBe(`Desk ${phone}`);
+  });
+
+  it('removes dates of birth however they are written, keeping the age and the dates of visits', () => {
+    expect(sent('DOB 12-Mar-55')).toBe(birth);
+    expect(sent('her date of birth was 5th Aug 1958')).toBe(`her ${birth}`);
+    expect(sent('Age/DOB: 68 Yrs / 05 Aug 1958')).toBe(`Age/DOB: 68 Yrs / ${birth}`);
+    expect(sent('born on 3rd March 1950')).toBe(birth);
+    expect(sent('d.o.b-12/03/55')).toBe(birth);
+    expect(sent('Report date: 12-Mar-2026. Next review 18-11-2026, Monday')).toBe('Report date: 12-Mar-2026. Next review 18-11-2026, Monday');
+  });
+
+  it('removes the rest of an address line, Indian house numbers and PIN codes', () => {
+    expect(sent('Door No 5, Pillaiyar Koil Street, Mylapore, Chennai 600004. Seen today.')).toBe(`${address}. Seen today.`);
+    expect(sent('12 Station Road, Ramapuram')).toBe(address);
+    expect(sent('H.No. 8-2-293/82/A, Road No 12, Banjara Hills')).toBe(address);
+    expect(sent('#12, 3rd Main, Jayanagar')).toBe(address);
+    expect(sent('3-6-145, Himayatnagar')).toBe(address);
+    // Three numbers with two digits last may be a date: left alone.
+    expect(sent('Seen 7-1-25, Monday')).toBe('Seen 7-1-25, Monday');
+    expect(sent('Flat 4C, Sea View Apartments, Worli - 400018')).toBe(address);
+    expect(sent('Native place Ramapuram, Erode - 638001')).toBe(`Native place Ramapuram, Erode - ${address}`);
+    const kept = 'Take 1-0-1 for 5 days. Rx #12 refill. Platelets 250000 /cumm. WBC 7800, Platelets - 250000.';
+    expect(sent(kept)).toBe(kept);
+  });
+
+  it('replaces cities not on the list by where they stand, and hospitals known by their letters', () => {
+    expect(sent('He lives in Erode with his son')).toBe('He lives in City 1 with his son');
+    expect(sent('They moved from Guntur to Ongole in 2019')).toBe('They moved from City 1 to City 2 in 2019');
+    expect(sent('Seen at Apollo Hospitals Karaikudi on 2 March')).toBe('Seen at Hospital 1 City 1 on 2 March');
+    expect(sent('Treated at AIIMS Delhi, then admitted at NIMHANS')).toBe('Treated at Hospital 1 City 1, then admitted at Hospital 2');
+    const kept = 'Admitted in ICU. Referred to ENT. Referred to Cardiology. Switched from Metformin to Glycomet. Went to Pharmacy.';
+    expect(sent(kept)).toBe(kept);
+  });
+
+  it('takes a lab or clinic named after a doctor for a place, and keeps the doctor', () => {
+    const out = deidentify('', [chunk('d1', 'Tested at Dr Batra Labs, seen by Dr Mehta')], WHO);
+    expect(out.records[0].text).toBe('Tested at Hospital 1, seen by Dr Mehta');
+    expect(out.restore('Hospital 1')).toBe('Dr Batra Labs');
+  });
+
+  it('masks anyone else named with a title or in a field for a name, and puts them back', () => {
+    const out = deidentify('', [chunk('d1', "Mr. Kapoor and Mrs D'Souza came. Attendant: Ravi Kumar")], WHO);
+    expect(out.records[0].text).toBe('Mr. Person 1 and Mrs Person 2 came. Attendant: Person 3');
+    expect(out.restore('Person 1 and Person 3')).toBe('Kapoor and Ravi Kumar');
+    expect(out.masked).toEqual({ name: 3 });
+    const kept = 'MR Grade 2, MS mild. Master Health Checkup. Father: HTN. Drug name: Metformin. Referred by Self.';
+    expect(sent(kept)).toBe(kept);
+  });
+
+  it('reads a name that is also a word as a name only where it reads as one', () => {
+    const will = { name: 'Will Thomas' };
+    expect(sent('Will review in 3 months. WILL REVIEW AFTER 3 MONTHS.', will)).toBe('Will review in 3 months. WILL REVIEW AFTER 3 MONTHS.');
+    expect(sent('Will has a fever. Ask Will about it.', will)).toBe(`${PATIENT} has a fever. Ask ${PATIENT} about it.`);
+    expect(sent('THOMAS, WILL. Mr. Will came.', will)).toBe(`${PATIENT}, ${PATIENT}. Mr. ${PATIENT} came.`);
+    expect(sent("Name: Will. Will's sugar is high.", will)).toBe(`Name: ${PATIENT}. ${PATIENT}'s sugar is high.`);
+    const may = { name: 'May Fernandes' };
+    expect(sent('May cause drowsiness. May has a cough.', may)).toBe(`May cause drowsiness. ${PATIENT} has a cough.`);
+  });
+});

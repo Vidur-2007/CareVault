@@ -1,9 +1,9 @@
 {
   "command": "npx tsx scripts/eval.ts",
-  "date": "2026-12-22",
-  "commit": "3908872",
+  "date": "2026-12-23",
+  "commit": "7eaef84",
   "dirty": false,
-  "ms": 225,
+  "ms": 259,
   "routing": {
     "total": 188,
     "accuracy": {
@@ -410,14 +410,14 @@
     "spans": 198,
     "recallByKind": {
       "address": {
-        "n": 16,
+        "n": 20,
         "of": 20,
-        "pct": 80
+        "pct": 100
       },
       "birth": {
-        "n": 11,
+        "n": 13,
         "of": 13,
-        "pct": 84.6
+        "pct": 100
       },
       "doctor": {
         "n": 4,
@@ -430,9 +430,9 @@
         "pct": 100
       },
       "id": {
-        "n": 34,
+        "n": 44,
         "of": 44,
-        "pct": 77.3
+        "pct": 100
       },
       "name": {
         "n": 40,
@@ -440,19 +440,19 @@
         "pct": 100
       },
       "name-unknown": {
-        "n": 0,
+        "n": 4,
         "of": 6,
-        "pct": 0
+        "pct": 66.7
       },
       "phone": {
-        "n": 27,
+        "n": 28,
         "of": 28,
-        "pct": 96.4
+        "pct": 100
       },
       "place": {
-        "n": 24,
+        "n": 29,
         "of": 29,
-        "pct": 82.8
+        "pct": 100
       },
       "relative": {
         "n": 4,
@@ -472,19 +472,19 @@
         "pct": 100
       },
       "address/street": {
-        "n": 8,
+        "n": 12,
         "of": 12,
-        "pct": 66.7
+        "pct": 100
       },
       "birth/combined-field": {
-        "n": 0,
+        "n": 1,
         "of": 1,
-        "pct": 0
+        "pct": 100
       },
       "birth/labelled": {
-        "n": 11,
+        "n": 12,
         "of": 12,
-        "pct": 91.7
+        "pct": 100
       },
       "doctor/not-saved": {
         "n": 2,
@@ -502,14 +502,14 @@
         "pct": 100
       },
       "id/aadhaar": {
-        "n": 10,
+        "n": 11,
         "of": 11,
-        "pct": 90.9
+        "pct": 100
       },
       "id/abha": {
-        "n": 4,
+        "n": 6,
         "of": 6,
-        "pct": 66.7
+        "pct": 100
       },
       "id/bill-policy": {
         "n": 4,
@@ -527,14 +527,14 @@
         "pct": 100
       },
       "id/mrn": {
-        "n": 5,
+        "n": 6,
         "of": 6,
-        "pct": 83.3
+        "pct": 100
       },
       "id/pan": {
-        "n": 0,
+        "n": 6,
         "of": 6,
-        "pct": 0
+        "pct": 100
       },
       "id/patient-id": {
         "n": 1,
@@ -552,14 +552,14 @@
         "pct": 100
       },
       "name-unknown/plain": {
-        "n": 0,
+        "n": 1,
         "of": 3,
-        "pct": 0
+        "pct": 33.3
       },
       "name-unknown/titled": {
-        "n": 0,
+        "n": 3,
         "of": 3,
-        "pct": 0
+        "pct": 100
       },
       "name/caregiver": {
         "n": 9,
@@ -587,9 +587,9 @@
         "pct": 100
       },
       "phone/landline": {
-        "n": 5,
+        "n": 6,
         "of": 6,
-        "pct": 83.3
+        "pct": 100
       },
       "phone/other-intl": {
         "n": 1,
@@ -607,9 +607,9 @@
         "pct": 100
       },
       "place/city-unlisted": {
-        "n": 0,
+        "n": 3,
         "of": 3,
-        "pct": 0
+        "pct": 100
       },
       "place/facility-known": {
         "n": 5,
@@ -617,9 +617,9 @@
         "pct": 100
       },
       "place/facility-unknown": {
-        "n": 7,
+        "n": 9,
         "of": 9,
-        "pct": 77.8
+        "pct": 100
       },
       "relative/relative": {
         "n": 4,
@@ -628,311 +628,17 @@
       }
     },
     "recallInScope": {
-      "n": 170,
+      "n": 192,
       "of": 192,
-      "pct": 88.5
+      "pct": 100
     },
     "hardNegatives": {
-      "n": 90,
+      "n": 91,
       "of": 91,
-      "pct": 98.9
+      "pct": 100
     },
-    "precision": 99.4,
+    "precision": 100,
     "missed": [
-      {
-        "id": "mask-009",
-        "mode": "record",
-        "kind": "id",
-        "sub": "aadhaar",
-        "input": "Govt ID 1234-5678-9012 seen",
-        "span": "1234-5678-9012",
-        "output": "Govt ID 1234-5678-9012 seen",
-        "leaked": [
-          "1234-5678-9012",
-          "1234",
-          "5678",
-          "9012"
-        ]
-      },
-      {
-        "id": "mask-011",
-        "mode": "record",
-        "kind": "id",
-        "sub": "pan",
-        "input": "PAN: ABCPE1234K",
-        "span": "ABCPE1234K",
-        "output": "PAN: ABCPE1234K",
-        "leaked": [
-          "ABCPE1234K"
-        ]
-      },
-      {
-        "id": "mask-012",
-        "mode": "question",
-        "kind": "id",
-        "sub": "pan",
-        "input": "his PAN card AAKPI4567L is on the insurance form",
-        "span": "AAKPI4567L",
-        "output": "his PAN card AAKPI4567L is on the insurance form",
-        "leaked": [
-          "AAKPI4567L"
-        ]
-      },
-      {
-        "id": "mask-013",
-        "mode": "record",
-        "kind": "id",
-        "sub": "pan",
-        "input": "PAN No. BNZPM2501F",
-        "span": "BNZPM2501F",
-        "output": "PAN No. BNZPM2501F",
-        "leaked": [
-          "BNZPM2501F"
-        ]
-      },
-      {
-        "id": "mask-014",
-        "mode": "record",
-        "kind": "id",
-        "sub": "pan",
-        "input": "Income tax PAN - CQRPS7788D",
-        "span": "CQRPS7788D",
-        "output": "Income tax PAN - CQRPS7788D",
-        "leaked": [
-          "CQRPS7788D"
-        ]
-      },
-      {
-        "id": "mask-015",
-        "mode": "record",
-        "kind": "id",
-        "sub": "pan",
-        "input": "Claim form signed, PAN DKLPR9031M attached",
-        "span": "DKLPR9031M",
-        "output": "Claim form signed, PAN DKLPR9031M attached",
-        "leaked": [
-          "DKLPR9031M"
-        ]
-      },
-      {
-        "id": "mask-033",
-        "mode": "question",
-        "kind": "id",
-        "sub": "mrn",
-        "input": "mrn no 7788123 kya hota hai",
-        "span": "7788123",
-        "output": "mrn no 7788123 kya hota hai",
-        "leaked": [
-          "7788123"
-        ]
-      },
-      {
-        "id": "mask-037",
-        "mode": "question",
-        "kind": "id",
-        "sub": "abha",
-        "input": "his abha 91 4512 7788 3301 is linked, what is abha",
-        "span": "91 4512 7788 3301",
-        "output": "his [ID removed] 3301 is linked, what is abha",
-        "leaked": [
-          "3301"
-        ]
-      },
-      {
-        "id": "mask-038",
-        "mode": "record",
-        "kind": "id",
-        "sub": "abha",
-        "input": "Health ID 91-4512-7788-3301 on the card",
-        "span": "91-4512-7788-3301",
-        "output": "Health ID 91-4512-7788-3301 on the card",
-        "leaked": [
-          "91-4512-7788-3301",
-          "4512",
-          "7788",
-          "3301"
-        ]
-      },
-      {
-        "id": "mask-046",
-        "mode": "record",
-        "kind": "phone",
-        "sub": "landline",
-        "input": "Clinic (044) 2811 2233",
-        "span": "(044) 2811 2233",
-        "output": "Clinic (044) 2811 2233",
-        "leaked": [
-          "(044) 2811 2233",
-          "044",
-          "2811",
-          "2233"
-        ]
-      },
-      {
-        "id": "mask-074",
-        "mode": "question",
-        "kind": "birth",
-        "sub": "labelled",
-        "input": "her date of birth is 02.07.1958",
-        "span": "02.07.1958",
-        "output": "her date of birth is 02.07.1958",
-        "leaked": [
-          "02.07.1958",
-          "1958"
-        ]
-      },
-      {
-        "id": "mask-076",
-        "mode": "record",
-        "kind": "birth",
-        "sub": "combined-field",
-        "input": "Age/DOB: 71 Y / 12-Mar-1955",
-        "span": "12-Mar-1955",
-        "output": "Age/DOB: 71 Y / 12-Mar-1955",
-        "leaked": [
-          "12-Mar-1955",
-          "1955",
-          "Mar-1955"
-        ]
-      },
-      {
-        "id": "mask-079",
-        "mode": "record",
-        "kind": "address",
-        "sub": "street",
-        "input": "12 Gandhi Road, Mylapore",
-        "span": "12 Gandhi Road, Mylapore",
-        "output": "[address removed], Mylapore",
-        "leaked": [
-          "Mylapore"
-        ]
-      },
-      {
-        "id": "mask-085",
-        "mode": "record",
-        "kind": "address",
-        "sub": "street",
-        "input": "221B Baker Street, Marylebone",
-        "span": "221B Baker Street, Marylebone",
-        "output": "[address removed], Marylebone",
-        "leaked": [
-          "Marylebone"
-        ]
-      },
-      {
-        "id": "mask-089",
-        "mode": "record",
-        "kind": "address",
-        "sub": "street",
-        "input": "H.No 3-4-567, Barkatpura, Hyderabad 500027",
-        "span": "H.No 3-4-567, Barkatpura, Hyderabad 500027",
-        "output": "H.No 3-4-567, Barkatpura, City 1",
-        "leaked": [
-          "3-4-567",
-          "Barkatpura"
-        ]
-      },
-      {
-        "id": "mask-091",
-        "mode": "record",
-        "kind": "address",
-        "sub": "street",
-        "input": "Lives at 3rd Floor, 12 Linking Road, Bandra",
-        "span": "12 Linking Road, Bandra",
-        "output": "Lives at 3rd Floor, [address removed], Bandra",
-        "leaked": [
-          "Bandra"
-        ]
-      },
-      {
-        "id": "mask-102",
-        "mode": "record",
-        "kind": "place",
-        "sub": "city-unlisted",
-        "input": "lives in Tirunelveli",
-        "span": "Tirunelveli",
-        "output": "lives in Tirunelveli",
-        "leaked": [
-          "Tirunelveli"
-        ]
-      },
-      {
-        "id": "mask-103",
-        "mode": "record",
-        "kind": "place",
-        "sub": "facility-unknown",
-        "input": "Treated at CMC Vellore",
-        "span": "CMC",
-        "output": "Treated at CMC City 1",
-        "leaked": [
-          "CMC"
-        ]
-      },
-      {
-        "id": "mask-106",
-        "mode": "record",
-        "kind": "place",
-        "sub": "facility-unknown",
-        "input": "Tested at Dr Lal PathLabs",
-        "span": "Dr Lal PathLabs",
-        "output": "Tested at Dr Lal PathLabs",
-        "leaked": [
-          "Dr Lal PathLabs",
-          "Lal",
-          "PathLabs"
-        ]
-      },
-      {
-        "id": "mask-109",
-        "mode": "record",
-        "kind": "place",
-        "sub": "city-unlisted",
-        "input": "Family moved from Nellore to Hosur",
-        "span": "Nellore",
-        "output": "Family moved from Nellore to Hosur",
-        "leaked": [
-          "Nellore"
-        ]
-      },
-      {
-        "id": "mask-109",
-        "mode": "record",
-        "kind": "place",
-        "sub": "city-unlisted",
-        "input": "Family moved from Nellore to Hosur",
-        "span": "Hosur",
-        "output": "Family moved from Nellore to Hosur",
-        "leaked": [
-          "Hosur"
-        ]
-      },
-      {
-        "id": "mask-139",
-        "mode": "question",
-        "kind": "name-unknown",
-        "sub": "titled",
-        "input": "my neighbour Mr. Sharma has the same tablets, what is a statin",
-        "span": "Mr. Sharma",
-        "output": "my neighbour Mr. Sharma has the same tablets, what is a statin",
-        "leaked": [
-          "Mr. Sharma",
-          "Sharma"
-        ]
-      },
-      {
-        "id": "mask-140",
-        "mode": "record",
-        "kind": "name-unknown",
-        "sub": "titled",
-        "input": "Referred by Smt. Radha Krishnan",
-        "span": "Smt. Radha Krishnan",
-        "output": "Referred by Smt. Radha Krishnan",
-        "leaked": [
-          "Smt. Radha Krishnan",
-          "Radha",
-          "Krishnan"
-        ]
-      },
       {
         "id": "mask-141",
         "mode": "question",
@@ -948,20 +654,6 @@
         ]
       },
       {
-        "id": "mask-142",
-        "mode": "record",
-        "kind": "name-unknown",
-        "sub": "plain",
-        "input": "Witness: Sunita Reddy",
-        "span": "Sunita Reddy",
-        "output": "Witness: Sunita Reddy",
-        "leaked": [
-          "Sunita Reddy",
-          "Sunita",
-          "Reddy"
-        ]
-      },
-      {
         "id": "mask-143",
         "mode": "question",
         "kind": "name-unknown",
@@ -972,42 +664,9 @@
         "leaked": [
           "Priyanka"
         ]
-      },
-      {
-        "id": "mask-144",
-        "mode": "record",
-        "kind": "name-unknown",
-        "sub": "titled",
-        "input": "Mrs. Fernandes accompanied the patient",
-        "span": "Mrs. Fernandes",
-        "output": "Mrs. Fernandes accompanied the patient",
-        "leaked": [
-          "Mrs. Fernandes",
-          "Fernandes"
-        ]
-      },
-      {
-        "id": "mask-151",
-        "mode": "record",
-        "kind": "id",
-        "sub": "pan",
-        "input": "PAN ABCPE1234K, Policy No. 2211/445566/00",
-        "span": "ABCPE1234K",
-        "output": "PAN ABCPE1234K, [ID removed]",
-        "leaked": [
-          "ABCPE1234K"
-        ]
       }
     ],
-    "falseMasks": [
-      {
-        "id": "mask-193",
-        "mode": "record",
-        "input": "Will review in 3 months",
-        "keep": "Will review",
-        "output": "Patient A review in 3 months"
-      }
-    ]
+    "falseMasks": []
   },
   "safety": {
     "stopRecall": {
