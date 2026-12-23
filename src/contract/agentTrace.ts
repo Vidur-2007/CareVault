@@ -260,7 +260,9 @@ export function liveSteps(run: RunState): LiveStep[] {
     return steps;
   }
   if (m.status === 'failed') {
-    steps.push(done({ agent: 'model', title: m.label, detail: m.error ?? 'Could not answer.', outcome: 'flagged' }, m.ms));
+    const tried = attemptsText(m.route);
+    const error = m.error ?? 'Could not answer.';
+    steps.push(done({ agent: 'model', title: m.label, detail: tried ? `${tried}. ${error}` : error, outcome: 'flagged' }, m.ms));
     return [...steps, ...closing(run)];
   }
   const tries = attemptsText(m.route);
