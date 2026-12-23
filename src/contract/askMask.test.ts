@@ -117,3 +117,19 @@ describe('numbers and names written in other forms', () => {
     expect(out.question).toBe(' and Dr. Kavita Rao');
   });
 });
+
+describe('a doctor named in part, in a general question', () => {
+  it('is masked as the doctor, and put back as the doctor', () => {
+    const out = maskGeneralQuestion('Rao told me to ask. Kavita said the same. Is K. Rao right about statins? Dr. Rao agreed.', WHO);
+    expect(out.question).not.toMatch(/Rao|Kavita/);
+    expect(out.question).toBe('Doctor 1 told me to ask. Doctor 1 said the same. Is Doctor 1 right about statins? Doctor 1 agreed.');
+    expect(out.masked).toEqual({ doctor: 1 });
+    expect(out.restore('Doctor 1')).toBe('Dr. Kavita Rao');
+  });
+
+  it('a word the doctor shares with the family stays the family’s, and record questions keep doctors’ names', () => {
+    const who = { ...WHO, prescribers: ['Dr. Suresh Iyer'] };
+    expect(maskGeneralQuestion('Iyer family: what are statins?', who).question).toBe('Patient A family: what are statins?');
+    expect(deidentify('Rao told me', [], WHO).question).toBe('Rao told me');
+  });
+});

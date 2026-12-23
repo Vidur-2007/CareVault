@@ -394,6 +394,7 @@ export function deidentify(question: string, records: readonly AskChunk[], who: 
   const contact = who.emergencyContact?.trim() ?? '';
   // The words of names the device knows: never taken for a place, even when one is ("Kalyani").
   const ownWords = new Set([...people.map((p) => p.name), ...doctors].flatMap((n) => nameParts(n)).map((w) => w.toLowerCase()));
+  const personWords = new Set(people.flatMap((p) => nameParts(p.name)).map((w) => w.toLowerCase()));
 
   const clean = (input: string, max: number) => {
     // Doctors' names are set aside first, so a shared surname stays a doctor's name.
@@ -411,6 +412,17 @@ export function deidentify(question: string, records: readonly AskChunk[], who: 
     };
     let t = readable(input);
     for (const d of doctors) t = t.replace(exact(d), keep);
+    // In a general question a doctor's name is masked in part too ("Rao told me", "S. Rao"), as
+    // the doctor's placeholder. Not a word of a name the device masks as a person, or a word.
+    if (options.maskDoctors) {
+      for (const d of doctors) {
+        for (const part of nameParts(d).filter((w) => !WORDS.has(w.toLowerCase()) && !personWords.has(w.toLowerCase()))) {
+          // With the title and initials before it: "Dr. Rao", "K. Rao".
+          const withTitle = new RegExp(`(?:(?<![\\p{L}])(?:Dr\\.?\\s+)?(?:\\p{Lu}\\.\\s*){0,3})?${exact(part).source}`, CAPITAL_ONLY.has(part.toLowerCase()) ? 'gu' : 'giu');
+          t = t.replace(withTitle, () => hold(note('doctor', d, placeholder(doctorNames, 'Doctor', d))));
+        }
+      }
+    }
     // "Dr Lal PathLabs" is a lab, not a doctor.
     t = t.replace(DOCTOR_FACILITY_RE, (m) => hold(place(facilities, 'Hospital')(m)));
     t = t.replace(/\bDr\.?\s+[A-Z][\p{L}.]*(?:\s+[A-Z][\p{L}]*){0,2}/gu, keep);
