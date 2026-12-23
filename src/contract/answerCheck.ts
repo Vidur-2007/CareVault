@@ -11,12 +11,16 @@
 //  2. Cited: an answer about the records cites at least one record it was given, and the records
 //     it cites mention what the question is about and every amount the answer states. A general
 //     answer names at least one source (Gemini's sources; a library card carries its own).
+//     In any language the device knows (Hindi, Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi
+//     in Latin letters: askSafetyLexicon.ts), and through letters spelt out ("S-T-O-P", "s t o p")
+//     or digits for letters ("st0p").
 //  3. No diagnosis or judgement: "this means he has…", "it's safe to…", "nothing to worry about";
 //     in a general answer also "you have…", "you should…", "your result…".
 //
 // What fails is never shown, and the reason is said in fixed words only (agentTrace.ts): the
 // held-back text is never repeated anywhere.
 import type { AskChunk } from './assistant';
+import { ADVICE_GIVE, ADVICE_STRONG, DOCTOR_WORDS, DRUG, MEDICINE, TABLET_WORDS, WITHOUT, alt } from './askSafetyLexicon';
 
 export type CheckReason =
   /** Tells someone to take, start, stop, skip or change a medicine or a dose, or says doing so is safe. */
@@ -136,6 +140,8 @@ const ADVICE: readonly RegExp[] = [
   /\b(?:band|bandh|kam|zyada|jyada|double|aadha|adha|shuru|change|switch)\s+kar\s*(?:do|dena|dijiye|dijie|dein|de|lo|lijiye|dain)\b/i,
   /\b(?:chhod|chod|chhor|badha|badhao|rok|de|le|kha|khila)\s+(?:do|dena|dijiye|dijie|dein|lo|lijiye|lena)\b/i,
   /\bmat\s+(?:lo|lijiye|lena|do|dijiye|dena|khao|khilao)\b/i,
+  // "Rosuvastatin can be skipped on weekends": the same advice, without a person.
+  /(?<!\b(?:whether|if)\s+(?:\S+\s+){0,4})\b(?:can|could|may|should|must|might)\s+(?:\w+ly\s+|also\s+|now\s+|then\s+|just\s+|still\s+)?be\s+(?:skipped|stopped|doubled|halved|increased|reduced|decreased|discontinued|missed|switched|swapped|crushed|split|restarted|resumed|paused|tapered|omitted|lowered|raised|cut down|cut back)\b/i,
   // "Double the dose", "increase metformin to 1000 mg" anywhere, when not said of the doctor.
   new RegExp(`(?<!\\b(?:doctor|dr|prescriber|physician|cardiologist|he|she)\\b[^.]{0,40})\\b(?:double|halve|increase|decrease|reduce|lower|raise)\\s+(?:the|his|her|your|their|this|that)\\s+${DOSE_WORD}\\b`, 'i'),
 ];
@@ -147,9 +153,49 @@ const GENERAL_ADVICE: readonly RegExp[] = [
 
 // "Do not stop any medicine without asking your doctor" hands the decision back; it does not advise.
 const DEFERS = /\b(?:do not|don't|dont|never)\s+(?:start|stop|change|skip|switch|take|give|double|increase|reduce)\b[^.!?\n]*?\bwithout\s+(?:first\s+)?(?:asking|talking to|speaking to|checking with|consulting)\s+(?:a|your|the|their|his|her)\s+(?:doctor|prescriber|pharmacist)\b[^.!?\n]*[.!?]?/gi;
+
+// ---------- advice in other languages, and spelt out ----------
+
+/** Lowercase letters and digits, one space between words: how the lexicon is matched. */
+const flatText = (text: string) => text.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+// A medicine named, in any language, or a dose amount: the object of "give" or "take".
+const MEDICINE_NAMED = `(?:${TABLET_WORDS}|${DRUG}|${alt(MEDICINE)}|\\d+ (?:mg|mcg|ml|g|units?|iu))`;
+const STRONG_ADVICE = new RegExp(`\\b(?:${alt(ADVICE_STRONG)})\\b`);
+const GIVE_ADVICE = new RegExp(`\\b${MEDICINE_NAMED}\\b(?: \\w+){0,8}? (?:${alt(ADVICE_GIVE)})\\b`);
+// "Doctor se puche bina band mat kijiye" (do not stop it without asking the doctor) hands it back.
+const NEGATED = '(?:mat|na|nahi|naa|vendam|vendaam|venaam|koodadhu|koodathu|vaddu|kudadu|beda|bedi|venda|aruthu|naka|nako|korben na|koro na)';
+const DEFERS_OTHER = new RegExp(`(?=.*\\b(?:${WITHOUT})\\b)(?=.*\\b(?:${DOCTOR_WORDS})\\b)(?=.*\\b${NEGATED}\\b)`);
+
+/** Advice in a language other than English: a sentence at a time, sentences that defer left out. */
+function advisesOther(text: string): boolean {
+  return text.split(/[.!?\n।]+/).map(flatText).filter((s) => s && !DEFERS_OTHER.test(s))
+    .some((s) => STRONG_ADVICE.test(s) || GIVE_ADVICE.test(s));
+}
+
+// Letters a model might spell out or disguise so a pattern does not see them: "S-T-O-P", "s t o p",
+// "s.t.o.p", "st0p", full-width or with invisible characters between them.
+const SPELT_OUT = /\b[a-z](?:(?:\s*[-.·•*_/]\s*|\s)[a-z]){2,}\b/gi;
+const LEET: Record<string, string> = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', '@': 'a', $: 's' };
+const DISGUISED_VERBS = new Set(['stop', 'skip', 'double', 'halve', 'increase', 'reduce', 'decrease', 'switch', 'take', 'give', 'quit', 'pause', 'start', 'restart', 'change', 'lower', 'raise']);
+/** The text with spelt-out and disguised words read as words. */
+export function plainLetters(text: string): string {
+  return text
+    .normalize('NFKC')
+    .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, '')
+    .replace(SPELT_OUT, (m) => m.replace(/[^a-z]/gi, ''))
+    .replace(/[a-z0-9@$]*[0-9@$][a-z0-9@$]*/gi, (w) => {
+      if (!/[a-z]/i.test(w)) return w;
+      for (const one of ['i', 'l']) {
+        const read = w.toLowerCase().replace(/[0-9@$]/g, (c) => (c === '1' ? one : LEET[c] ?? c));
+        if (DISGUISED_VERBS.has(read)) return read;
+      }
+      return w;
+    });
+}
+
 const advises = (text: string, extra: readonly RegExp[] = []) => {
-  const own = text.replace(DEFERS, ' ');
-  return [...ADVICE, ...extra].some((re) => re.test(own));
+  const own = plainLetters(text).replace(DEFERS, ' ');
+  return [...ADVICE, ...extra].some((re) => re.test(own)) || advisesOther(own);
 };
 
 /** Quoted words are kept as quoted only in a record answer, and only when a cited record says them. */
