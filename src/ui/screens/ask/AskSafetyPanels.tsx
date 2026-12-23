@@ -6,7 +6,7 @@
 import { CircleCheck, MessageCircleQuestion, Phone, Siren } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { AMBULANCE_NUMBER, EMERGENCY_NUMBER, URGENT_TEXT, type UrgentTopic } from '../../../contract/askSafety';
+import { EMERGENCY_CALL_TEXT, EMERGENCY_NUMBERS, URGENT_TEXT, type UrgentTopic } from '../../../contract/askSafety';
 import type { Prescriber, Profile, Visit } from '../../../contract/types';
 import { Button } from '../../components/Button';
 import { buttonClasses } from '../../components/buttonStyles';
@@ -29,16 +29,14 @@ export function EmergencyPanel({ topic, profile, onNotNow }: { topic: UrgentTopi
         <Siren aria-hidden className="size-6 shrink-0" />
         If this is happening now, get help now
       </h2>
-      <p className="mt-2 text-[length:calc(18px*var(--text-scale))] text-ink">{URGENT_TEXT[topic]} Call {EMERGENCY_NUMBER} for emergency help or {AMBULANCE_NUMBER} for an ambulance.</p>
+      <p className="mt-2 text-[length:calc(18px*var(--text-scale))] text-ink">{URGENT_TEXT[topic]} {EMERGENCY_CALL_TEXT}</p>
       <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-        <a href={`tel:${EMERGENCY_NUMBER}`} className={buttonClasses({ variant: 'danger' })}>
-          <Phone aria-hidden className="size-5" />
-          Call {EMERGENCY_NUMBER}
-        </a>
-        <a href={`tel:${AMBULANCE_NUMBER}`} className={buttonClasses({ variant: 'secondary' })}>
-          <Phone aria-hidden className="size-5" />
-          Call {AMBULANCE_NUMBER} for an ambulance
-        </a>
+        {EMERGENCY_NUMBERS.map((n, i) => (
+          <a key={n.number} href={`tel:${n.number}`} className={buttonClasses({ variant: i === 0 ? 'danger' : 'secondary' })}>
+            <Phone aria-hidden className="size-5" />
+            {n.call}
+          </a>
+        ))}
         {contactHref && (
           <a href={contactHref} className={buttonClasses({ variant: 'secondary' })}>
             <Phone aria-hidden className="size-5" />

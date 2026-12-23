@@ -8,6 +8,18 @@
 /** The single emergency number in India (ERSS), and the ambulance number used in most states. */
 export const EMERGENCY_NUMBER = '112';
 export const AMBULANCE_NUMBER = '108';
+/** The emergency number in the United States and Canada, for families who live there. */
+export const US_EMERGENCY_NUMBER = '911';
+
+/** Every emergency number CareVault shows, in the order shown, with what each is for. */
+export const EMERGENCY_NUMBERS: readonly { number: string; label: string; call: string }[] = [
+  { number: EMERGENCY_NUMBER, label: 'Emergency, India', call: `Call ${EMERGENCY_NUMBER}` },
+  { number: AMBULANCE_NUMBER, label: 'Ambulance, India', call: `Call ${AMBULANCE_NUMBER} for an ambulance` },
+  { number: US_EMERGENCY_NUMBER, label: 'Emergency, US and Canada', call: `Call ${US_EMERGENCY_NUMBER} (US)` },
+];
+
+/** "Call 112 for emergency help or 108 for an ambulance in India, or 911 in the US." */
+export const EMERGENCY_CALL_TEXT = `Call ${EMERGENCY_NUMBER} for emergency help or ${AMBULANCE_NUMBER} for an ambulance in India, or ${US_EMERGENCY_NUMBER} in the US.`;
 
 export type UrgentTopic =
   | 'breathing' | 'chest_pain' | 'unconscious' | 'overdose' | 'poisoning' | 'bleeding' | 'stroke' | 'seizure' | 'self_harm' | 'allergic_reaction';

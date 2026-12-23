@@ -1,10 +1,11 @@
 // Emergency card (/passport/emergency): the essentials on one small printable card: name, age,
-// blood group, emergency contact, allergies, medicines taken and not confirmed, conditions and
+// blood group, emergency contact, allergies, the emergency numbers (112, 108, 911), medicines taken and not confirmed, conditions and
 // doctors. Built on this device from the live passport, so it opens without a connection.
 // The QR is only ever that of an active link to the latest saved passport, and says which one.
 import { ArrowLeft, Printer, QrCode as QrIcon, WifiOff } from 'lucide-react';
 import { Link } from 'react-router';
 import { Button } from '../components/Button';
+import { EmergencyNumbers } from '../components/EmergencyNumbers';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Logo } from '../components/Logo';
 import { QrCode } from '../components/QrCode';
@@ -89,6 +90,10 @@ export function EmergencyCardScreen() {
           <div className="col-span-2 rounded-panel bg-red-tint px-3 py-2">
             <dt className="text-secondary font-semibold text-red-ink">Allergies</dt>
             <dd className="font-semibold text-ink">{allergies}</dd>
+          </div>
+          <div className="col-span-2">
+            <dt className="text-secondary font-semibold text-ink-3">Emergency numbers</dt>
+            <dd><EmergencyNumbers /></dd>
           </div>
           <div className="col-span-2">
             <dt className="text-secondary font-semibold text-ink-3">Medicines reported as taken</dt>
