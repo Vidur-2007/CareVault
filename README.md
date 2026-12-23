@@ -6,6 +6,15 @@
 
 Built for GenHacks 2026 (Healthcare & Environmental track).
 
+## For judges
+
+- **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the system diagram, how an Ask question is routed, the role of each agent, and a failure-handling table with the test for each failure.
+- **Responsible AI:** [docs/RESPONSIBLE_AI.md](docs/RESPONSIBLE_AI.md): what each provider sees, the safety checks, limits, human control, data retention and evaluation.
+- **When it was built:** [docs/BUILD_WINDOW.md](docs/BUILD_WINDOW.md): work began on 14 November 2026; what was built before December and in December, by date and pull request.
+- **Hosting:** [DEPLOY.md](DEPLOY.md) and [render.yaml](render.yaml). **Live demo:** [carevault-sing.onrender.com](https://carevault-sing.onrender.com) (free Render plan; the first visit after a quiet spell can take about a minute to wake).
+- **Checks:** `npm run check` runs the typecheck, every test and the build (see [Run it locally](#run-it-locally)).
+- **Licence:** to be chosen by the owner.
+
 ## What CareVault v2 does
 
 ```
