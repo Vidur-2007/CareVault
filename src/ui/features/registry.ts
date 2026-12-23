@@ -4,6 +4,7 @@
 import { agentsFeature } from './agents';
 import { handoff } from './handoff';
 import { statusFeature } from './status';
+import { readings } from './readings';
 import { tourFeature } from './tour';
 import type { FeatureModule } from './types';
 import { visitPrep } from './visit-prep';
@@ -14,4 +15,5 @@ export const FEATURES: FeatureModule[] = [
   agentsFeature,
   handoff,
   statusFeature,
+  readings,
 ];
