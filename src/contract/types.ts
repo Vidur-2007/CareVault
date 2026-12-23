@@ -342,6 +342,34 @@ export interface AttentionItem {
   source?: { name: string; url: string };
 }
 
+// ---------- doses and supply ----------
+
+/** When a dose belongs: one of the schedule's times, or 'as_needed' for a medicine taken when needed. */
+export type DoseSlot = MealSlot | 'as_needed';
+export type DoseStatus = 'taken' | 'late' | 'skipped';
+
+/** One dose, as the family recorded it. A slot dose is one per medicine, day and time. */
+export interface DoseLog {
+  id: ID;
+  profileId: ID;
+  medicineId: ID;
+  day: ISODate;                     // the day the dose was for
+  slot: DoseSlot;
+  status: DoseStatus;
+  recordedAt: ISODateTime;
+}
+
+/** What is left of one medicine at home, as counted by the family. id is the medicine's id. */
+export interface MedicineSupply {
+  id: ID;
+  profileId: ID;
+  medicineId: ID;
+  unitsLeft: number | null;         // tablets, capsules or doses left when counted
+  countedOn: ISODate | null;
+  expiresOn: ISODate | null;        // the date printed on the pack
+  updatedAt: ISODateTime;
+}
+
 // ---------- lab results ----------
 
 /**

@@ -8,6 +8,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { AppLockSection } from './settings/AppLockSection';
 import { BackupSection } from './settings/BackupSection';
 import { DeviceSection } from './settings/DeviceSection';
+import { DoseRemindersSection } from './settings/DoseRemindersSection';
 import {
   CloudReadingSection, DoctorsSection, GmailSection, OlderLinksSection, ProfilesSection, SampleSection,
 } from './settings/SettingsSections';
@@ -49,6 +50,7 @@ export function SettingsScreen() {
         <GmailSection />
         <BackupSection today={today} />
         <AppLockSection />
+        <DoseRemindersSection />
         <DeviceSection />
         <OlderLinksSection />
         <SampleSection />

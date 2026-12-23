@@ -32,6 +32,7 @@ import {
 } from '../../contract/types';
 import { todayFor } from '../../contract/today';
 import { ageOn } from '../../contract/medicineSafety';
+import { checkDose, checkSupply } from '../../contract/doses';
 import { cleanSchedule } from '../../contract/schedule';
 import { applyLabDecision, labFromInput, labOrder, mergeReadResults, parseLabLines } from '../../contract/labs';
 import { ingredientTotals } from '../rules/totals';
@@ -1006,6 +1007,42 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         // A medicine whose ingredient is not known could add to any of them.
         return ingredientTotals(routine).map((t) => (unchecked.length > 0 ? { ...t, unchecked } : t));
       }),
+    },
+
+    doses: {
+      list: guarded(async (profileId, from, to) => {
+        await need(repos.profiles.get(profileId), 'profile');
+        return repos.doseLogs.between(profileId, from, to);
+      }),
+
+      log: guarded(async (medicineId, input) =>
+        repos.transaction(async () => {
+          const medicine = await need(repos.routine.get(medicineId), 'medicine');
+          const dose = checkDose(input, todayFor(medicine.profileId, deviceToday()));
+          // One log per medicine, day and set time; each dose taken when needed is its own.
+          const earlier = dose.slot === 'as_needed' ? undefined
+            : (await repos.doseLogs.byMedicine(medicineId)).find((l) => l.day === dose.day && l.slot === dose.slot);
+          return repos.doseLogs.put({ id: earlier?.id ?? newId(), profileId: medicine.profileId, medicineId, ...dose, recordedAt: nowIso() });
+        }),
+      ),
+
+      remove: guarded(async (logId) => {
+        await need(repos.doseLogs.get(logId), 'dose');
+        await repos.doseLogs.delete(logId);
+      }),
+
+      supplies: guarded(async (profileId) => {
+        await need(repos.profiles.get(profileId), 'profile');
+        return repos.supplies.byProfile(profileId);
+      }),
+
+      setSupply: guarded(async (medicineId, input) =>
+        repos.transaction(async () => {
+          const medicine = await need(repos.routine.get(medicineId), 'medicine');
+          const checked = checkSupply({ unitsLeft: input.unitsLeft, countedOn: input.countedOn ?? null, expiresOn: input.expiresOn }, todayFor(medicine.profileId, deviceToday()));
+          return repos.supplies.put({ id: medicineId, profileId: medicine.profileId, medicineId, ...checked, updatedAt: nowIso() });
+        }),
+      ),
     },
 
     health: {

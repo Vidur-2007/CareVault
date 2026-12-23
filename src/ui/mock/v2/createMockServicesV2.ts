@@ -16,6 +16,7 @@
 import { activityEntry, addActivity, type ActivityEntry, type ActivityInput } from '../../../contract/activity';
 import { buildSharedReports, LINK_USED_MESSAGE, MAX_SHARE_CHARS, sealedChars, sharePayload, tooLargeMessage, validShareHours } from '../../../contract/visitShare';
 import { holdsMedicines } from '../../../contract/documentKinds';
+import { checkDose, checkSupply } from '../../../contract/doses';
 import type { CareVaultServices } from '../../../contract/services';
 import { SAMPLE_DOCUMENT_FILES, SAMPLE_TODAY } from '../../../contract/fixtures/sampleCase';
 import { todayFor } from '../../../contract/today';
@@ -50,7 +51,7 @@ export interface MockV2Options {
 
 type Group =
   | 'profiles' | 'documents' | 'reading' | 'prescriptions' | 'routine' | 'health' | 'attention' | 'records'
-  | 'visits' | 'passport' | 'sharing' | 'gmail' | 'backup' | 'settings' | 'labs' | 'device';
+  | 'visits' | 'passport' | 'sharing' | 'gmail' | 'backup' | 'settings' | 'labs' | 'device' | 'doses';
 
 type Special = 'stale' | 'locked' | 'cloud_consent' | 'verification' | 'assistant';
 
@@ -285,6 +286,8 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         state.health = others(state.health);
         state.visits = others(state.visits);
         state.labResults = others(state.labResults);
+        state.doseLogs = others(state.doseLogs);
+        state.supplies = others(state.supplies);
         state.snapshots = others(state.snapshots);
         state.proposals = state.proposals.filter((p) => p.proposal.profileId !== id);
         state.shares = state.shares.filter((s) => s.link.profileId !== id);
@@ -545,6 +548,37 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         return state.routine.filter((x) => x.profileId === profileId);
       }),
       ingredientTotals: (profileId) => read('routine', () => ingredientTotals(ctx, profileId)),
+    },
+
+    doses: {
+      list: (profileId, from, to) => read('doses', () => {
+        getProfile(ctx, profileId);
+        return state.doseLogs.filter((l) => l.profileId === profileId && l.day >= from && l.day <= to)
+          .sort((a, b) => a.day.localeCompare(b.day) || a.recordedAt.localeCompare(b.recordedAt) || a.id.localeCompare(b.id));
+      }),
+      log: (medicineId, input) => write('doses', () => {
+        const medicine = state.routine.find((m) => m.id === medicineId) ?? notFound('medicine');
+        const dose = checkDose(input, ctx.today(medicine.profileId));
+        const earlier = dose.slot === 'as_needed' ? undefined : state.doseLogs.find((l) => l.medicineId === medicineId && l.day === dose.day && l.slot === dose.slot);
+        const log: T.DoseLog = { id: earlier?.id ?? ctx.newId(), profileId: medicine.profileId, medicineId, ...dose, recordedAt: ctx.now() };
+        state.doseLogs = [...state.doseLogs.filter((l) => l.id !== log.id), log];
+        return log;
+      }),
+      remove: (logId) => write('doses', () => {
+        if (!state.doseLogs.some((l) => l.id === logId)) notFound('dose');
+        state.doseLogs = state.doseLogs.filter((l) => l.id !== logId);
+      }),
+      supplies: (profileId) => read('doses', () => {
+        getProfile(ctx, profileId);
+        return state.supplies.filter((s) => s.profileId === profileId);
+      }),
+      setSupply: (medicineId, input) => write('doses', () => {
+        const medicine = state.routine.find((m) => m.id === medicineId) ?? notFound('medicine');
+        const checked = checkSupply({ unitsLeft: input.unitsLeft, countedOn: input.countedOn ?? null, expiresOn: input.expiresOn }, ctx.today(medicine.profileId));
+        const supply: T.MedicineSupply = { id: medicineId, profileId: medicine.profileId, medicineId, ...checked, updatedAt: ctx.now() };
+        state.supplies = [...state.supplies.filter((s) => s.id !== medicineId), supply];
+        return supply;
+      }),
     },
 
     health: {
@@ -865,6 +899,8 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
           Object.assign(next, d, {
             fileNames: new Map(d.fileNames), savedInput: new Map(d.savedInput), revisions: new Map(d.revisions),
             labResults: (d as { labResults?: T.LabResult[] }).labResults ?? [],
+            doseLogs: (d as { doseLogs?: T.DoseLog[] }).doseLogs ?? [],
+            supplies: (d as { supplies?: T.MedicineSupply[] }).supplies ?? [],
             gmail: { connected: d.gmail.connected, imported: new Set(d.gmail.imported) },
           });
           for (const [id, f] of Object.entries(parsed.files ?? {})) next.files.set(id, fromBase64(f.data, f.type));

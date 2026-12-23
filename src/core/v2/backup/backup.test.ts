@@ -194,5 +194,11 @@ describe('findBrokenReference', () => {
     expect(findBrokenReference({ ...empty(), labResults: [{ id: 'l', profileId: 'p', documentId: 'x' }] }, [])).toContain('lab result');
     expect(findBrokenReference({ ...empty(), labResults: [{ id: 'l', profileId: 'p', documentId: null }] }, [])).toBeNull();
     expect(findBrokenReference({ ...empty(), labResults: [{ id: 'l', profileId: 'x', documentId: null }] }, [])).toContain('labResults');
+    // Doses and supply counts: one person's, about that person's medicines.
+    expect(findBrokenReference({ ...empty(), doseLogs: [{ id: 'd1', profileId: 'x', medicineId: 'm' }] }, [])).toContain('doseLogs');
+    const withMedicine = { ...empty(), profiles: [{ id: 'p' }, { id: 'q' }], routine: [{ id: 'm', profileId: 'q', prescriberId: null }] };
+    expect(findBrokenReference({ ...withMedicine, doseLogs: [{ id: 'd1', profileId: 'p', medicineId: 'm' }] }, [])).toContain("another person's medicine");
+    expect(findBrokenReference({ ...withMedicine, supplies: [{ id: 'other', profileId: 'q', medicineId: 'm' }] }, [])).toContain('not stored under its medicine');
+    expect(findBrokenReference({ ...withMedicine, doseLogs: [{ id: 'd1', profileId: 'q', medicineId: 'm' }], supplies: [{ id: 'm', profileId: 'q', medicineId: 'm' }] }, [])).toBeNull();
   });
 });

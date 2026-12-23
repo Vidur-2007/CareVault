@@ -10,10 +10,13 @@
 import Dexie, { type Table } from 'dexie';
 import type {
   DocumentRecord,
+  DoseLog,
   FieldEvidence,
   HealthEntry,
   ID,
+  ISODate,
   LabResult,
+  MedicineSupply,
   PassportSnapshot,
   Prescriber,
   PrescriptionLine,
@@ -84,6 +87,12 @@ export interface ReposV2 {
     byMedicine(medicineId: ID): Promise<RoutineEvent[]>;
   };
   healthEntries: ProfileScoped<HealthEntry>;
+  doseLogs: ProfileScoped<DoseLog> & {
+    /** Oldest first: by day, then by when they were recorded. */
+    between(profileId: ID, from: ISODate, to: ISODate): Promise<DoseLog[]>;
+    byMedicine(medicineId: ID): Promise<DoseLog[]>;
+  };
+  supplies: ProfileScoped<MedicineSupply>;
   labResults: ProfileScoped<LabResult> & {
     byDocument(documentId: ID): Promise<LabResult[]>;
     deleteByDocument(documentId: ID): Promise<void>;
@@ -244,6 +253,14 @@ export function createReposV2(db: CareVaultDbV2, notifier: ChangeNotifier): Repo
     },
 
     healthEntries: scoped(db.healthEntries),
+    doseLogs: {
+      ...scoped(db.doseLogs),
+      between: async (profileId, from, to) =>
+        (await db.doseLogs.where('profileId').equals(profileId).filter((l) => l.day >= from && l.day <= to).toArray())
+          .sort((a, b) => a.day.localeCompare(b.day) || a.recordedAt.localeCompare(b.recordedAt) || a.id.localeCompare(b.id)),
+      byMedicine: (medicineId) => db.doseLogs.where('medicineId').equals(medicineId).toArray(),
+    },
+    supplies: scoped(db.supplies),
     labResults: {
       ...scoped(db.labResults),
       byDocument: (documentId) => db.labResults.where('documentId').equals(documentId).toArray(),

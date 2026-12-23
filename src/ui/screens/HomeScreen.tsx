@@ -252,6 +252,11 @@ function TodayCard({ today, current, loading, error, onRetry }: { today: ISODate
           </>
         )}
       </div>
+      {current.length > 0 && (
+        <Link to="/doses" className="flex min-h-12 items-center justify-center gap-2 border-t border-line text-secondary font-semibold text-teal hover:bg-teal-tint">
+          Log doses and see what is left <ArrowRight aria-hidden className="size-4" />
+        </Link>
+      )}
       <Link to="/passport" className="flex min-h-14 items-center justify-center gap-2 rounded-b-card-sm border-t border-line bg-surface-muted text-secondary font-semibold text-teal hover:bg-teal-tint md:rounded-b-card">
         Open full passport <ArrowRight aria-hidden className="size-4" />
       </Link>
