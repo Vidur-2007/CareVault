@@ -620,6 +620,12 @@ export interface AskAnswer {
    * has passed the answer check (contract/answerCheck.ts); held: how many did not, and are not shown.
    */
   library?: { cards: LibraryCard[]; held?: number };
+  /**
+   * Names on this person's records the question uses: a medicine on the list (taken, stopped or
+   * not confirmed), a saved doctor, a place on a record. Such a question is about the records,
+   * however it is worded (contract/askRouter.ts: classifyQuestion).
+   */
+  onRecords?: string[];
 }
 
 /** What a test is, in plain words, from a named public source. Never about a person's own result. */

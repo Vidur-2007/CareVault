@@ -3,12 +3,14 @@
 // transaction; subscribers hear once per write. Every method of contract v2 is built.
 import type { CareVaultServices } from '../../contract/services';
 import { clarifyQuestion, withSearchWords } from '../../contract/askClarify';
+import { asGeneralQuestion } from '../../contract/askRouter';
 import { withLabValues } from '../../contract/askLabs';
 import { generalAnswer, withLibrary } from '../../contract/askLibrary';
 import { holdsMedicines } from '../../contract/documentKinds';
 import { SAMPLE_DOCUMENT_FILES } from '../../contract/fixtures/sampleCase';
 import {
   ServiceError,
+  type AskAnswer,
   type CriticalField,
   type DocumentKind,
   type DocumentRecord,
@@ -49,7 +51,7 @@ import { assertBirthYear, assertLength, decideFields, isIsoDate, isOwnerPending,
 import { applyEvidence, buildEvidence, mergeEvidence, toExtractedLines } from './rules/verify';
 import { attentionItems, duplicateIngredientGroups, mayBeTaken } from './rules/attention';
 import { compositionUnknown } from './rules/composition';
-import { documentsText, normalizeQuestion, parseQuestion, questionsAnswer, routineAnswer, HINT } from './rules/ask';
+import { documentsText, normalizeQuestion, parseQuestion, questionsAnswer, recordNamesIn, routineAnswer, HINT } from './rules/ask';
 import { keptQuestions, planDecisions, rebuildWith } from './rules/decide';
 import { buildPassport, planSnapshot } from './rules/passport';
 import { ACTIVITY_KEY, activityEntry, addActivity, readActivity, type ActivityInput } from '../../contract/activity';
@@ -1289,20 +1291,21 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         if (clarification) {
           return { ...empty, understood: true, kind: 'clarify' as const, interpretedAs: '', text: clarification.text, choices: clarification.choices, ...(clarification.otherProfile ? { otherProfile: clarification.otherProfile } : {}) };
         }
+        const facilities = documents.map((d) => d.facility).filter((f): f is string => !!f);
+        const medicineNames = [...routine, ...lines].flatMap((m) => [m.productName, ...m.ingredients.map((i) => i.name)]);
+        // A medicine on the list (taken or stopped), a saved doctor or a place on a record: the
+        // question is about the records however it is worded, and the router keeps it with them.
+        const onRecords = recordNamesIn(asked, { prescribers, facilities, medicineNames });
+        const tagged = <T extends AskAnswer>(answer: T): T => (onRecords.length > 0 ? { ...answer, onRecords } : answer);
         // A general question about a test is answered from the bundled library, before any record is read.
         const libraryCtx = {
           today: todayFor(profileId, deviceToday()),
           firstName: profile.name.split(' ')[0],
           medicineNames: [...routine, ...lines].map((m) => m.productName),
         };
-        const general = generalAnswer(asked, libraryCtx);
+        const general = onRecords.length > 0 ? null : generalAnswer(asGeneralQuestion(asked), libraryCtx);
         if (general) return general;
-        const parsed = parseQuestion(withSearchWords(asked), {
-          today: libraryCtx.today,
-          prescribers,
-          facilities: documents.map((d) => d.facility).filter((f): f is string => !!f),
-          medicineNames: [...routine, ...lines].flatMap((m) => [m.productName, ...m.ingredients.map((i) => i.name)]),
-        });
+        const parsed = parseQuestion(withSearchWords(asked), { today: libraryCtx.today, prescribers, facilities, medicineNames });
 
         // The values of a test the question names, from this person's own results only.
         const own = new Set(documents.map((d) => d.id));
@@ -1313,16 +1316,16 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           new Map(documents.map((d) => [d.id, d.title])),
         ), asked, libraryCtx);
         if (parsed.kind === 'not_understood') {
-          return withValues({ ...empty, understood: false, kind: 'not_understood' as const, interpretedAs: '', text: `That question is not one CareVault understands. ${HINT}` });
+          return tagged(await withValues({ ...empty, understood: false, kind: 'not_understood' as const, interpretedAs: '', text: `That question is not one CareVault understands. ${HINT}` }));
         }
         if (parsed.kind === 'questions') {
           const answer = questionsAnswer(await nextVisit(profileId), prescribers);
-          return { ...empty, understood: true, kind: 'questions' as const, interpretedAs: 'Questions saved for the next visit', questions: answer.questions, text: answer.text };
+          return tagged({ ...empty, understood: true, kind: 'questions' as const, interpretedAs: 'Questions saved for the next visit', questions: answer.questions, text: answer.text });
         }
         if (parsed.kind === 'routine') {
           const answer = routineAnswer(routine, parsed.medicine);
           const interpretedAs = parsed.medicine ? `Medicines with ${parsed.medicine} recorded as taken` : 'Medicines recorded as taken';
-          return { ...empty, understood: true, kind: 'routine' as const, interpretedAs, medicines: answer.medicines, text: answer.text };
+          return tagged({ ...empty, understood: true, kind: 'routine' as const, interpretedAs, medicines: answer.medicines, text: answer.text });
         }
         const medicine = parsed.medicine;
         const onlyIds = medicine
@@ -1332,8 +1335,8 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         // "Can he take Dolo with Crocin?" finds no prescription when both came from packs: show the
         // entries the list holds rather than "No matching records".
         const named = hits.length === 0 ? namedMedicinesAnswer(asked, routine) : null;
-        if (named) return { ...empty, understood: true, kind: 'routine' as const, interpretedAs: named.interpretedAs, medicines: named.medicines, text: named.text };
-        return withValues({
+        if (named) return tagged({ ...empty, understood: true, kind: 'routine' as const, interpretedAs: named.interpretedAs, medicines: named.medicines, text: named.text });
+        return tagged(await withValues({
           ...empty,
           understood: true,
           kind: 'documents' as const,
@@ -1341,7 +1344,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           query: parsed.query,
           documents: hits,
           text: documentsText(parsed, hits, prescribers),
-        });
+        }));
       }),
     },
     visits: {

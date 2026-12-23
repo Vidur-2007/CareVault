@@ -12,6 +12,7 @@ import type {
   RoutineMedicine,
   Visit,
 } from '../../../contract/types';
+import { editDistance } from '../../../contract/askSafety';
 import { householdTests } from '../../../contract/recordSearch';
 import { SPECIALTIES, TESTS } from './classify';
 
@@ -148,6 +149,35 @@ function findFacility(text: string, facilities: readonly string[]): string | nul
 function findMedicine(text: string, names: readonly string[]): string | null {
   const candidates = [...new Set(names.map((n) => normalizeQuestion(n).split(' ')[0]).filter((n) => n.length >= 4))].sort();
   return candidates.find((name) => hasWord(text, name)) ?? null;
+}
+
+// Words in a product name that say nothing about which medicine it is ("Crocin Advance 500").
+const NOT_A_MEDICINE_NAME = new Set(['tablet', 'tablets', 'capsule', 'capsules', 'syrup', 'advance', 'forte', 'plus', 'extra', 'strong', 'junior']);
+
+/**
+ * Names on this person's records the question uses: a medicine on the list (any status, by its
+ * product or ingredient name, misspelt by a letter or two: "pantoprazol"), a saved doctor by name,
+ * or a place on a record. A question that uses one is about the records, however it is worded.
+ */
+export function recordNamesIn(question: string, ctx: Pick<AskContext, 'prescribers' | 'facilities' | 'medicineNames'>): string[] {
+  const text = normalizeQuestion(question);
+  if (!text) return [];
+  const words = text.split(' ');
+  const found = new Set<string>();
+  const medicines = new Set(ctx.medicineNames.flatMap((n) => normalizeQuestion(n).split(' ').filter((w) => w.length >= 4 && /^[a-z]+$/.test(w) && !NOT_A_MEDICINE_NAME.has(w))));
+  for (const name of medicines) {
+    const near = (w: string) => w === name || (name.length >= 6 && w.length >= 5 && Math.abs(w.length - name.length) <= 2 && editDistance(w, name) <= (name.length >= 8 ? 2 : 1));
+    if (words.some(near)) found.add(name);
+  }
+  for (const p of ctx.prescribers) {
+    const names = normalizeQuestion(p.name).split(' ').filter((w) => w.length >= 3 && w !== 'doctor');
+    if (names.some((w) => hasWord(text, w))) found.add(p.name);
+  }
+  for (const facility of new Set(ctx.facilities)) {
+    const names = normalizeQuestion(facility).split(' ').filter((w) => w.length >= 4 && !FACILITY_FILLER.has(w));
+    if (names.some((w) => hasWord(text, w))) found.add(facility);
+  }
+  return [...found].sort();
 }
 
 export function parseQuestion(question: string, ctx: AskContext): ParsedQuestion {

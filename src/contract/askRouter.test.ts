@@ -40,6 +40,39 @@ describe('which kind of question', () => {
     expect(looksGeneral('What is')).toBe(false);
   });
 
+  it('a question naming something on this person’s records stays with them, however it is worded', () => {
+    // onRecords: the search here found a medicine on the list (taken or stopped), a doctor or a place.
+    for (const q of ['What is pantoprazole?', 'tell me about rosuvastatin', 'how does telma work', 'what is sunrise clinic']) {
+      expect(classifyQuestion(q, { ...base, kind: 'library', onRecords: ['x'] }), q).toBe('record');
+      expect(classifyQuestion(q, { ...base, understood: false, kind: 'not_understood', onRecords: ['x'] }), q).toBe('record');
+    }
+  });
+
+  it('a library answer to a question about someone is still a record question', () => {
+    expect(classifyQuestion('what is papa’s sugar', { ...base, kind: 'library' })).toBe('record');
+    expect(classifyQuestion('uski bp kya hoti hai', { ...base, kind: 'library' })).toBe('record');
+  });
+
+  it('knows general forms with the topic inside, texting spellings and Hinglish', () => {
+    const none: AskAnswer = { ...base, understood: false, kind: 'not_understood' };
+    for (const q of ['how is malaria spread', 'how are kidney stones treated', 'is diabetes hereditary', 'are colds contagious', 'can thyroid problems be cured',
+      'tell me about gout', 'wht is ldl', 'thyroid kya hota hai', 'hba1c ka matlab kya hai', 'signs of a stroke']) {
+      expect(looksGeneral(q), q).toBe(true);
+      expect(classifyQuestion(q, none), q).toBe('general');
+    }
+    for (const q of ['how is his diabetes treated', 'is it hereditary in my family', 'can papa’s sugar be cured', 'tell me about his reports', 'meri bp kya hoti hai']) {
+      expect(looksGeneral(q), q).toBe(false);
+    }
+  });
+
+  it('a general question about how a condition behaves stays general when the records name the test', () => {
+    const found: AskAnswer = { ...base, documents: [{} as never] };
+    expect(classifyQuestion('can high cholesterol be prevented', found)).toBe('general');
+    expect(classifyQuestion('what causes high cholesterol', found)).toBe('general');
+    // "What is the HbA1c" the search found in the records may be asking for the value.
+    expect(classifyQuestion('what is the ldl', found)).toBe('record');
+  });
+
   it('the library answers only when it has a card', () => {
     expect(libraryAnswers({ ...base, kind: 'library', library: { cards: [card] } })).toBe(true);
     expect(libraryAnswers({ ...base, kind: 'library', library: { cards: [] } })).toBe(false);
