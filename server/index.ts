@@ -11,11 +11,13 @@
 //   POST   /api/ask/warm     start the open model if it is asleep (sends no records)
 //   POST   /api/ai-session   sign in with the AI access code (AI_ACCESS_CODE); DELETE signs out
 //   everything else          the built app from dist/; a page address gets index.html, a missing file 404
+import { isIP } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, setCookie } from 'hono/cookie';
 import { AI_SESSION_COOKIE, AI_SESSION_HOURS, aiAvailable, createAiSignIn, sameSiteJson, signedIn } from './aiAccess.ts';
 import { askEndpoints, askRoutes, generalAnswererFromEnv, type Answerer, type AskEndpoint, type GeneralModel } from './ask.ts';
@@ -70,16 +72,37 @@ export interface AppOptions {
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+/** The most any API route reads, except a page sent to the cloud reader: above a share (200 KB) and a question with its records (160 KB). */
+export const MAX_API_BODY = 256 * 1024;
+
+/**
+ * Who a limit counts: an IPv4 address, or an IPv6 network's first 64 bits. One home, phone or
+ * server gets a whole /64 and can pick any address in it, so counting addresses would let one
+ * caller make a new one for every request.
+ */
+export function callerKey(address: string): string {
+  const bare = address.trim().replace(/^\[|\]$/g, '').replace(/%.*$/, '').toLowerCase();
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(bare);
+  if (mapped) return mapped[1];
+  if (isIP(bare) !== 6) return bare;
+  // Written out in full: "::" stands for as many zero groups as are missing (an IPv4 tail counts as two).
+  const [head, tail = ''] = bare.split('::');
+  const groups = (part: string) => (part ? part.split(':').flatMap((g) => (g.includes('.') ? ['0', '0'] : [g])) : []);
+  const left = groups(head);
+  const right = bare.includes('::') ? groups(tail) : [];
+  const full = [...left, ...Array(8 - left.length - right.length).fill('0'), ...right];
+  return `${full.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
 
 /** The address that reached us, or the one our own proxies saw: the nth from the right. */
 function clientAddress(c: Context, trustedProxies: number): string {
   if (trustedProxies > 0) {
     const hops = (c.req.header('x-forwarded-for') ?? '').split(',').map((h) => h.trim()).filter(Boolean);
     const seen = hops[hops.length - trustedProxies];
-    if (seen) return seen;
+    if (seen) return callerKey(seen);
   }
   try {
-    return getConnInfo(c).remote.address ?? 'unknown';
+    return callerKey(getConnInfo(c).remote.address ?? 'unknown');
   } catch {
     return 'unknown';
   }
@@ -118,13 +141,15 @@ export const CONTENT_SECURITY_POLICY = [
   [
     "connect-src 'self' data: blob:",
     // WebLLM's model weights, tokenizer and config: https://huggingface.co/mlc-ai/<model>/resolve/main/...
-    'https://huggingface.co',
+    // Only that path: the rest of huggingface.co (its upload API) is not a way out for page data.
+    'https://huggingface.co/mlc-ai/',
     // Hugging Face answers those with a redirect to its file CDN (cdn-lfs.huggingface.co,
-    // cdn-lfs-us-1.huggingface.co, and the Xet store at cas-bridge.xethub.hf.co).
+    // cdn-lfs-us-1.huggingface.co, and the Xet store at cas-bridge.xethub.hf.co). A redirect is
+    // checked by host only, so these stay whole hosts.
     'https://*.huggingface.co https://*.hf.co',
     // WebLLM's prebuilt model libraries (model_lib, .wasm): its default appConfig fetches them
     // from https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/.
-    'https://raw.githubusercontent.com',
+    'https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/',
   ].join(' '),
   // No frames at all. Kept explicit: without it frames would fall back to default-src 'self'.
   "frame-src 'none'",
@@ -144,6 +169,8 @@ const SECURITY_HEADERS: Record<string, string> = {
   'referrer-policy': 'no-referrer',
   'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()',
   'cross-origin-opener-policy': 'same-origin-allow-popups', // Google's consent window reports back
+  // Another site cannot load an API answer or a file of this app into its page (as an image or a script).
+  'cross-origin-resource-policy': 'same-origin',
 };
 
 export function createApp(options: AppOptions): Hono {
@@ -174,6 +201,13 @@ export function createApp(options: AppOptions): Hono {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.res.headers.set(name, value);
   });
 
+  // API answers hold answers about records, encrypted passports and revoke tokens: never kept by a
+  // browser, a proxy or a shared computer's cache, errors included.
+  app.use('/api/*', async (c, next) => {
+    await next();
+    c.res.headers.set('cache-control', 'no-store');
+  });
+
   app.use('/api/*', async (c, next) => {
     if (!allow(address(c))) {
       c.header('retry-after', '60');
@@ -181,6 +215,12 @@ export function createApp(options: AppOptions): Hono {
     }
     await next();
   });
+
+  // A backstop for every route without a limit of its own: no request may make the server hold a
+  // large body in memory. Reading a page has its own, larger limit (extract.ts).
+  const tooLarge = (c: Context) => c.json({ error: 'Too much was sent at once.' }, 413);
+  const backstop = bodyLimit({ maxSize: MAX_API_BODY, onError: tooLarge });
+  app.use('/api/*', (c, next) => (c.req.path === '/api/extract' ? next() : backstop(c, next)));
 
   app.get('/api/health', async (c) => {
     const shareStore = options.shareStore ? await options.shareStore.ping().catch(() => false) : false;
@@ -201,7 +241,7 @@ export function createApp(options: AppOptions): Hono {
     });
   });
 
-  app.post('/api/ai-session', async (c) => {
+  app.post('/api/ai-session', bodyLimit({ maxSize: 1024, onError: tooLarge }), async (c) => {
     if (!access.signIn) return c.json({ error: 'This server has no AI access code.' }, 404);
     if (!sameSiteJson(c)) return c.json({ error: 'Access denied.' }, 401);
     if (!callerTries(address(c)) || !allTries('all')) {

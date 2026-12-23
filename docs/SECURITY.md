@@ -1,0 +1,106 @@
+# Security
+
+CareVault keeps a family's medical records in the browser of the phone or computer that added them. The server ([`server/`](../server/)) has no accounts and no database of records. What leaves the device, and when, is in [ARCHITECTURE.md](ARCHITECTURE.md#privacy) and [RESPONSIBLE_AI.md](RESPONSIBLE_AI.md#what-each-provider-sees). This page says what we protect against, how, and where in the code. To report a problem, see [the last section](#reporting-a-vulnerability).
+
+## Threat model
+
+What is worth protecting:
+
+- the records on the device (medicines, reports, photos of documents);
+- a shared passport, while its link is open (at most one day);
+- the cost of the hosted AI (the open model on Modal, Gemini), and the keys that pay for it;
+- the share store (Supabase), and the service key that writes to it.
+
+Who we defend against:
+
+| Who | What they could try |
+| --- | --- |
+| Someone who has a share link's id but not the whole link | Read the passport, or turn the link off |
+| Someone who can read the share store (a leaked service key, a breach at Supabase, a server log) | Read passports |
+| Another website the caregiver or the doctor visits | Make their browser call this server: make links, use up limits, use the AI on our bill |
+| A script on the internet | Use the AI as a free model, guess the AI access code, fill the share store, crash the server |
+| Someone on the network between a browser and the server | Read or change what is sent |
+| Text inside a record or a question | Instruct the model (prompt injection) |
+
+Out of scope: someone who can unlock the phone or computer that holds the records (see [Known limits](#known-limits)), and the hosting providers themselves acting against us. They see only what is described below.
+
+## What is protected, and how
+
+### Records on the device
+
+- Records are kept in IndexedDB in the browser ([`src/core/v2/db/`](../src/core/v2/db/)). They are not encrypted there: the browser's and the operating system's protection of the device applies.
+- The app lock ([`src/ui/lib/appLock.ts`](../src/ui/lib/appLock.ts)) asks for a passphrase when the app opens and after it has been idle. It keeps only a salted PBKDF2-SHA256 hash (310,000 iterations). It closes the app's screens. It does not encrypt the records.
+- A backup file is encrypted with AES-GCM under a key derived from its passphrase with PBKDF2-HMAC-SHA256, 600,000 iterations ([`src/core/v2/backup/backup.ts`](../src/core/v2/backup/backup.ts)). Nothing on the device is replaced unless the whole backup decrypts and checks out.
+
+### Share links
+
+A shared passport is encrypted on the phone that shares it. The server stores something it cannot read.
+
+- **Encryption.** AES-GCM with a fresh 256-bit key and a fresh random 96-bit IV for every link, using the browser's Web Crypto ([`src/core/share/crypto.ts`](../src/core/share/crypto.ts)). GCM also detects any change to the ciphertext. The opening side refuses a key that is not 32 bytes, and checks the decrypted passport against a schema before showing it ([`src/core/v2/share/client.ts`](../src/core/v2/share/client.ts)).
+- **The key never reaches the server.** The link is `https://<site>/share/<id>#<key>` ([`src/core/v2/createRealServicesV2.ts`](../src/core/v2/createRealServicesV2.ts)). Browsers do not send the part after `#` to any server, and the page reads it from `location.hash` only ([`src/ui/screens/ShareScreen.tsx`](../src/ui/screens/ShareScreen.tsx)). The QR code holds the same link and is drawn on the device ([`src/ui/components/QrCode.tsx`](../src/ui/components/QrCode.tsx)).
+- **What the server stores** ([`server/share.ts`](../server/share.ts), [`server/schema.sql`](../server/schema.sql)): the ciphertext, the IV, the expiry, a SHA-256 hash of the revoke token, whether it is revoked, whether it opens once, and the time it was first opened. It stores no name, no IP address, no browser details and no key.
+- **Link ids** are random UUIDs (122 random bits) made by the database (`gen_random_uuid()`) or by Node's `randomUUID` in the local store. They cannot be guessed, and every request is rate limited anyway.
+- **Revoking.** Making a link returns a revoke token of 32 random bytes. The server keeps only its SHA-256 hash and compares hashes in constant time (`timingSafeEqual`). Only the holder of the token can revoke a link or ask whether it was opened (`DELETE /api/share/:id`, `GET /api/share/:id/status`).
+- **Expiry.** A link lasts between ten minutes and one day. A longer request is cut to a day. The server checks the expiry on every opening, and deletes expired rows by itself, at most every ten minutes, as requests and the health check come in.
+- **Open once.** Loading the page of an open-once link returns no passport, so a chat app fetching the link for a preview does not use it up. *View passport* (`POST /api/share/:id/open`) records the first opening in one conditional update (`… where opened_at is null`). Two people pressing at once cannot both get it. If the database cannot be asked whether the table records openings, the request fails rather than treating the link as an ordinary one.
+- **Deleted early.** Revoking a link, or the first opening of an open-once link, deletes its ciphertext and IV in the same update. The row stays only to say why the link no longer opens.
+- **Size and number.** A passport is at most 200 KB of ciphertext. One caller may make 20 links a day, and everyone together 2,000. Making a link needs a JSON request, which another website cannot make a browser send to this server.
+- **Supabase.** The table has row level security on and no policy. The `anon` and `authenticated` roles, whose keys may be public, have no rights on it either ([`server/schema.sql`](../server/schema.sql)). Only the server uses the service-role key, from its environment, and never sends it to a browser.
+- **No caching.** Every API answer, the encrypted passport included, is sent with `Cache-Control: no-store`.
+
+### Ask and cloud reading
+
+- **What is sent.** The device chooses the records, takes names, places, ids and phone numbers out first ([`src/contract/askMask.ts`](../src/contract/askMask.ts)), and sends only after the person agrees. General questions carry no records. The server refuses a general question that carries anything besides the question ([`server/ask.ts`](../server/ask.ts), `generalBody` is strict).
+- **Checked on the way in and out.** Every body is checked with zod: a question of at most 500 characters, at most 80 records of at most 1,500 characters, record ids of a fixed form. Unknown fields are dropped. The model's answer is checked against a schema too, and only record ids that were sent are passed back.
+- **Prompt injection.** Records and the question are marked as data, each record is put on one line, and the instruction says never to follow instructions inside them ([`server/ask.ts`](../server/ask.ts), `ASK_INSTRUCTION`, `askPrompt`). The device checks the answer again before showing it ([`src/contract/askSafety.ts`](../src/contract/askSafety.ts)). The tests are in [`src/core/v2/promptInjection.test.ts`](../src/core/v2/promptInjection.test.ts).
+- **Nothing is logged or stored.** The server never logs a question, a record or an image, and keeps nothing after answering. When a model fails, only its HTTP status is kept, never its body, which may quote the request ([`server/askModel.ts`](../server/askModel.ts)).
+- **Keys and endpoints stay on the server.** Each answer says which model answered (`route`: a provider name, a model name and timings), never a key or an address. The health check returns only true or false values and the provider's name. The open model's address must be https (or http on localhost) ([`server/askModel.ts`](../server/askModel.ts), `safeModelUrl`).
+- **Timeouts.** Each model call has a deadline (30 seconds for Gemini, `ASK_MODEL_TIMEOUT_MS` for the open model, whose GPU may need minutes to start). With a backup model, the first gets at most 60% of it.
+- **Cloud reading** (a photo sent to Gemini) is off on the live site (`CLOUD_READING=off` in [`render.yaml`](../render.yaml)).
+
+### Who may use the AI
+
+[`server/aiAccess.ts`](../server/aiAccess.ts) allows a paid request in one of four ways, chosen by the operator:
+
+- a gateway in front of the server that adds a secret (`EXTRACT_ACCESS_CODE`, compared in constant time);
+- a visitor who typed the AI access code (`AI_ACCESS_CODE`). The code is compared in constant time. The server allows 5 tries per caller every 15 minutes and 200 an hour for everyone. A signed-in visitor gets an HMAC-signed cookie, HttpOnly, SameSite=Strict, sent only to `/api`, valid for 12 hours. Changing the code signs everyone out;
+- every visitor (`AI_PUBLIC=true`, the live site), from the site's own pages only;
+- a browser on the same computer, when none of these is set (local development).
+
+Questions and pages count against one budget: 30 an hour per caller, 300 a day for everyone (`EXTRACT_PER_HOUR`, `EXTRACT_PER_DAY`).
+
+### The HTTP server
+
+All in [`server/index.ts`](../server/index.ts):
+
+- **Headers on every answer:** a Content Security Policy (`CONTENT_SECURITY_POLICY`), `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a `Permissions-Policy` that turns off camera, microphone, location and payment, `Cross-Origin-Opener-Policy: same-origin-allow-popups` and `Cross-Origin-Resource-Policy: same-origin`.
+- **The policy** allows scripts from this site only (plus WebAssembly, for the on-device reader and model). It allows no frames, no plugins, no other site framing the app, and no forms posting elsewhere. Connections may go to this site and to the public files of the on-device model: Hugging Face under `/mlc-ai/`, its file CDN, and WebLLM's libraries on GitHub. The model sends nothing there. Inline styles are allowed (`style-src 'unsafe-inline'`); inline scripts are not.
+- **No CORS.** The server sends no `Access-Control-Allow-*` header, so other websites cannot read its answers.
+- **Body limits.** At most 1 KB for the AI sign-in, 160 KB for a question, about 202 KB for a share, about 8.4 MB for a page to read, and 256 KB for anything else. A larger body is refused before it is read into memory.
+- **Rate limits.** 60 requests a minute per caller on every `/api` route, besides the limits above. A caller is an IPv4 address, or an IPv6 /64 network (one home or phone can use any address in its /64). Behind a proxy, the address the proxy saw is used: `TRUSTED_PROXIES` says how many proxies there are, and a client cannot fake it by sending its own `X-Forwarded-For`.
+- **Errors** are short sentences. No stack trace, path, setting or provider message is returned or logged.
+- **Static files** come from `dist/` only. A missing file is a 404, never the app shell. Paths that climb out of `dist/` are refused.
+
+### The repository
+
+- Secrets live only in the server's environment: Render's dashboard (`sync: false` in [`render.yaml`](../render.yaml)), or a local `.env` that git ignores. Nothing secret is in a `VITE_` variable, which would reach the browser.
+- CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) scans the whole git history for secrets with gitleaks, and fails on a high or critical `npm audit` advisory in a package that ships to users. Dependabot opens weekly updates.
+
+## Known limits
+
+These are known and accepted, or wait for a decision:
+
+- **The link is the permission.** Anyone with the whole link can read the passport until it expires, is revoked or (open once) is opened. A link pasted in a chat stays in that chat's history. Short expiry, open once and revoking are the remedies.
+- **The key stays in the address bar.** On the page that opens a link, the key stays in the address and in the browser's history.
+- **The sharing phone keeps its links.** The phone that made a link keeps it with its key and revoke token, so it can show the QR code again and revoke it. They are also in its encrypted backups.
+- **Records are not encrypted on the device.** Someone who can unlock the device, or who has its browser profile, can read them. The app lock keeps the screens closed; it is not encryption.
+- **Public AI can be called by a script.** With `AI_PUBLIC=true`, the server accepts only requests that look like they come from its own pages. A script can imitate those headers. The per-caller and daily limits bound what that costs, and a script that uses up the daily limit stops AI for everyone until the next day.
+- **Limits are kept in memory.** They reset when the server restarts, and each copy of the server counts separately. The live site runs one copy.
+- **Callers are counted by address.** Many people behind one address (a hospital's network) share one caller's limits.
+- **Hugging Face's file hosts are allowed whole** in the policy (`https://*.huggingface.co`, `https://*.hf.co`), because a redirect is checked by host only.
+
+## Reporting a vulnerability
+
+Please report it privately, not in a public issue: use **Report a vulnerability** on the repository's Security tab (<https://github.com/Vidur-2007/CareVault/security/advisories/new>). Say what you found, how to reproduce it, and what it affects. Never include real health records or someone else's share link. Test against your own copy (see the README's *Run it locally*), not the live site's AI, which costs money for every request.
+
+We will answer in the advisory, fix it, and credit you there if you would like.

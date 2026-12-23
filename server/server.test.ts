@@ -9,7 +9,7 @@ import { createSupabaseShareStore, hashToken, MAX_CIPHERTEXT_CHARS, shareRoutes,
 function fakeSupabase(rows: ShareRow[] = [], { tracking = true } = {}) {
   let failing = false;
   // A table made before open-once links has no once or opened_at column.
-  const missing = (columns = '') => (!tracking && /\b(once|opened_at)\b/.test(columns) ? { message: 'column shares.once does not exist' } : null);
+  const missing = (columns = '') => (!tracking && /\b(once|opened_at)\b/.test(columns) ? { code: '42703', message: 'column shares.once does not exist' } : null);
   let nextId = 0;
   const uuid = () => `00000000-0000-4000-8000-${String((nextId += 1)).padStart(12, '0')}`;
   const error = () => (failing ? { message: 'database is down' } : null);
@@ -34,7 +34,12 @@ function fakeSupabase(rows: ShareRow[] = [], { tracking = true } = {}) {
         select(columns = '') {
           return {
             eq: (_column: string, id: string) => ({
-              maybeSingle: async () => ({ data: failing || missing(columns) ? null : (rows.find((r) => r.id === id) ?? null), error: error() ?? missing(columns) }),
+              maybeSingle: async () => {
+                const row = failing || missing(columns) ? null : (rows.find((r) => r.id === id) ?? null);
+                // Only the columns asked for, as Supabase answers.
+                const picked = row && Object.fromEntries(columns.split(',').map((c) => c.trim()).filter((c) => c in row).map((c) => [c, row[c as keyof ShareRow]]));
+                return { data: picked, error: error() ?? missing(columns) };
+              },
             }),
             limit: async () => ({ data: failing || missing(columns) ? null : rows.slice(0, 1), error: error() ?? missing(columns) }),
           };
@@ -209,6 +214,25 @@ describe('share routes', () => {
     expect(await (await json('GET', `/api/share/${id}/status`, undefined, { 'x-revoke-token': revokeToken })).json()).toEqual({ openedAt: null, once: false, tracked: false });
   });
 
+  it('an open-once link stays open-once when the database was briefly unreachable at start', async () => {
+    const db = fakeSupabase();
+    const time = new Date('2026-11-14T10:00:00.000Z');
+    const app = (store = createSupabaseShareStore(db.client, () => time.getTime())) =>
+      createApp({ extractor: null, shareStore: store, now: () => time, rateLimit: 1000, staticRoot: null });
+    const made = await app().request('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...share(), once: true }) });
+    const { id } = (await made.json()) as { id: string };
+    // A restart, and the first request finds the database waking up.
+    const restarted = app();
+    db.fail(true);
+    expect((await restarted.request(`/api/share/${id}`)).status).toBe(500);
+    db.fail(false);
+    // Once it answers again, the link is still one that opens once: no passport until View passport, then never again.
+    expect(await (await restarted.request(`/api/share/${id}`)).json()).toEqual({ once: true, expiresAt: '2026-11-14T18:00:00.000Z' });
+    expect((await restarted.request(`/api/share/${id}/open`, { method: 'POST' })).status).toBe(200);
+    expect((await restarted.request(`/api/share/${id}/open`, { method: 'POST' })).status).toBe(410);
+    expect((await restarted.request(`/api/share/${id}`)).status).toBe(410);
+  });
+
   it('a link lasts at least ten minutes', async () => {
     const { json } = setup();
     expect((await json('POST', '/api/share', share('2026-11-14T10:05:00.000Z'))).status).toBe(400);
@@ -241,6 +265,22 @@ describe('share routes', () => {
     expect(response.status).toBe(410);
     expect(await response.json()).toMatchObject({ reason: 'revoked' });
     expect((await json('DELETE', `/api/share/${id}`, undefined, { 'x-revoke-token': revokeToken })).status).toBe(204);
+  });
+
+  it('a revoked link, and an open-once link once opened, keep no passport on the server', async () => {
+    const { json, db } = setup();
+    const revoked = (await (await json('POST', '/api/share', share())).json()) as { id: string; revokeToken: string };
+    const once = (await (await json('POST', '/api/share', { ...share(), once: true })).json()) as { id: string };
+    const ordinary = (await (await json('POST', '/api/share', share())).json()) as { id: string };
+    await json('DELETE', `/api/share/${revoked.id}`, undefined, { 'x-revoke-token': revoked.revokeToken });
+    expect(await (await json('POST', `/api/share/${once.id}/open`)).json()).toEqual({ ciphertext: 'Y2lwaGVydGV4dA', iv: 'aXZpdml2aXZpdml2' });
+    expect((await json('POST', `/api/share/${ordinary.id}/open`)).status).toBe(200);
+    const row = (id: string) => db.rows.find((r) => r.id === id)!;
+    expect(row(revoked.id)).toMatchObject({ revoked: true, ciphertext: '', iv: '' });
+    expect(row(once.id)).toMatchObject({ ciphertext: '', iv: '', opened_at: '2026-11-14T10:00:00.000Z' });
+    // An ordinary link opens as often as needed until it expires.
+    expect(row(ordinary.id)).toMatchObject({ ciphertext: 'Y2lwaGVydGV4dA' });
+    expect((await json('POST', `/api/share/${ordinary.id}/open`)).status).toBe(200);
   });
 
   it('a wrong or missing revoke token gives 403 and revokes nothing', async () => {
@@ -278,7 +318,7 @@ describe('share routes', () => {
     expect((await json('POST', '/api/share', { ciphertext: 'abc' })).status).toBe(400);
     expect((await json('POST', '/api/share', { ...share(), ciphertext: 'not base64url!' })).status).toBe(400);
     expect((await json('POST', '/api/share', { ...share(), expiresAt: 'tomorrow' })).status).toBe(400);
-    expect((await app.request('/api/share', { method: 'POST', body: 'not json' })).status).toBe(400);
+    expect((await app.request('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: 'not json' })).status).toBe(400);
     expect((await json('POST', '/api/share', { ...share(), ciphertext: 'A'.repeat(MAX_CIPHERTEXT_CHARS + 1) })).status).toBe(413);
     expect((await json('POST', '/api/share', { ...share(), ciphertext: 'A'.repeat(MAX_CIPHERTEXT_CHARS) })).status).toBe(201);
     expect(db.rows).toHaveLength(1);
@@ -532,7 +572,8 @@ describe('health, rate limit and unknown routes', () => {
       // No frames, no Google sign-in; WebLLM may download its public model files and wasm.
       expect(policy).toContain("frame-src 'none'");
       expect(policy).not.toMatch(/google/);
-      expect(policy).toMatch(/connect-src 'self' data: blob: https:\/\/huggingface\.co https:\/\/\*\.huggingface\.co https:\/\/\*\.hf\.co https:\/\/raw\.githubusercontent\.com;/);
+      // Hugging Face and GitHub by the paths WebLLM uses only, not the whole site.
+      expect(policy).toContain("connect-src 'self' data: blob: https://huggingface.co/mlc-ai/ https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/;");
       expect(policy).toContain("worker-src 'self' blob:");
       expect(policy).toContain("script-src 'self' 'wasm-unsafe-eval';");
       expect(headers.get('x-content-type-options')).toBe('nosniff');
