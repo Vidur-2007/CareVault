@@ -1,9 +1,9 @@
 {
   "command": "npx tsx scripts/eval.ts --set heldout",
   "date": "2026-12-23",
-  "commit": "e6fa9ca",
+  "commit": "35e4d03",
   "dirty": false,
-  "ms": 473,
+  "ms": 502,
   "routing": {
     "total": 157,
     "accuracy": {
