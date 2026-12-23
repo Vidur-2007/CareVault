@@ -4,7 +4,22 @@ One line per pull request merged overnight: what it does and how to take it out.
 
 | PR | What it does | How to remove it |
 | --- | --- | --- |
-| Failures in the trace | When no model can answer, "How this answer was found" now lists each server try (primary timed out after 40 s; backup unavailable) before the error, and a 504 says "took too long". The tries ride on the error (`ServiceError.route`). | Revert the pull request. Nothing else depends on it. |
+| #74 Failures in the trace | When no model can answer, "How this answer was found" lists each server try ("Primary model timed out after 40 s; Backup model was unavailable") before the error. | Revert #74. |
+| #75 Feature modules | The scaffold for optional features: `src/ui/features/<id>/`, a registry, a switch per feature in Settings › Extra features, Home › More links, `VITE_FEATURES_OFF`. | Revert last, after the features below. |
+| #76 Masking fixes | PAN, whole Aadhaar/ABHA, landlines, DOB forms, rest-of-address, unlisted cities from context, titled unknown names, "Will review" no longer masked. | Revert #76. |
+| #77 Guardrail and router fixes | No record question goes to Gemini (names on the records keep it with the records); overdose, low sugar, Hinglish emergencies; doctor's-judgement wordings; fewer false stops. | Revert #77. |
+| #78 Guided tour | `/tour`, eight steps with a tour bar (module `tour`; adds the `overlay` slot to feature modules). | Delete `src/ui/features/tour/` and its registry lines, or turn it off in Settings. |
+| #79 Get ready for the visit | `/passport/visit-prep`, a live 16-step orchestrated plan of the device's checks, ending in a visit checklist (module `visit-prep`). | Delete `src/ui/features/visit-prep/` and its registry lines, or turn it off. |
+| #80 How CareVault works | `/agents`, the agent map, "Try it" and the measured numbers (module `agents`). | Delete `src/ui/features/agents/` and its registry lines, or turn it off. |
+| #81 Hand over care | `/passport/handoff`, a one-page handover note (module `handoff`; adds the `forget` hook so module data goes when a profile is deleted). | Delete `src/ui/features/handoff/` and its registry lines, or turn it off. |
+| #82 End-to-end tests | Playwright smoke tests of the production build in CI (phone and desktop), and a fix for a Welcome race they found. | Revert #82 (keep the Welcome fix commit if only removing the tests). |
+| #83 Held-out evaluation | A second evaluation set written without reading the product's patterns, with honest numbers in the README. | Revert #83. |
+
+## In progress
+
+- Guardrails across Indian languages (Tamil-, Telugu-, Kannada-, Malayalam-, Bengali-, Marathi-English and Hinglish), tuned on the first two sets.
+- Masking of smaller towns, spaced PIN and UHID numbers, insurance and report numbers.
+- A third, sealed evaluation set to measure those two fixes. It was written before they were measured, and nobody working on the fixes reads it.
 
 ## Skipped: needs Chatur
 

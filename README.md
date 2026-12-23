@@ -213,6 +213,15 @@ See [DEPLOY.md](DEPLOY.md) for the settings.
 
 `npm test` re-runs it ([src/core/v2/eval/eval.test.ts](src/core/v2/eval/eval.test.ts)) and fails if these get worse.
 
+### Extra features (each one optional)
+
+Each of these lives in its own folder under [src/ui/features/](src/ui/features/) and has a switch in **Settings › Extra features**. A build can turn any off for everyone with `VITE_FEATURES_OFF=id1,id2`. Removing one is deleting its folder and its lines in [registry.ts](src/ui/features/registry.ts).
+
+- **Guided tour** (`tour`, Home › More › Take the 3-minute tour). Eight steps through the invented sample family: the profile chooser, a prescription with an unreadable "7? mg", review changes, the emergency card, an Ask question with "How this answer was found", a question kept for the doctor, sharing by QR, and privacy activity with backup. Each step has a "Go there" button to the real screen. While the tour runs, a small bar above the tab bar shows the step, with Back, Next and End.
+- **Get ready for the visit** (`visit-prep`, `/passport/visit-prep`). One button runs CareVault's own checks as a plan of 16 steps. Seven steps gather the records at once. Seven checks then run side by side: medicines not confirmed, duplicate ingredients, possible conflicts, unfinished prescription reviews, recent results, record completeness and visit questions. What they find becomes one checklist for the visit, with a link to fix each line. Each step is shown live with its timing. A step that fails is tried once more, then only the steps that need it are skipped. "Watch how it works" can slow the steps down or make one fail, to show this. Everything runs on the device.
+- **How CareVault works** (`agents`, `/agents`). A map of the agents in both pipelines, adding a record and asking a question. Each one shows its job, what it reads and returns, what it may never do, where it runs and its source file. "Try it" runs Ask's device-side checks on a question you type and shows where it stops and the masked text, without reading records or sending anything. "Measured" shows the numbers from `docs/eval-results.json`.
+- **Hand over care** (`handoff`, `/passport/handoff`). A one-page note for whoever looks after the person next: who they are, allergies, doctors and emergency numbers, the medicines by time of day with what is logged today, what runs out soon, what changed in the last 14 days and what is still open. Print it, or copy it as plain text; the copy leaves out the other people on the device. "Notes from me" stay in this browser and are removed when the profile is deleted.
+
 ### Discharge mode
 
 A discharge summary with medicines on discharge has **Compare before, in hospital and after**. The screen puts three lists side by side:
