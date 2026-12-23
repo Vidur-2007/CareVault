@@ -12,9 +12,10 @@
     "build": "vite build && tsc -p tsconfig.server.json",
     "start": "node dist-server/server/index.js",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.server.json",
+    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.server.json && tsc --noEmit -p tsconfig.e2e.json",
     "test": "vitest run",
     "lint": "eslint .",
+    "e2e": "playwright test",
     "check": "npm run typecheck && npm run test && npm run build"
   },
   "dependencies": {
@@ -39,6 +40,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@paddleocr/paddleocr-js": "^0.4.2",
+    "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "^4.3.5",
     "@tesseract.js-data/eng": "^1.0.0",
     "@testing-library/dom": "^10.4.2",
