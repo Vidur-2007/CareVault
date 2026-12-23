@@ -54,7 +54,7 @@ async function failedAnswer(response: Response): Promise<ServiceError> {
 }
 
 /** signedOut: called when the server asks for its AI access code again (the sign-in ran out). */
-export async function askInServer(question: string, records: readonly AskChunk[], fetcher: typeof fetch, signedOut?: () => void): Promise<AssistantReply> {
+export async function askInServer(question: string, records: readonly Pick<AskChunk, 'id' | 'text'>[], fetcher: typeof fetch, signedOut?: () => void): Promise<AssistantReply> {
   const response = await callApi(fetcher, '/api/ask', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

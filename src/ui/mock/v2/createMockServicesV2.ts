@@ -23,6 +23,7 @@ import { SAMPLE_DOCUMENT_FILES, SAMPLE_TODAY } from '../../../contract/fixtures/
 import { todayFor } from '../../../contract/today';
 import { cleanSchedule, describeSchedule } from '../../../contract/schedule';
 import { answerOnDevice, assembleAnswer, buildChunks, generalAnswerFrom, medicinesNamed, pickChunks } from '../../../contract/assistant';
+import { generalPayload, PREVIEW_STALE, recordsPayload, samePayload } from '../../../contract/askCloud';
 import { deidentify, maskGeneralQuestion, otherPeople, type AskIdentity } from '../../../contract/askMask';
 import { withLabValues } from '../../../contract/askLabs';
 import { generalAnswer, withLibrary } from '../../../contract/askLibrary';
@@ -742,6 +743,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
           return answerOnDevice({ question: plan.text, sent: plan.sent, data: plan.data, duplicates: plan.duplicates, onDevice: options.onDevice });
         }
         const guard = deidentify(plan.text, plan.sent, identityOf(profileId));
+        if (options?.approved && !samePayload(options.approved, recordsPayload(guard))) throw new T.ServiceError('stale', PREVIEW_STALE);
         if (on('assistant')) {
           logActivity({ kind: 'ask', profileId, count: plan.sent.length, model: 'gemini', ok: false });
           throw new T.ServiceError('network', 'The assistant could not be reached. Check the connection and try again.');
@@ -760,16 +762,16 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
       }),
       previewAssistant: (profileId, question) => read('records', () => {
         const plan = assistantPlan(profileId, question, false);
-        const guard = deidentify(plan.text, plan.sent, identityOf(profileId));
-        return { to: 'records' as const, question: guard.question, records: guard.records.map((r) => ({ id: r.id, text: r.text })), masked: guard.masked };
+        return recordsPayload(deidentify(plan.text, plan.sent, identityOf(profileId)));
       }),
       // No general model in the mock (settings.get().generalAvailable is false), but when a test
       // turns it on: a fixed general answer, with the question masked as the real services do.
-      askGeneral: (profileId, question) => read('records', () => {
+      askGeneral: (profileId, question, options) => read('records', () => {
         getProfile(ctx, profileId);
         const text = askText(question);
         if (!state.settings.assistantAllowed) throw new T.ServiceError('cloud_consent_required', 'Turn on AI first. It sends the question, masked, to the server to answer.');
         const guard = maskGeneralQuestion(text, identityOf(profileId));
+        if (options?.approved && !samePayload(options.approved, generalPayload(guard))) throw new T.ServiceError('stale', PREVIEW_STALE);
         if (on('assistant')) {
           logActivity({ kind: 'ask', profileId, count: 0, model: 'gemini', ok: false });
           throw new T.ServiceError('network', 'The assistant could not be reached. Check the connection and try again.');
@@ -779,8 +781,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
       }),
       previewGeneral: (profileId, question) => read('records', () => {
         getProfile(ctx, profileId);
-        const guard = maskGeneralQuestion(askText(question), identityOf(profileId));
-        return { to: 'general' as const, question: guard.question, records: [], masked: guard.masked };
+        return generalPayload(maskGeneralQuestion(askText(question), identityOf(profileId)));
       }),
     },
 

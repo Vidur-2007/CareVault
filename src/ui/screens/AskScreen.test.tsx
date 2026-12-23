@@ -209,7 +209,7 @@ describe('Ask: the assistant', () => {
     expect((await s.settings.get()).assistantAllowed).toBe(true);
     const quotes = await within(await screen.findByRole('region', { name: 'Assistant' })).findByRole('list', { name: 'What the prescriptions say' });
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy).toHaveBeenCalledWith(IDS.ramesh, 'How is Amlodipine taken?');
+    expect(spy).toHaveBeenCalledWith(IDS.ramesh, 'How is Amlodipine taken?', { approved: expect.objectContaining({ to: 'records' }) });
     expect(quotes).toHaveTextContent('Amlodipine 10 mg');
     expect(quotes).toHaveTextContent('“1 tablet, morning”');
     expect(within(quotes).getByRole('link', { name: 'Amlodipine 10 mg' })).toHaveAttribute('href', `/passport/medicines/${IDS.medicines.amlodipine10}`);
@@ -234,7 +234,7 @@ describe('Ask: the assistant', () => {
     await userEvent.type(box, 'How is Metformin taken?{Enter}');
     await screen.findByText(ASSISTANT_CLOSING);
     expect(spy).toHaveBeenCalledTimes(2);
-    expect(spy).toHaveBeenLastCalledWith(IDS.ramesh, 'How is Metformin taken?');
+    expect(spy).toHaveBeenLastCalledWith(IDS.ramesh, 'How is Metformin taken?', { approved: expect.objectContaining({ to: 'records' }) });
     await userEvent.click(screen.getByRole('button', { name: 'Turn off AI' }));
     await screen.findByRole('button', { name: 'Use AI' });
     expect((await s.settings.get()).assistantAllowed).toBe(false);
@@ -548,7 +548,7 @@ describe('Ask: which one did you mean?', () => {
     await userEvent.click(within(choices).getByRole('button', { name: /^HbA1c/ }));
     expect(router.state.location.search).toBe('');
     await screen.findByRole('region', { name: 'Assistant' });
-    await waitFor(() => expect(spy).toHaveBeenCalledWith(IDS.ramesh, 'Latest HbA1c test'));
+    await waitFor(() => expect(spy).toHaveBeenCalledWith(IDS.ramesh, 'Latest HbA1c test', { approved: expect.objectContaining({ to: 'records' }) }));
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
