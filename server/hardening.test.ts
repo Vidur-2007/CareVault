@@ -73,3 +73,39 @@ describe('how much the server reads', () => {
     expect(page.status).toBe(503); // no reader here, but not refused as too large
   });
 });
+
+describe('whom the limits count', () => {
+  it('one IPv6 network (a /64, what one home or phone gets) counts as one caller', async () => {
+    const { json } = await setup({ trustedProxies: 1 });
+    const make = (ip: string) => json('POST', '/api/share', share(), { 'x-forwarded-for': ip });
+    // Twenty links a day per caller; a new address in the same /64 for each is still the same caller.
+    for (let i = 1; i <= 20; i += 1) expect((await make(`2001:db8:1:2:${i.toString(16)}::1`)).status).toBe(201);
+    expect((await make('2001:db8:1:2:ffff:ffff:ffff:ffff')).status).toBe(429);
+    expect((await make('2001:0db8:0001:0002::abcd')).status).toBe(429);
+    expect((await make('2001:db8:1:3::1')).status).toBe(201);
+  });
+
+  it('an IPv4 address written as IPv6 is the same caller', async () => {
+    const { app } = await setup({ trustedProxies: 1, rateLimit: 2 });
+    const from = (ip: string) => app.request('/api/health', { headers: { 'x-forwarded-for': ip } });
+    expect((await from('203.0.113.7')).status).toBe(200);
+    expect((await from('::ffff:203.0.113.7')).status).toBe(200);
+    expect((await from('203.0.113.7')).status).toBe(429);
+  });
+});
+
+describe('callerKey', () => {
+  it('keeps IPv4, and reduces IPv6 to its /64', async () => {
+    const { callerKey } = await import('./index.ts');
+    expect(callerKey('203.0.113.7')).toBe('203.0.113.7');
+    expect(callerKey('::ffff:203.0.113.7')).toBe('203.0.113.7');
+    expect(callerKey('2001:db8::1')).toBe('2001:db8:0:0::/64');
+    expect(callerKey('[2001:DB8:0:0:1::1]')).toBe('2001:db8:0:0::/64');
+    expect(callerKey('fe80::1%eth0')).toBe('fe80:0:0:0::/64');
+    expect(callerKey('::1')).toBe('0:0:0:0::/64');
+    expect(callerKey('::')).toBe('0:0:0:0::/64');
+    expect(callerKey('64:ff9b::192.0.2.1')).toBe('64:ff9b:0:0::/64');
+    expect(callerKey('2001:db8:aaaa:bbbb:cccc:dddd:eeee:ffff')).toBe('2001:db8:aaaa:bbbb::/64');
+    expect(callerKey('unknown')).toBe('unknown');
+  });
+});

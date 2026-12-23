@@ -11,6 +11,7 @@
 //   POST   /api/ask/warm     start the open model if it is asleep (sends no records)
 //   POST   /api/ai-session   sign in with the AI access code (AI_ACCESS_CODE); DELETE signs out
 //   everything else          the built app from dist/; a page address gets index.html, a missing file 404
+import { isIP } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
@@ -74,15 +75,34 @@ const DAY = 24 * HOUR;
 /** The most any API route reads, except a page sent to the cloud reader: above a share (200 KB) and a question with its records (160 KB). */
 export const MAX_API_BODY = 256 * 1024;
 
+/**
+ * Who a limit counts: an IPv4 address, or an IPv6 network's first 64 bits. One home, phone or
+ * server gets a whole /64 and can pick any address in it, so counting addresses would let one
+ * caller make a new one for every request.
+ */
+export function callerKey(address: string): string {
+  const bare = address.trim().replace(/^\[|\]$/g, '').replace(/%.*$/, '').toLowerCase();
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(bare);
+  if (mapped) return mapped[1];
+  if (isIP(bare) !== 6) return bare;
+  // Written out in full: "::" stands for as many zero groups as are missing (an IPv4 tail counts as two).
+  const [head, tail = ''] = bare.split('::');
+  const groups = (part: string) => (part ? part.split(':').flatMap((g) => (g.includes('.') ? ['0', '0'] : [g])) : []);
+  const left = groups(head);
+  const right = bare.includes('::') ? groups(tail) : [];
+  const full = [...left, ...Array(8 - left.length - right.length).fill('0'), ...right];
+  return `${full.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+
 /** The address that reached us, or the one our own proxies saw: the nth from the right. */
 function clientAddress(c: Context, trustedProxies: number): string {
   if (trustedProxies > 0) {
     const hops = (c.req.header('x-forwarded-for') ?? '').split(',').map((h) => h.trim()).filter(Boolean);
     const seen = hops[hops.length - trustedProxies];
-    if (seen) return seen;
+    if (seen) return callerKey(seen);
   }
   try {
-    return getConnInfo(c).remote.address ?? 'unknown';
+    return callerKey(getConnInfo(c).remote.address ?? 'unknown');
   } catch {
     return 'unknown';
   }
