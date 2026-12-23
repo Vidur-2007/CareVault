@@ -74,6 +74,9 @@
   },
   "overrides": {
     "@babel/plugin-transform-runtime": "^7.29.0",
+    "cross-spawn": "^7.1.1",
+    "glob": "^14.0.9",
+    "terser": "^5.51.3",
     "eslint-plugin-react": {
       "eslint": "$eslint"
     }
