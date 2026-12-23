@@ -1,5 +1,5 @@
 // Settings, UI spec 4.13: profiles (edit, emergency contact, add, switch), the text size, doctors, cloud reading,
-// Gmail for this session, backup (with the version note), the FHIR export, the app lock, the privacy activity, older share links and sample data.
+// backup (with the version note), the FHIR export, the app lock, the privacy activity, older share links and sample data.
 import { useEffect } from 'react';
 import { ScrollText } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
@@ -63,14 +63,14 @@ export function SettingsScreen() {
             <ScrollText aria-hidden className="size-6 text-ink-3" />
             Privacy activity
           </h2>
-          <p className="mt-2 text-ink-2">A list, kept on this device, of each time something left it: Ask, cloud reading, share links made and opened, and Gmail imports.</p>
+          <p className="mt-2 text-ink-2">A list, kept on this device, of each time something left it: Ask, cloud reading, share links made and opened, and any earlier Gmail imports.</p>
           <Link to="/settings/activity" className="mt-3 inline-flex min-h-11 items-center font-semibold text-teal hover:text-teal-ink">See what left this device</Link>
         </section>
 
         <section aria-labelledby="about-title">
           <h2 id="about-title" className="font-sans text-card-sm font-semibold md:text-card">About CareVault</h2>
           <p className="mt-2 text-ink-2">
-            Records stay on this device. They leave it only for the cloud reader, the Ask assistant, Gmail import, or an encrypted passport you share.
+            Records stay on this device. They leave it only for the cloud reader, the Ask assistant, or an encrypted passport you share.
           </p>
           <p className="mt-2 text-secondary text-ink-3">All sample data is synthetic.</p>
         </section>
