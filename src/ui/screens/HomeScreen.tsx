@@ -18,6 +18,7 @@ import { Fold } from '../components/Fold';
 import { Pill } from '../components/Pill';
 import { SkeletonList } from '../components/Skeleton';
 import { amountOf } from '../components/weekGridText';
+import { ReadAloudButton } from '../components/ReadAloudButton';
 import { useProfile } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceAction } from '../hooks/useServiceAction';
@@ -28,6 +29,7 @@ import { formatDate, formatWeekdayDate } from '../lib/format';
 import { openFoldFor } from '../lib/fold';
 import { KIND_LABEL } from '../lib/labels';
 import { medicinesOn } from '../lib/medicinesOn';
+import { scheduleSpeech } from '../lib/scheduleSpeech';
 import { deviceToday, isSampleProfile } from '../lib/today';
 import { AssignDialog } from './home/AssignDialog';
 import { attentionAction, backupDue, historyDate, homeItems } from './home/homeText';
@@ -108,7 +110,7 @@ export function HomeScreen() {
             <ul aria-label="Needs attention" className="divide-y divide-line px-5 md:px-6">
               {items.map((item) => {
                 const action = attentionAction(item, p);
-                const alert = item.kind === 'possible_duplicate_ingredient';
+                const alert = item.kind === 'possible_duplicate_ingredient' || item.kind === 'allergy_match' || item.caution === 'interaction' || item.caution === 'same_class';
                 return (
                   <Line key={item.id} text={item.title} alert={alert}>
                     {'to' in action ? (
@@ -158,7 +160,7 @@ export function HomeScreen() {
                   <li key={d.id}>
                     <article className="relative flex h-full flex-col gap-2 rounded-panel border border-line bg-surface-muted p-4 hover:border-teal">
                       <span><Pill tone="grey">{KIND_LABEL[d.kind]}</Pill></span>
-                      <h3 className="font-sans text-[18px] font-semibold">
+                      <h3 className="font-sans text-[length:calc(18px*var(--text-scale))] font-semibold">
                         <Link to={`/records/${d.id}`} className="after:absolute after:inset-0 after:rounded-card-sm hover:underline">{d.title}</Link>
                       </h3>
                       <p className="text-secondary text-ink-3">{historyDate(d, formatDate)}</p>
@@ -216,10 +218,15 @@ function TodayCard({ today, current, loading, error, onRetry }: { today: ISODate
 
   return (
     <Card as="section" aria-labelledby="today-title" aria-describedby="today-date" padded={false} className="min-w-0 wide:col-start-1 wide:row-start-2">
-      <h2 id="today-title" className="flex items-center gap-2.5 border-b border-line px-5 py-5 text-card md:px-6">
-        <PillIcon aria-hidden className="size-[22px] text-teal" />
-        Today&apos;s medicines
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4 md:px-6">
+        <h2 id="today-title" className="flex items-center gap-2.5 py-1 text-card">
+          <PillIcon aria-hidden className="size-[22px] text-teal" />
+          Today&apos;s medicines
+        </h2>
+        {!loading && !error && current.length > 0 && (
+          <ReadAloudButton label="Read aloud" lines={() => scheduleSpeech("Today's medicines.", { slots, asNeeded, unset })} />
+        )}
+      </div>
       <div className="divide-y divide-line px-5 md:px-6">
         {loading ? (
           <SkeletonList count={2} lines={1} label="Loading today's medicines" />
@@ -252,6 +259,11 @@ function TodayCard({ today, current, loading, error, onRetry }: { today: ISODate
           </>
         )}
       </div>
+      {current.length > 0 && (
+        <Link to="/doses" className="flex min-h-12 items-center justify-center gap-2 border-t border-line text-secondary font-semibold text-teal hover:bg-teal-tint">
+          Log doses and see what is left <ArrowRight aria-hidden className="size-4" />
+        </Link>
+      )}
       <Link to="/passport" className="flex min-h-14 items-center justify-center gap-2 rounded-b-card-sm border-t border-line bg-surface-muted text-secondary font-semibold text-teal hover:bg-teal-tint md:rounded-b-card">
         Open full passport <ArrowRight aria-hidden className="size-4" />
       </Link>

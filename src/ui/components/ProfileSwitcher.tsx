@@ -54,7 +54,7 @@ export function ProfileSwitcher({ profiles, current, onSelect, compact = false }
         onClick={() => setOpen((o) => !o)}
         className="flex min-h-11 items-center gap-2 rounded-button p-1 text-left transition-colors hover:bg-surface-muted md:gap-2.5"
       >
-        <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-teal-tint text-[13px] font-bold text-teal-ink">
+        <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-teal-tint text-[length:calc(13px*var(--text-scale))] font-bold text-teal-ink">
           {initials(current.name)}
         </span>
         {compact ? (

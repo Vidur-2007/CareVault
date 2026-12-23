@@ -41,7 +41,7 @@ describe('the local share store', () => {
   it('holds only ciphertext, in a file only its owner can read', async () => {
     const store = createLocalShareStore(path, () => clock);
     await store.create(row('2026-12-01T10:00:00.000Z'));
-    expect(Object.keys(JSON.parse(readFileSync(path, 'utf8'))[0]).sort()).toEqual(['ciphertext', 'expires_at', 'id', 'iv', 'revoke_token_hash', 'revoked']);
+    expect(Object.keys(JSON.parse(readFileSync(path, 'utf8'))[0]).sort()).toEqual(['ciphertext', 'expires_at', 'id', 'iv', 'once', 'opened_at', 'revoke_token_hash', 'revoked']);
     if (process.platform !== 'win32') expect(statSync(path).mode & 0o777).toBe(0o600);
   });
 

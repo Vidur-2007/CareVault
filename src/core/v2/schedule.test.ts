@@ -150,6 +150,22 @@ describe('the assistant', () => {
     expect(answer.closing).toBe(ASSISTANT_CLOSING);
   });
 
+  it('sends no name, contact, clinic or city of the person, and shows the names in the answer', async () => {
+    await services.settings.setAssistantAllowed(true);
+    reply.body = (records: Sent) => {
+      const place = records.map((r) => r.text.match(/Place: (Hospital \d+)/)?.[1]).find(Boolean);
+      return { answer: `Patient A's last visit was at ${place}.`, usedRecordIds: [] };
+    };
+    const answer = await services.records.askAssistant(IDS.ramesh, 'When did Ramesh Iyer last see Dr. Kavita Rao?');
+
+    const [, init] = fetcher.mock.calls.find(([url]) => url === '/api/ask')!;
+    const body = String(init.body);
+    expect(JSON.parse(body).question).toBe('When did Patient A last see Dr. Kavita Rao?');
+    expect(body).not.toMatch(/Ramesh|Iyer|Lakshmi|Anjali|90000|Sunrise|Lakeside/);
+    expect(body).toContain('Dr. Kavita Rao');
+    expect(answer.text).toMatch(/^Ramesh Iyer's last visit was at (Sunrise Heart and Diabetes Clinic|Lakeside Diagnostics)\.$/);
+  });
+
   it('sends only matching document metadata for specialty lookups and skips empty matches', async () => {
     await services.settings.setAssistantAllowed(true);
     reply.body = (records: Sent) => {

@@ -7,8 +7,17 @@ create table if not exists shares (
   expires_at timestamptz not null,
   revoke_token_hash text not null,
   revoked boolean not null default false,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  -- Opens for the first person only.
+  once boolean not null default false,
+  -- When the link was first opened: only the time, never who or from where.
+  opened_at timestamptz
 );
+
+-- A table made before open-once links: run these two lines once. Until then ordinary links work,
+-- and the app does not offer "open once" or show when a link was opened.
+alter table shares add column if not exists once boolean not null default false;
+alter table shares add column if not exists opened_at timestamptz;
 
 -- No policies: only the service role, used by the server, can read or write.
 alter table shares enable row level security;

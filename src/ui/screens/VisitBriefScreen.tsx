@@ -27,7 +27,7 @@ import { buildSeries, changeText, formatResult, rangeLabel, recentSeries, waitin
 function Block({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="mt-7 break-inside-avoid print:mt-4">
-      <h2 id={id} className="font-sans text-[20px] font-semibold text-ink print:text-[12.5pt]">{title}</h2>
+      <h2 id={id} className="font-sans text-[length:calc(20px*var(--text-scale))] font-semibold text-ink print:text-[12.5pt]">{title}</h2>
       <div className="mt-2 text-ink-2">{children}</div>
     </section>
   );
@@ -75,7 +75,7 @@ export function VisitBriefScreen() {
       <div className="page-gutter py-6 md:py-12 print:p-0">
         <div data-print-hide className="flex flex-col gap-3 print:hidden sm:flex-row sm:items-center sm:justify-between">{back}</div>
         <article aria-labelledby="brief-title" className="mx-auto mt-4 max-w-[900px] rounded-card bg-surface px-5 py-8 shadow-card md:px-12 md:py-10">
-          <h1 id="brief-title" className="text-page-sm md:text-[34px]">Visit brief</h1>
+          <h1 id="brief-title" className="text-page-sm md:text-[length:calc(34px*var(--text-scale))]">Visit brief</h1>
           {loading
             ? <div className="mt-6"><SkeletonList count={3} label="Preparing the brief" /></div>
             : <ErrorPanel className="mt-6" title="The brief could not be prepared" message={error?.message} onRetry={() => { visit.reload(); live.reload(); }} />}
@@ -106,7 +106,7 @@ export function VisitBriefScreen() {
       </div>
 
       <article aria-labelledby="brief-title" className="mx-auto mt-4 max-w-[900px] rounded-card bg-surface px-5 py-8 shadow-card md:px-12 md:py-10 print:max-w-none print:rounded-none print:p-0 print:text-[10pt] print:shadow-none">
-        <h1 id="brief-title" className="text-page-sm md:text-[34px] print:text-[20pt]">Visit brief</h1>
+        <h1 id="brief-title" className="text-page-sm md:text-[length:calc(34px*var(--text-scale))] print:text-[20pt]">Visit brief</h1>
         <p className="mt-1 font-semibold text-ink-2">
           {p.name}{age !== null ? `, ${age}` : ''} · prepared {formatDate(today)}{p.caregiverName && p.relation !== 'Myself' ? ` by ${p.caregiverName}` : ''}
         </p>

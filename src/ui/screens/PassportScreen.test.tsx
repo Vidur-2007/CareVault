@@ -211,6 +211,27 @@ describe('Passport: the reported routine', () => {
     });
   });
 
+  it('holds a medicine that falls under a recorded allergy until the user says to add it anyway', async () => {
+    const { services } = renderPassport();
+    await userEvent.click(within(await ready()).getByRole('button', { name: 'Add a medicine' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.type(dialog.getByLabelText('Medicine name'), 'Sulfamethoxazole 400');
+    await userEvent.click(dialog.getByRole('button', { name: 'Add the medicine' }));
+    const alert = await dialog.findByRole('alert');
+    expect(alert).toHaveTextContent('This medicine may not be safe with a recorded allergy');
+    expect(alert).toHaveTextContent('Recorded allergy: Sulfa drugs: rash.');
+    expect(alert).toHaveTextContent('It is not on the schedule yet.');
+    expect((await services.routine.list(IDS.ramesh)).some((m) => m.productName === 'Sulfamethoxazole 400')).toBe(false);
+
+    await userEvent.click(dialog.getByRole('button', { name: 'Go back' }));
+    expect(dialog.getByLabelText('Medicine name')).toHaveValue('Sulfamethoxazole 400');
+    await userEvent.click(dialog.getByRole('button', { name: 'Add the medicine' }));
+    await userEvent.click(await dialog.findByRole('button', { name: 'Add it anyway' }));
+    await screen.findByText('Sulfamethoxazole 400 added');
+    expect((await services.routine.list(IDS.ramesh)).some((m) => m.productName === 'Sulfamethoxazole 400')).toBe(true);
+    expect((await services.attention.list(IDS.ramesh)).find((i) => i.kind === 'allergy_match')?.title).toBe('Sulfamethoxazole 400 and a recorded allergy');
+  });
+
   it('allows name-only entry without carrying over any ingredients from a previous selection', async () => {
     const { services } = renderPassport();
     await userEvent.click(within(await ready()).getByRole('button', { name: 'Add a medicine' }));

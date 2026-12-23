@@ -107,9 +107,9 @@ export function WeekGrid({ medicines, today: todayProp, print = false, className
                       isSelected ? 'bg-teal-tint/60 text-teal-ink' : 'text-ink-3 hover:bg-surface-muted',
                     )}
                   >
-                    <span className="text-[11px] font-medium @xs:text-min @xl:uppercase @xl:tracking-wider">{DAY_LABEL[WEEKDAYS[i]]}</span>
+                    <span className="text-[length:calc(11px*var(--text-scale))] font-medium @xs:text-min @xl:uppercase @xl:tracking-wider">{DAY_LABEL[WEEKDAYS[i]]}</span>
                     <span className={cx(
-                      'inline-flex size-6 items-center justify-center rounded-full text-secondary font-medium tabular-nums @xs:size-8 @xs:text-[17px] @xl:size-9 @xl:text-[21px]',
+                      'inline-flex size-6 items-center justify-center rounded-full text-secondary font-medium tabular-nums @xs:size-8 @xs:text-[length:calc(17px*var(--text-scale))] @xl:size-9 @xl:text-[length:calc(21px*var(--text-scale))]',
                       isToday ? 'bg-teal text-white' : isSelected ? 'text-teal-ink ring-1 ring-teal' : 'text-ink',
                     )}>
                       {dayOfMonth(date)}

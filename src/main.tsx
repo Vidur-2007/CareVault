@@ -12,8 +12,19 @@ import { registerSW } from 'virtual:pwa-register';
 import { App } from './ui/app/App';
 import { ServerWaking } from './ui/components/ServerWaking';
 import { serverAnswers } from './ui/components/serverWake';
+import { applyTextSize, loadTextSize } from './ui/lib/display';
+import { startOffline } from './ui/lib/offline';
 
-registerSW({ immediate: true });
+// registerSW keeps the app up to date; startOffline tries a failed install again (src/ui/lib/offline.ts).
+const offline = import.meta.env.PROD ? startOffline() : null;
+registerSW({
+  immediate: true,
+  onRegisteredSW: (_url, registration) => offline?.adopt(registration),
+  onRegisterError: () => offline?.adopt(undefined),
+});
+
+// The chosen text size applies before the first paint (Settings › Display).
+applyTextSize(loadTextSize());
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -157,7 +157,7 @@ describe('Home', () => {
   it('"Needs attention": one line and one action each, for the four kinds, use not confirmed and prescriptions not settled', async () => {
     const s = make();
     const real = await s.attention.list(IDS.ramesh);
-    expect(real.map((a) => a.kind)).toEqual(['possible_duplicate_ingredient']);
+    expect(real.map((a) => a.kind)).toEqual(['possible_duplicate_ingredient', 'medicine_caution']);
     vi.spyOn(s.attention, 'list').mockResolvedValue([
       fake('unverified_fields', 'Check one value in Cardiology prescription', 'doc-1'),
       fake('confirm_medicine', 'Is he still taking Atorvastatin 10 mg?'),
@@ -170,16 +170,18 @@ describe('Home', () => {
     s.passport.live = async (id) => ({ ...(await live(id)), unresolved: [line] });
     renderAt('/', s);
     const list = await screen.findByRole('list', { name: 'Needs attention' });
-    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(5));
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(6));
     const lines = within(list).getAllByRole('listitem');
     expect(lines.map((l) => l.firstElementChild!.textContent)).toEqual([
       'Check one value in Cardiology prescription', 'Chest X-ray may be for someone else', real[0].title,
+      'Atorvastatin 10 mg and Rosuvastatin 10 mg: two statins',
       'Atorvastatin 10 mg: use not confirmed', 'On a prescription, not settled: Aspirin · strength unclear',
     ]);
     for (const l of lines) expect(within(l).queryAllByRole('link').length + within(l).queryAllByRole('button').length).toBe(1);
     expect(within(lines[0]).getByRole('link', { name: 'Check the values' })).toHaveAttribute('href', '/records/doc-1/verify');
     expect(within(lines[1]).getByRole('button', { name: 'Choose whose record this is' })).toBeInTheDocument();
-    expect(within(lines[4]).getByRole('link', { name: /^Open the prescription/ })).toHaveAttribute('href', `/records/${line.documentId}`);
+    expect(within(lines[3]).getByRole('link', { name: 'See why and the source' })).toHaveAttribute('href', '/passport/conflicts');
+    expect(within(lines[5]).getByRole('link', { name: /^Open the prescription/ })).toHaveAttribute('href', `/records/${line.documentId}`);
     // The long duplicate banner is now one line; its details open from it.
     expect(screen.queryByTestId('duplicate-total')).toBeNull();
     await userEvent.click(within(lines[2]).getByRole('button', { name: 'Review the products' }));
@@ -276,8 +278,10 @@ describe('Home', () => {
     await waitFor(() => expect(screen.queryByText(/may be for someone else/)).toBeNull());
   });
 
-  it('helpers: the four kinds and their actions, and a day of medicines', () => {
-    expect(HOME_KINDS).toEqual(['unverified_fields', 'unassigned_import', 'possible_duplicate_ingredient', 'legacy_routine_review']);
+  it('helpers: the five kinds and their actions, and a day of medicines', () => {
+    expect(HOME_KINDS).toEqual(['allergy_match', 'unverified_fields', 'unassigned_import', 'possible_duplicate_ingredient', 'medicine_caution', 'legacy_routine_review']);
+    expect(attentionAction(fake('medicine_caution', 'c'), { relation: 'Myself' })).toEqual({ label: 'See why and the source', to: '/passport/conflicts' });
+    expect(attentionAction({ ...fake('allergy_match', 'a'), medicineIds: ['m1'] }, { relation: 'Myself' })).toEqual({ label: 'Open the medicine', to: '/passport/medicines/m1' });
     expect(homeItems([fake('confirm_medicine', 'x'), fake('legacy_routine_review', 'y')]).map((i) => i.kind)).toEqual(['legacy_routine_review']);
     expect(attentionAction(fake('legacy_routine_review', 'y'), { relation: 'Mother' })).toEqual({ label: 'Choose the medicines she still takes', dialog: 'legacy' });
     expect(attentionAction(fake('legacy_routine_review', 'y'), { relation: 'Myself' }).label).toBe('Choose the medicines I still take');

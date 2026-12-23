@@ -202,6 +202,18 @@ describe('ask', () => {
     expect((await services.records.ask(IDS.ramesh, 'questions')).text).toBe('No questions saved yet for the visit with Dr. Kavita Rao on 18 Nov 2026.');
   });
 
+  it('a question naming medicines on the list shows them, never "No matching records" (Dolo with Crocin)', async () => {
+    for (const q of ['Can he take Dolo and Crocin together?', 'Is it safe to take Dolo with Crocin?']) {
+      const answer = await services.records.ask(IDS.ramesh, q);
+      expect(answer.kind).toBe('routine');
+      expect(answer.medicines.map((m) => m.productName)).toEqual(['Crocin Advance 500', 'Dolo 650']);
+      expect(answer.text).toBe('On the medicine list, recorded as taken: Crocin Advance 500, Dolo 650.');
+      expect(answer.text).not.toMatch(/No matching/);
+    }
+    // A prescription that lists the medicine is still the answer when there is one.
+    expect((await services.records.ask(IDS.ramesh, 'prescriptions with metformin')).kind).toBe('documents');
+  });
+
   it('an unknown question returns understood: false with a hint', async () => {
     const answer = await services.records.ask(IDS.ramesh, 'what should I eat for dinner');
     expect(answer).toMatchObject({ understood: false, kind: 'not_understood', query: null, documents: [], questions: [], medicines: [] });
@@ -235,7 +247,7 @@ describe('ask', () => {
 });
 
 describe('attention', () => {
-  it('Ramesh: only the possible duplicate ingredient, worded as in section 9.5; Lakshmi: nothing', async () => {
+  it('Ramesh: the possible duplicate ingredient, worded as in section 9.5, and the two statins; Lakshmi: nothing', async () => {
     const items = await services.attention.list(IDS.ramesh);
     expect(items.map((i) => i.kind)).toEqual(expected.ramesh.attentionKinds);
     expect(items[0]).toMatchObject({
@@ -244,6 +256,9 @@ describe('attention', () => {
       documentId: null,
     });
     expect([...items[0].medicineIds].sort()).toEqual([M.crocinAdvance500, M.dolo650].sort());
+    expect(items[1]).toMatchObject({ kind: 'medicine_caution', caution: 'same_class', title: 'Atorvastatin 10 mg and Rosuvastatin 10 mg: two statins' });
+    expect(items[1].source?.name).toBe('WHO ATC classification');
+    expect(items[1].body).toMatch(/Ask your pharmacist/);
     expect((await services.attention.list(IDS.ramesh))[0].id).toBe(items[0].id);
     expect(await services.attention.list(IDS.lakshmi)).toEqual(expected.lakshmi.attentionKinds);
     expect(await codeOf(services.attention.list('nope'))).toBe('not_found');
@@ -251,10 +266,10 @@ describe('attention', () => {
 
   it('a stopped medicine is no longer a possible duplicate', async () => {
     await services.routine.setStatus(M.crocinAdvance500, 'stopped');
-    expect(await services.attention.list(IDS.ramesh)).toEqual([]);
+    expect((await services.attention.list(IDS.ramesh)).map((i) => i.kind)).toEqual(['medicine_caution']);
     // A not-confirmed entry still counts.
     await services.routine.setStatus(M.crocinAdvance500, 'uncertain');
-    expect((await services.attention.list(IDS.ramesh)).map((i) => i.kind)).toEqual(['possible_duplicate_ingredient']);
+    expect((await services.attention.list(IDS.ramesh)).map((i) => i.kind)).toEqual(['possible_duplicate_ingredient', 'medicine_caution']);
   });
 
   it('values to check, until they are checked', async () => {
@@ -371,7 +386,7 @@ describe('answers recorded on the evidence (UI requests v2-4, v2-6, v2-7)', () =
     const kept = await make();
     expect((await services.attention.list(IDS.ramesh)).map((i) => i.id)).toContain(`unassigned_import:${kept.id}`);
     await services.documents.reviewFields(kept.id, [{ evidenceId: kept.nameId, action: 'confirm' }]);
-    expect((await services.attention.list(IDS.ramesh)).map((i) => i.kind)).toEqual(['possible_duplicate_ingredient']);
+    expect((await services.attention.list(IDS.ramesh)).map((i) => i.kind)).toEqual(['possible_duplicate_ingredient', 'medicine_caution']);
     expect((await services.documents.get(kept.id)).patientMatch).toBe('mismatch');
   });
 });

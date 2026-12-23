@@ -111,6 +111,43 @@ describe('record detail: metadata and actions', () => {
     expect(screen.queryByRole('link', { name: /Compare with/ })).toBeNull();
   });
 
+  it('discharge mode: before, in hospital and after, without changing the medicine list', async () => {
+    const services = createMockServicesV2({ delayMs: 0, fail: () => null });
+    const add = async (title: string) => (await services.documents.add(IDS.ramesh, new File([placeholderPdf([title])], `${title}.pdf`, { type: 'application/pdf' }), { source: 'upload' })).record;
+    const summary = await add('Discharge summary');
+    await services.documents.update(summary.id, { kind: 'discharge_summary', title: 'Discharge summary', prescriberId: IDS.prescribers.rao, clinicalDate: '2026-11-10' });
+    await services.prescriptions.save(summary.id, IDS.prescribers.rao, [
+      { lineIndex: 0, productName: 'Glycomet 500', ingredients: [{ name: 'metformin', strength: 500, unit: 'mg' }], form: 'tablet', dosesPerDay: 2, instruction: '1 tablet, twice a day', warnings: [] },
+      { lineIndex: 1, productName: 'Telma 80', ingredients: [{ name: 'telmisartan', strength: 80, unit: 'mg' }], form: 'tablet', dosesPerDay: 1, instruction: '1 tablet, morning', warnings: [] },
+      { lineIndex: 2, productName: 'Pantocid 40', ingredients: [{ name: 'pantoprazole', strength: 40, unit: 'mg' }], form: 'tablet', dosesPerDay: 1, instruction: '1 tablet, before breakfast', warnings: [] },
+    ]);
+    const chart = await add('Medication chart');
+    await services.documents.update(chart.id, { kind: 'prescription', title: 'Medication chart', prescriberId: IDS.prescribers.rao, clinicalDate: '2026-11-08' });
+    await services.prescriptions.save(chart.id, IDS.prescribers.rao, [
+      { lineIndex: 0, productName: 'Inj. Pantop 40', ingredients: [{ name: 'pantoprazole', strength: 40, unit: 'mg' }], form: 'other', dosesPerDay: 1, instruction: 'once a day', warnings: [] },
+    ]);
+    const routineBefore = await services.routine.list(IDS.ramesh);
+
+    const { router } = renderAt(`/records/${summary.id}`, services);
+    await userEvent.click(await screen.findByRole('link', { name: 'Compare before, in hospital and after' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Before, in hospital and after' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(`/records/${summary.id}/discharge`);
+    expect(await screen.findByText(/It does not change the medicine list/)).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Started' })).getByText('Pantocid 40')).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Changed' })).getByText('Strength: 40 mg → 80 mg')).toBeInTheDocument();
+    const stopped = within(screen.getByRole('list', { name: 'Stopped' }));
+    expect(stopped.getByText('Amlodipine 10 mg')).toBeInTheDocument();
+    expect(stopped.getByText('Dolo 650')).toBeInTheDocument();
+    expect(screen.getByRole('table')).toHaveTextContent('Glycomet 500');
+
+    // In hospital: chosen from another record.
+    await userEvent.selectOptions(screen.getByLabelText(/Medicines given in hospital/), chart.id);
+    await waitFor(() => expect(screen.getByRole('table')).toHaveTextContent('Inj. Pantop 40'));
+    expect(router.state.location.search).toBe(`?hospital=${chart.id}`);
+    expect(screen.getByRole('link', { name: 'Review changes to the medicine list' })).toHaveAttribute('href', `/records/${summary.id}/review`);
+    expect(await services.routine.list(IDS.ramesh)).toEqual(routineBefore);
+  });
+
   it('shows no medicines section for a discharge summary without saved medicines', async () => {
     const services = createMockServicesV2({ delayMs: 0, fail: () => null });
     const { record } = await services.documents.add(IDS.ramesh, new File([placeholderPdf(['Discharge Summary'])], 'discharge.pdf', { type: 'application/pdf' }), { source: 'upload' });

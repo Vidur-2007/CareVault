@@ -31,6 +31,13 @@ function memoryStore(): ShareStore & { rows: ShareRow[] } {
       if (row) row.revoked = true;
     },
     ping: async () => true,
+    openTracking: async () => true,
+    async markOpened(id, at) {
+      const row = rows.find((r) => r.id === id);
+      if (!row || row.opened_at) return 'already_opened';
+      row.opened_at = at;
+      return 'marked';
+    },
   };
 }
 
@@ -154,12 +161,43 @@ describe('sharing a snapshot, end to end', () => {
     expect(await codeOf(phone.sharing.revoke('nope'))).toBe('not_found');
   });
 
-  it('lifetimes from 1 hour to 7 days only', async () => {
+  it('an open-once link opens once; the phone then shows when it was opened', async () => {
     const snapshot = await phone.passport.snapshot(IDS.ramesh, 'share');
-    for (const hours of [0, 0.5, 24 * 7 + 1, Number.NaN]) expect(await codeOf(phone.sharing.create(snapshot.id, hours)), String(hours)).toBe('unknown');
+    const link = await phone.sharing.create(snapshot.id, 0.5, [], { once: true });
+    expect(link).toMatchObject({ once: true, openedAt: null });
+    expect((await phone.settings.get()).shareOpenOnce).toBe(true);
+    const { id, key } = linkParts(link.url);
+    clock = new Date('2026-11-14T10:03:00.000Z');
+    await doctor.sharing.open(id, key);
+    expect(await codeOf(doctor.sharing.open(id, key))).toBe('expired');
+    const [listed] = await phone.sharing.list(IDS.ramesh);
+    expect(listed).toMatchObject({ id: link.id, once: true, openedAt: '2026-11-14T10:03:00.000Z' });
+  });
+
+  it('the activity log lists the link made and its first opening, without its key or revoke token', async () => {
+    const snapshot = await phone.passport.snapshot(IDS.ramesh, 'share');
+    const link = await phone.sharing.create(snapshot.id, 1, [], { once: true });
+    const { id, key } = linkParts(link.url);
+    await doctor.sharing.open(id, key);
+    await phone.sharing.list(IDS.ramesh);
+    await phone.sharing.list(IDS.ramesh);
+    const log = await phone.activity.list();
+    expect(log.map((e) => [e.kind, e.profileId, e.once, e.ok])).toEqual([['share_opened', IDS.ramesh, true, true], ['share_created', IDS.ramesh, true, true]]);
+    const text = JSON.stringify(log);
+    expect(text).not.toContain(key);
+    expect(text).not.toContain(id);
+    expect(text).not.toContain((await phoneDb.shares.get(link.id))!.revokeToken);
+    // The doctor's device logs nothing: opening a link sends nothing of theirs.
+    expect(await doctor.activity.list()).toEqual([]);
+  });
+
+  it('lifetimes from 10 minutes to 7 days only', async () => {
+    const snapshot = await phone.passport.snapshot(IDS.ramesh, 'share');
+    expect((await phone.sharing.create(snapshot.id, 10 / 60)).expiresAt).toBe('2026-11-14T10:10:00.000Z');
+    for (const hours of [0, 0.1, 24 * 7 + 1, Number.NaN]) expect(await codeOf(phone.sharing.create(snapshot.id, hours)), String(hours)).toBe('unknown');
     expect((await phone.sharing.create(snapshot.id, 24 * 7)).expiresAt).toBe('2026-11-21T10:00:00.000Z');
     expect(await codeOf(phone.sharing.create('nope', 1))).toBe('not_found');
-    expect(store.rows).toHaveLength(1);
+    expect(store.rows).toHaveLength(2);
   });
 
   it("two profiles with links: neither sees the other's, and v1 links are listed only as unowned", async () => {
@@ -172,7 +210,7 @@ describe('sharing a snapshot, end to end', () => {
     expect((await phone.sharing.list(IDS.ramesh)).map((l) => l.id)).toEqual([ramesh2.id, ramesh.id]);
     expect((await phone.sharing.list(IDS.lakshmi)).map((l) => l.id)).toEqual([lakshmi.id]);
     const unowned = await phone.sharing.listUnowned();
-    expect(unowned).toEqual([{ id: 'v1-link', profileId: null, snapshotId: null, url: 'https://carevault.example/share/v1-link#k', createdAt: null, expiresAt: '2026-11-16T10:00:00.000Z', revoked: false }]);
+    expect(unowned).toEqual([{ id: 'v1-link', profileId: null, snapshotId: null, url: 'https://carevault.example/share/v1-link#k', createdAt: null, expiresAt: '2026-11-16T10:00:00.000Z', revoked: false, once: false, openedAt: null }]);
     expect(await codeOf(phone.sharing.list('nope'))).toBe('not_found');
   });
 

@@ -90,13 +90,13 @@ export function ProfilesScreen() {
                     className="group flex h-full w-full flex-col gap-3 rounded-card border border-line bg-surface p-5 text-left shadow-card transition-[border-color,box-shadow] hover:border-teal hover:shadow-md sm:gap-4 sm:p-6"
                   >
                     <span className="flex w-full items-start justify-between gap-3">
-                      <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-full bg-teal-tint text-[18px] font-semibold text-teal-ink sm:size-14">
+                      <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-full bg-teal-tint text-[length:calc(18px*var(--text-scale))] font-semibold text-teal-ink sm:size-14">
                         {initials(p.name)}
                       </span>
                       {badge && <span className="rounded-full bg-grey-tint px-3 py-1 text-min font-medium text-ink-2">{badge}</span>}
                     </span>
                     <span className="flex flex-col gap-1 [overflow-wrap:anywhere]">
-                      <span className="text-[22px] font-semibold leading-tight text-ink">{p.name}</span>
+                      <span className="text-[length:calc(22px*var(--text-scale))] font-semibold leading-tight text-ink">{p.name}</span>
                       <span className="text-ink-2">{profileSubtitle(p)}</span>
                       {caregiver && <span className="text-secondary text-ink-3">{caregiver}</span>}
                     </span>
@@ -120,7 +120,7 @@ export function ProfilesScreen() {
                 <span aria-hidden className="flex size-14 items-center justify-center rounded-full bg-teal-tint text-teal-ink">
                   <Plus className="size-7" />
                 </span>
-                <span className="text-[20px] font-semibold text-ink">Add a profile</span>
+                <span className="text-[length:calc(20px*var(--text-scale))] font-semibold text-ink">Add a profile</span>
                 <span className="text-secondary text-ink-3">For someone you look after, or for yourself.</span>
               </Link>
             </li>

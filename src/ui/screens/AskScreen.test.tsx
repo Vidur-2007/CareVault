@@ -484,6 +484,13 @@ describe('Ask: emergencies and questions for the doctor, checked on this device 
     expect(spy).not.toHaveBeenCalled();
   });
 
+  it('hands "Can he take Dolo and Crocin together?" to the doctor and still shows both medicines from the list', async () => {
+    await renderAsk(make(), q('Can he take Dolo and Crocin together?'));
+    expect(await screen.findByRole('region', { name: 'This is a question for the doctor' })).toBeInTheDocument();
+    expect(await screen.findByText('On the medicine list, recorded as taken: Crocin Advance 500, Dolo 650.')).toBeInTheDocument();
+    expect(screen.queryByText(/No matching records/)).toBeNull();
+  });
+
   it('hands "Should he stop amlodipine?" to the doctor without asking the AI', async () => {
     const s = make();
     await s.settings.setAssistantAllowed(true);

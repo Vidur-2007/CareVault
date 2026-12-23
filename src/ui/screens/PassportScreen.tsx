@@ -22,6 +22,7 @@ import { completenessChecks, completenessSummary } from './passport/completeness
 import { CompletenessCard } from './passport/CompletenessCard';
 import { HealthSection } from './passport/HealthSection';
 import { MedicinesSection } from './passport/MedicinesSection';
+import { recordedAllergies } from '../../contract/allergy';
 import { PassportTools } from './passport/PassportTools';
 import { currentOrder, snapshotLine, unconfirmedOf } from './passport/passportText';
 import { isActive } from './passport/shareLinks';
@@ -64,14 +65,14 @@ export function PassportScreen() {
 
   const header = (
     <header className="grid items-center gap-x-2 gap-y-3 min-[360px]:grid-cols-[1fr_auto] md:gap-4">
-      <h1 className="section-title max-sm:text-[31px]">Passport</h1>
+      <h1 className="section-title max-sm:text-[length:calc(31px*var(--text-scale))]">Passport</h1>
       <div className="col-span-full flex flex-col gap-x-8 gap-y-1.5 rounded-card border border-line bg-surface p-4 shadow-card min-[360px]:row-start-2 sm:flex-row sm:flex-wrap sm:items-baseline md:px-6">
-        <p className="text-body-sm text-ink md:text-[17px]">
+        <p className="text-body-sm text-ink md:text-[length:calc(17px*var(--text-scale))]">
           <span className="font-semibold">{p.name}</span>
           {age !== null && <span className="text-ink-2"> · {age} years</span>}
           <span className="text-ink-2"> · {p.relation}</span>
         </p>
-        <dl aria-label="Blood group and allergies" className="flex flex-wrap gap-x-5 gap-y-1 text-secondary text-ink md:text-[15px]">
+        <dl aria-label="Blood group and allergies" className="flex flex-wrap gap-x-5 gap-y-1 text-secondary text-ink md:text-[length:calc(15px*var(--text-scale))]">
           <div className="flex flex-wrap items-baseline gap-x-1.5">
             <dt className="text-ink-3">Blood group</dt>
             <dd>{p.bloodGroup ? <span className="font-semibold">{p.bloodGroup}</span> : <NotRecorded to="/settings#profiles-title" label="Add the blood group" />}</dd>
@@ -87,7 +88,7 @@ export function PassportScreen() {
             </div>
           )}
         </dl>
-        <p className="text-secondary text-ink-2 md:text-[15px]">Emergency contact: {p.emergencyContact ?? 'not added'}</p>
+        <p className="text-secondary text-ink-2 md:text-[length:calc(15px*var(--text-scale))]">Emergency contact: {p.emergencyContact ?? 'not added'}</p>
       </div>
       <div className="flex flex-wrap gap-2 min-[360px]:col-start-2 min-[360px]:row-start-1 max-sm:[&>button]:min-h-11 max-sm:[&>button]:px-2.5 max-sm:[&>button]:text-secondary max-sm:[&>button>svg:not(.animate-spin)]:hidden">
         <Button icon={<Printer aria-hidden className="size-5" />} onClick={() => void outputs.print()} loading={outputs.pending}>Print</Button>
@@ -132,11 +133,11 @@ export function PassportScreen() {
       {header}
 
       <div className="mt-4 md:mt-5">
-        <MedicinesSection profile={p} duplicates={duplicates} current={currentOrder(meds, v, prescribers)} />
+        <MedicinesSection profile={p} duplicates={duplicates} current={currentOrder(meds, v, prescribers)} allergies={recordedAllergies(health.data ?? [])} />
       </div>
 
       {needs > 0 && (
-        <p className="mt-5 flex flex-wrap items-center gap-x-2 rounded-panel bg-amber-tint px-5 py-1 text-secondary text-ink md:text-[15px]">
+        <p className="mt-5 flex flex-wrap items-center gap-x-2 rounded-panel bg-amber-tint px-5 py-1 text-secondary text-ink md:text-[length:calc(15px*var(--text-scale))]">
           <span>{needs === 1 ? '1 item needs an answer.' : `${needs} items need an answer.`}</span>
           <Link to="/#attention" className="inline-flex min-h-11 items-center font-semibold text-teal underline-offset-4 hover:underline">See Needs attention on Home</Link>
         </p>

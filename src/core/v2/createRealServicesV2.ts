@@ -31,6 +31,8 @@ import {
   type Visit,
 } from '../../contract/types';
 import { todayFor } from '../../contract/today';
+import { ageOn } from '../../contract/medicineSafety';
+import { checkDose, checkSupply } from '../../contract/doses';
 import { cleanSchedule } from '../../contract/schedule';
 import { applyLabDecision, labFromInput, labOrder, mergeReadResults, parseLabLines } from '../../contract/labs';
 import { ingredientTotals } from '../rules/totals';
@@ -50,13 +52,15 @@ import { compositionUnknown } from './rules/composition';
 import { documentsText, normalizeQuestion, parseQuestion, questionsAnswer, routineAnswer, HINT } from './rules/ask';
 import { keptQuestions, planDecisions, rebuildWith } from './rules/decide';
 import { buildPassport, planSnapshot } from './rules/passport';
-import { assembleAnswer, buildChunks, isRecordLookup, MAX_CHUNKS, pickChunks } from '../../contract/assistant';
+import { ACTIVITY_KEY, activityEntry, addActivity, readActivity, type ActivityInput } from '../../contract/activity';
+import { assembleAnswer, buildChunks, isRecordLookup, MAX_CHUNKS, namedMedicinesAnswer, pickChunks, type AskChunk } from '../../contract/assistant';
 import { askInServer } from './ask/client';
+import { deidentify } from './ask/deidentify';
 import { callApi, errorFor } from './http';
 
 import { newestFirst, searchRecords } from './rules/search';
-import { downloadSnapshot, revokeLink, uploadShare } from './share/client';
-import { buildSharedReports, MAX_SHARE_CHARS, sealedChars, sharePayload, tooLargeMessage } from '../../contract/visitShare';
+import { downloadSnapshot, linkStatus, revokeLink, uploadShare } from './share/client';
+import { buildSharedReports, MAX_SHARE_CHARS, sealedChars, sharePayload, tooLargeMessage, validShareHours } from '../../contract/visitShare';
 import { createTokenSource, type TokenSource } from '../gmail/token';
 import { downloadAttachment, findCandidates as findGmailCandidates, MESSAGES as GMAIL_MESSAGES } from './gmail/api';
 import { buildProposal, hasNothingToAsk, sameProposal, toPublic, type StoredProposal } from './rules/proposal';
@@ -181,25 +185,26 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   const fetcher: typeof fetch = options.fetch ?? ((...args) => fetch(...args));
   // What the server can do (GET /api/health), asked once. When it cannot be asked (offline, an
   // older server), both are offered as before and the call itself says what went wrong.
-  type Features = { assistantAvailable: boolean; cloudReadingAvailable: boolean; assistantModel: 'gemini' | 'qwen' | null; aiSignInNeeded: boolean };
+  type Features = { assistantAvailable: boolean; cloudReadingAvailable: boolean; assistantModel: 'gemini' | 'qwen' | null; aiSignInNeeded: boolean; shareOpenOnce: boolean };
   let features: Promise<Features> | null = null;
   const serverFeatures = () => (features ??= (async (): Promise<Features> => {
     try {
       const response = await fetcher('/api/health', { headers: { accept: 'application/json' } });
-      const body = (await response.json()) as { assistant?: unknown; cloudReading?: unknown; assistantModel?: unknown; aiSignIn?: unknown; aiSignedIn?: unknown } | null;
+      const body = (await response.json()) as { assistant?: unknown; cloudReading?: unknown; assistantModel?: unknown; aiSignIn?: unknown; aiSignedIn?: unknown; shareOpenOnce?: unknown } | null;
       if (response.ok && typeof body?.assistant === 'boolean' && typeof body.cloudReading === 'boolean') {
         return {
           assistantAvailable: body.assistant,
           cloudReadingAvailable: body.cloudReading,
           assistantModel: body.assistantModel === 'qwen' || body.assistantModel === 'gemini' ? body.assistantModel : null,
           aiSignInNeeded: body.aiSignIn === true && body.aiSignedIn !== true,
+          shareOpenOnce: body.shareOpenOnce === true,
         };
       }
     } catch {
       // Not reachable now: asked again next time.
     }
     features = null;
-    return { assistantAvailable: true, cloudReadingAvailable: true, assistantModel: null, aiSignInNeeded: false };
+    return { assistantAvailable: true, cloudReadingAvailable: true, assistantModel: null, aiSignInNeeded: false, shareOpenOnce: false };
   })());
   // Signed in or out (or the sign-in ran out): ask the server again, and let the screens know.
   const featuresChanged = () => {
@@ -207,6 +212,28 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     notifier.notify();
   };
   const nowIso = () => clock().toISOString();
+  // The privacy activity log (contract/activity.ts). Writing it never stops the work it records.
+  const logActivity = async (input: ActivityInput) => {
+    try {
+      await repos.transaction(async () => {
+        await repos.settings.set(ACTIVITY_KEY, addActivity(await repos.settings.get(ACTIVITY_KEY), activityEntry(input, newId(), nowIso())));
+      });
+    } catch {
+      // The log is a record for the user; a failed write leaves it one entry short.
+    }
+  };
+  /** Runs a request that sends something off the device, and logs it whether or not it succeeds. */
+  const sending = async <R,>(input: Omit<ActivityInput, 'ok'>, run: () => Promise<R>, after?: (result: R) => Partial<ActivityInput>): Promise<R> => {
+    let result: R;
+    try {
+      result = await run();
+    } catch (error) {
+      await logActivity({ ...input, ok: false });
+      throw error;
+    }
+    await logActivity({ ...input, ...after?.(result), ok: true });
+    return result;
+  };
   const reading = options.reading ?? defaultReadingDepsV2(fetcher);
   const gmailTokens: TokenSource =
     options.gmailToken ?? createTokenSource({ clientId: (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_GOOGLE_CLIENT_ID });
@@ -255,8 +282,8 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   const ruleCtx = () => ({ now: nowIso(), newId });
 
   /** A share link as callers see it: the revoke token never leaves storage. */
-  const publicLink = ({ id, profileId, snapshotId, url, createdAt, expiresAt, revoked }: ShareLink): ShareLink =>
-    ({ id, profileId, snapshotId, url, createdAt, expiresAt, revoked });
+  const publicLink = ({ id, profileId, snapshotId, url, createdAt, expiresAt, revoked, once, openedAt }: ShareLink): ShareLink =>
+    ({ id, profileId, snapshotId, url, createdAt, expiresAt, revoked, once: once ?? false, openedAt: openedAt ?? null });
   const newestLinkFirst = (a: ShareLink, b: ShareLink) =>
     Date.parse(b.createdAt ?? b.expiresAt) - Date.parse(a.createdAt ?? a.expiresAt) || a.id.localeCompare(b.id);
 
@@ -270,6 +297,8 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   const withOwnerOne = async (doc: DocumentRecord) => (await withOwner([doc]))[0];
   /** The profile's records that are known to be this person's. */
   const ownDocuments = async (profileId: ID) => (await withOwner(await repos.documents.byProfile(profileId))).filter((d) => !d.ownerPending);
+  /** Snapshots a link was made from, even one since revoked or expired. */
+  const sharedSnapshotIds = async (profileId: ID) => new Set((await repos.shares.byProfile(profileId)).map((l) => l.snapshotId).filter((id): id is ID => id !== null));
 
   async function assertOwned(doc: DocumentRecord): Promise<void> {
     if ((await withOwnerOne(doc)).ownerPending) throw new ServiceError('verification_required', 'Say whose record this is first.');
@@ -514,6 +543,9 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         await need(repos.profiles.get(id), 'profile');
         if (!opts?.leaveLinks) await turnOffLinks(await repos.shares.byProfile(id));
         await repos.clearProfile(id);
+        // Deleting a person deletes their lines in the activity log too.
+        const log = readActivity(await repos.settings.get(ACTIVITY_KEY));
+        if (log.some((e) => e.profileId === id)) await repos.settings.set(ACTIVITY_KEY, log.filter((e) => e.profileId !== id));
       }),
 
       prescribers: guarded(async (profileId) =>
@@ -699,7 +731,10 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       read: guarded(async (documentId, opts): Promise<ExtractionCandidate> => {
         // Reading happens before the transaction: OCR and the network may not run inside one.
         const file = await loadFile(documentId);
-        const result = await readFile(file.blob, { allowCloud: opts.allowCloud === true }, reading);
+        // Each page image sent to the cloud reader is logged, also when the reading then fails.
+        const owner = (await need(repos.documents.get(documentId), 'record')).profileId;
+        const logged = { ...reading, cloud: ((...args: Parameters<typeof reading.cloud>) => sending({ kind: 'cloud_read', profileId: owner, count: 1 }, () => reading.cloud(...args))) as typeof reading.cloud };
+        const result = await readFile(file.blob, { allowCloud: opts.allowCloud === true }, logged);
 
         const patientNameRead = readPatientName(result.parsed.text);
         const classification = classify(result.parsed.text);
@@ -974,6 +1009,42 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       }),
     },
 
+    doses: {
+      list: guarded(async (profileId, from, to) => {
+        await need(repos.profiles.get(profileId), 'profile');
+        return repos.doseLogs.between(profileId, from, to);
+      }),
+
+      log: guarded(async (medicineId, input) =>
+        repos.transaction(async () => {
+          const medicine = await need(repos.routine.get(medicineId), 'medicine');
+          const dose = checkDose(input, todayFor(medicine.profileId, deviceToday()));
+          // One log per medicine, day and set time; each dose taken when needed is its own.
+          const earlier = dose.slot === 'as_needed' ? undefined
+            : (await repos.doseLogs.byMedicine(medicineId)).find((l) => l.day === dose.day && l.slot === dose.slot);
+          return repos.doseLogs.put({ id: earlier?.id ?? newId(), profileId: medicine.profileId, medicineId, ...dose, recordedAt: nowIso() });
+        }),
+      ),
+
+      remove: guarded(async (logId) => {
+        await need(repos.doseLogs.get(logId), 'dose');
+        await repos.doseLogs.delete(logId);
+      }),
+
+      supplies: guarded(async (profileId) => {
+        await need(repos.profiles.get(profileId), 'profile');
+        return repos.supplies.byProfile(profileId);
+      }),
+
+      setSupply: guarded(async (medicineId, input) =>
+        repos.transaction(async () => {
+          const medicine = await need(repos.routine.get(medicineId), 'medicine');
+          const checked = checkSupply({ unitsLeft: input.unitsLeft, countedOn: input.countedOn ?? null, expiresOn: input.expiresOn }, todayFor(medicine.profileId, deviceToday()));
+          return repos.supplies.put({ id: medicineId, profileId: medicine.profileId, medicineId, ...checked, updatedAt: nowIso() });
+        }),
+      ),
+    },
+
     health: {
       list: guarded(async (profileId) => {
         await need(repos.profiles.get(profileId), 'profile');
@@ -1067,11 +1138,14 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
 
     attention: {
       list: guarded(async (profileId) => {
-        await need(repos.profiles.get(profileId), 'profile');
+        const profile = await need(repos.profiles.get(profileId), 'profile');
         return attentionItems({
           documents: await repos.documents.byProfile(profileId),
           evidence: await repos.fieldEvidence.byProfile(profileId),
           routine: await repos.routine.byProfile(profileId),
+          health: await repos.healthEntries.byProfile(profileId),
+          age: ageOn(profile.birthYear, todayFor(profileId, deviceToday())),
+          labs: await repos.labResults.byProfile(profileId),
         });
       }),
     },
@@ -1085,13 +1159,31 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       // The language model, only with the user's agreement. The device picks the records sent, and
       // builds the quotes, links and duplicate warnings itself; the model's words are checked for advice.
       askAssistant: guarded(async (profileId, question) => {
-        await need(repos.profiles.get(profileId), 'profile');
+        const profile = await need(repos.profiles.get(profileId), 'profile');
         const text = typeof question === 'string' ? question.trim().replace(/\s+/g, ' ') : '';
         if (!text) throw new ServiceError('unknown', 'Please type a question.');
         if (text.length > 500) throw new ServiceError('unknown', 'Please keep the question under 500 characters.');
         if ((await repos.settings.get<boolean>(ASSISTANT_KEY)) !== true) {
           throw new ServiceError('cloud_consent_required', 'Turn on the assistant first. It sends records to the server to answer.');
         }
+        // Who the person is stays on the device: names become "Patient A", places "Hospital 1",
+        // and birth dates, phones, addresses and record numbers are removed (ask/deidentify.ts).
+        // The names are put back into the answer here, before it is shown.
+        const askModel = async (sent: readonly AskChunk[], documents: readonly DocumentRecord[], prescribers: readonly Prescriber[]) => {
+          const guard = deidentify(text, sent, {
+            name: profile.name,
+            caregiverName: profile.caregiverName,
+            birthYear: profile.birthYear,
+            emergencyContact: profile.emergencyContact,
+            otherNames: (await repos.profiles.all()).filter((p) => p.id !== profileId).map((p) => p.name),
+            facilities: documents.map((d) => d.facility ?? '').filter(Boolean),
+            prescribers: prescribers.map((p) => p.name),
+          });
+          // The model named by the last health check, if any: logging never adds a request.
+          const model = features ? (await features).assistantModel : null;
+          const reply = await sending({ kind: 'ask', profileId, count: guard.records.length, model }, () => askInServer(guard.question, guard.records, fetcher, featuresChanged));
+          return { ...reply, answer: guard.restore(reply.answer) };
+        };
         // Reuse the same search as the device. "Cardiologist" may never occur in a
         // prescription's text, while the prescriber's specialty identifies it exactly.
         if (isRecordLookup(text)) {
@@ -1105,7 +1197,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
             };
             // For document retrieval the model only needs the matched record metadata.
             const sent = buildChunks(data).slice(0, MAX_CHUNKS);
-            const reply = await askInServer(text, sent, fetcher, featuresChanged);
+            const reply = await askModel(sent, data.documents, data.prescribers);
             return assembleAnswer({ question: text, reply, sent, data, duplicates: [] });
           }
         }
@@ -1123,7 +1215,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         };
         const sent = pickChunks(text, buildChunks(data));
         if (sent.length === 0) throw new ServiceError('not_found', 'There are no records to answer from yet.');
-        const reply = await askInServer(text, sent, fetcher, featuresChanged);
+        const reply = await askModel(sent, data.documents, data.prescribers);
         return assembleAnswer({ question: text, reply, sent, data, duplicates: duplicateIngredientGroups(routine) });
       }),
 
@@ -1186,6 +1278,10 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           ? new Set(lines.filter((l) => l.ingredients.some((i) => i.name === medicine) || normalizeQuestion(l.productName).split(' ').includes(medicine)).map((l) => l.documentId))
           : undefined;
         const hits = searchRecords(documents, prescribers, parsed.query, onlyIds);
+        // "Can he take Dolo with Crocin?" finds no prescription when both came from packs: show the
+        // entries the list holds rather than "No matching records".
+        const named = hits.length === 0 ? namedMedicinesAnswer(asked, routine) : null;
+        if (named) return { ...empty, understood: true, kind: 'routine' as const, interpretedAs: named.interpretedAs, medicines: named.medicines, text: named.text };
         return withValues({
           ...empty,
           understood: true,
@@ -1288,25 +1384,33 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           const [latest] = await repos.snapshots.byProfile(profileId);
           const { snapshot, created } = planSnapshot(live, latest ?? null, reason, ruleCtx());
           if (created) await repos.snapshots.put(snapshot);
+          // A copy frozen when the share dialog opened, never shared: it becomes this print or save.
+          else if (snapshot.reason === 'share' && reason !== 'share' && !(await sharedSnapshotIds(profileId)).has(snapshot.id)) {
+            const kept = { ...snapshot, reason };
+            await repos.snapshots.put(kept);
+            return kept;
+          }
           return snapshot;
         }),
       ),
 
+      // A share is recorded once a link is made: a copy frozen for a share dialog that was closed
+      // without a link is not listed (it stays stored, so the dialog can be opened again).
       snapshots: guarded(async (profileId) => {
         await need(repos.profiles.get(profileId), 'profile');
-        return repos.snapshots.byProfile(profileId);
+        const shared = await sharedSnapshotIds(profileId);
+        return (await repos.snapshots.byProfile(profileId)).filter((s) => s.reason !== 'share' || shared.has(s.id));
       }),
 
       getSnapshot: guarded((id) => need(repos.snapshots.get(id), 'passport')),
     },
 
     sharing: {
-      create: guarded(async (snapshotId, hours, documentIds) => {
+      create: guarded(async (snapshotId, hours, documentIds, createOptions) => {
         const snapshot = await need(repos.snapshots.get(snapshotId), 'passport');
-        // Between one hour and seven days. The server applies the same upper limit.
-        if (!(typeof hours === 'number' && Number.isFinite(hours) && hours >= 1 && hours <= 24 * 7)) {
-          throw new ServiceError('unknown', 'A link can last from 1 hour to 7 days.');
-        }
+        // Between ten minutes and seven days. The server applies the same limits.
+        if (!validShareHours(hours)) throw new ServiceError('unknown', 'A link can last from 10 minutes to 7 days.');
+        const once = createOptions?.once === true;
         const expiresAt = new Date(clock().getTime() + hours * 3_600_000).toISOString();
         // The reports are frozen now, with the passport; nothing is read again when the link opens.
         const reports = documentIds ? await reportsFor(snapshot.profileId, documentIds) : null;
@@ -1314,7 +1418,11 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         const chars = sealedChars(payload);
         if (chars > MAX_SHARE_CHARS) throw new ServiceError('unknown', tooLargeMessage(chars));
         // Encrypting and uploading happen before the transaction.
-        const share = await uploadShare(payload, expiresAt, fetcher);
+        const share = await sending(
+          { kind: 'share_created', profileId: snapshot.profileId, count: reports?.length ?? 0, expiresAt, once },
+          () => uploadShare(payload, expiresAt, fetcher, once),
+          (made) => ({ expiresAt: made.expiresAt, once: made.once }),
+        );
         const link: ShareLink = {
           id: share.id,
           profileId: snapshot.profileId,
@@ -1323,6 +1431,8 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           createdAt: nowIso(),
           expiresAt: share.expiresAt,
           revoked: false,
+          once: share.once,
+          openedAt: null,
         };
         await repos.shares.put({ ...link, revokeToken: share.revokeToken });
         return link;
@@ -1336,7 +1446,19 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
 
       list: guarded(async (profileId) => {
         await need(repos.profiles.get(profileId), 'profile');
-        return (await repos.shares.byProfile(profileId)).map(publicLink).sort(newestLinkFirst);
+        // Links still open that were not opened yet: the server says whether they are now. Without a
+        // connection, the last known answer is shown.
+        const stored = await repos.shares.byProfile(profileId);
+        const fresh = await Promise.all(stored.map(async (s) => {
+          if (!isActiveLink(s) || s.openedAt) return s;
+          const known = await linkStatus(s.id, s.revokeToken, fetcher);
+          if (!known?.openedAt) return s;
+          const updated = { ...s, openedAt: known.openedAt };
+          await repos.shares.put(updated);
+          await logActivity({ kind: 'share_opened', profileId, count: 0, expiresAt: s.expiresAt, once: s.once, ok: true });
+          return updated;
+        }));
+        return fresh.map(publicLink).sort(newestLinkFirst);
       }),
 
       listUnowned: guarded(async () => (await repos.shares.unowned()).map(publicLink).sort(newestLinkFirst)),
@@ -1378,7 +1500,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         const existing = await importedRecord(profileId, messageId, attachmentId);
         if (existing) return { record: existing, duplicate: null };
 
-        const { candidate, file } = await downloadAttachment(gmailToken(), messageId, attachmentId, fetcher);
+        const { candidate, file } = await sending({ kind: 'gmail_import', profileId, count: 1 }, () => downloadAttachment(gmailToken(), messageId, attachmentId, fetcher));
         const title = candidate.attachmentName.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim() || candidate.subject;
         const { record, duplicate } = await storeDocument(profileId, file, { source: 'email', title }, { receivedAt: candidate.receivedAt, messageId, attachmentId });
 
@@ -1434,6 +1556,11 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         await callApi(fetcher, '/api/ai-session', { method: 'DELETE' });
         featuresChanged();
       }),
+    },
+
+    activity: {
+      list: guarded(async () => readActivity(await repos.settings.get(ACTIVITY_KEY))),
+      clear: guarded(async () => { await repos.settings.delete(ACTIVITY_KEY); }),
     },
 
     device: {

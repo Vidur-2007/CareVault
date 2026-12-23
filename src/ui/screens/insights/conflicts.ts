@@ -132,3 +132,12 @@ export const CHECKED_RULES = [
   'two different results for the same test on the same day',
   'two records with the same date and title or tests that may be the same report',
 ];
+
+/** Said plainly on the page, so an empty list is not read as "all safe". */
+export const NOT_CHECKED = [
+  'interactions other than the short list of high-risk pairs above: most interactions are not checked',
+  'whether a dose or a daily total is too high for this person',
+  'allergies to anything outside the common groups CareVault knows, such as sulfa medicines, penicillins and NSAIDs',
+  'medicines whose ingredients are not known',
+  'whether a medicine or a treatment is right for this person',
+];

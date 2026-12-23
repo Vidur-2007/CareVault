@@ -143,10 +143,10 @@ describe('the printed QR', () => {
     expect(dialog).toHaveAccessibleDescription(SHARE_EXPLANATION);
     expect(SHARE_EXPLANATION).toMatch(/Original photos and PDFs stay on this phone/);
     expect(await within(dialog).findByText('Passport 1 · prepared 14 Nov 2026')).toBeInTheDocument();
-    const [snap] = await s.passport.snapshots(IDS.ramesh);
-    expect(snap.reason).toBe('share');
-    expect(within(dialog).getAllByRole('radio').map((r) => r.textContent)).toEqual(['1 day', '3 days', '7 days']);
-    expect(within(dialog).getByRole('radio', { name: '1 day' })).toBeChecked();
+    // Nothing is recorded as shared until a link is made.
+    expect(await s.passport.snapshots(IDS.ramesh)).toEqual([]);
+    expect(within(dialog).getAllByRole('radio').map((r) => r.textContent)).toEqual(['10 minutes', '30 minutes', '1 hour', '1 day', '3 days', '7 days']);
+    expect(within(dialog).queryByRole('radio', { checked: true })).toBeNull();
     await userEvent.click(within(dialog).getByRole('radio', { name: '3 days' }));
     await within(dialog).findByText(/KB of 200 KB/);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create link' }));
@@ -154,8 +154,10 @@ describe('the printed QR', () => {
     // Three days, with the reports chosen for the planned visit ticked to start with.
     const defaults = initialReportIds(await s.documents.list(IDS.ramesh), '2026-11-14', await s.visits.next(IDS.ramesh));
     expect(defaults.length).toBeGreaterThan(0);
-    await waitFor(() => expect(create).toHaveBeenCalledWith(snap.id, 72, defaults));
+    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.any(String), 72, defaults, { once: false }));
     const link = await create.mock.results[0].value;
+    const [snap] = await s.passport.snapshots(IDS.ramesh);
+    expect(snap).toMatchObject({ id: create.mock.calls[0][0], reason: 'share' });
     await waitFor(() => expect(qrLinkId()).toBe(link.id));
     expect(within(dialog).getByLabelText('Link')).toHaveValue(link.url);
     expect(within(dialog).getByText(/^Expires /)).toBeInTheDocument();
@@ -165,6 +167,24 @@ describe('the printed QR', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/passport/print/${snap.id}`));
     expect(router.state.location.search).toBe(`?link=${link.id}`);
     await waitFor(() => expect(qrLinkId()).toBe(link.id));
+  });
+
+  it('opening and closing the share dialog records no share; a print of the same passport is recorded as printed', async () => {
+    const s = make();
+    const create = vi.spyOn(s.sharing, 'create');
+    renderAt('/passport', s);
+    await userEvent.click(await screen.findByRole('button', { name: 'Share with QR' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Share with a QR code' });
+    await within(dialog).findByText('Passport 1 · prepared 14 Nov 2026');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(create).not.toHaveBeenCalled();
+    expect(await s.passport.snapshots(IDS.ramesh)).toEqual([]);
+    expect(screen.queryByText(/· shared/)).toBeNull();
+
+    const printed = await s.passport.snapshot(IDS.ramesh, 'print');
+    expect(printed).toMatchObject({ revision: 1, reason: 'print' });
+    expect((await s.passport.snapshots(IDS.ramesh)).map((x) => x.reason)).toEqual(['print']);
   });
 
   it('Revoke turns the link off, and the active links list comes from sharing.list', async () => {
