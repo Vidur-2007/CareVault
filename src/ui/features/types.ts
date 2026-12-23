@@ -1,0 +1,24 @@
+// A feature module: one optional feature in its own folder (src/ui/features/<id>/), with its own
+// routes and an on/off switch in Settings › Extra features. Removing a feature is deleting its
+// folder and its one line in registry.ts.
+import type { ReactNode } from 'react';
+import type { LucideIcon } from 'lucide-react';
+
+export interface FeatureRoute {
+  /** Inside the app shell (with navigation and the app lock), e.g. '/agents'. */
+  path: string;
+  element: ReactNode;
+}
+
+export interface FeatureModule {
+  /** Short, stable and unique: the key of its on/off switch. */
+  id: string;
+  title: string;
+  /** One plain sentence for Settings › Extra features. */
+  summary: string;
+  /** On unless the family turns it off (or the build lists it in VITE_FEATURES_OFF). */
+  defaultOn: boolean;
+  routes: FeatureRoute[];
+  /** A link under "More" on Home, when the feature is on. */
+  home?: { to: string; label: string; detail: string; icon: LucideIcon };
+}

@@ -5,6 +5,7 @@ import { ScrollText } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
 import { useProfile } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { FeaturesSection } from '../features/FeaturesSection';
 import { AppLockSection } from './settings/AppLockSection';
 import { BackupSection } from './settings/BackupSection';
 import { DeviceSection } from './settings/DeviceSection';
@@ -52,6 +53,7 @@ export function SettingsScreen() {
         <DoctorsSection />
         <CloudReadingSection />
         <OnDeviceModelSection />
+        <FeaturesSection />
         <BackupSection today={today} />
         <FhirExportSection />
         <AppLockSection />

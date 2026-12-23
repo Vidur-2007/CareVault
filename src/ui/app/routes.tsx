@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import type { ComponentType } from 'react';
 import type { RouteObject } from 'react-router';
 import { ScreenFallback } from '../components/ScreenFallback';
+import { featureRoutes } from '../features/routes';
 import { Placeholder } from '../screens/Placeholder';
 import { AppShell } from './AppShell';
 import { LockGate } from './LockGate';
@@ -66,6 +67,7 @@ export const routes: RouteObject[] = [
           { path: '/passport/snapshots/:id', element: screen(() => import('../screens/SnapshotScreen'), (m) => m.SnapshotScreen) },
           { path: '/passport/print/:snapshotId', element: screen(() => import('../screens/PrintScreen'), (m) => m.PrintScreen) },
           { path: '/records/:id', element: screen(() => import('../screens/RecordDetailScreen'), (m) => m.RecordDetailScreen) },
+          ...featureRoutes(),
           ...PLANNED_ROUTES.filter((r) => !r.bare).map(placeholder),
           { path: '*', element: screen(() => import('../screens/NotFoundScreen'), (m) => m.NotFoundScreen) },
     ],
