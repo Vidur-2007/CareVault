@@ -108,6 +108,18 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" git . --redact --no-banner --verbose
 
+      # Env files, private keys and build info stay out of commits: each sample
+      # path must be git-ignored, and no tracked file may match an ignore rule.
+      - name: Secret files are git-ignored
+        run: |
+          for f in .env .env.local .env.production key.pem certs/server.key \
+            .carevault-local/shares.json tsconfig.app.tsbuildinfo; do
+            git check-ignore -q --no-index "$f" || { echo "Not git-ignored: $f"; exit 1; }
+          done
+          if git check-ignore -q --no-index .env.example; then echo ".env.example is ignored"; exit 1; fi
+          tracked=$(git ls-files -ci --exclude-standard)
+          if [ -n "$tracked" ]; then echo "Tracked files match .gitignore: $tracked"; exit 1; fi
+
       # Packages that ship to users: any high or critical advisory fails CI.
       - name: npm audit (production dependencies)
         run: npm audit --omit=dev --audit-level=high
