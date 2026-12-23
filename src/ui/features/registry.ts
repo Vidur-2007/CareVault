@@ -3,6 +3,7 @@
 // in VITE_FEATURES_OFF (comma-separated) at build time.
 import { agentsFeature } from './agents';
 import { handoff } from './handoff';
+import { readings } from './readings';
 import { statusFeature } from './status';
 import { tourFeature } from './tour';
 import type { FeatureModule } from './types';
@@ -14,4 +15,5 @@ export const FEATURES: FeatureModule[] = [
   agentsFeature,
   handoff,
   statusFeature,
+  readings,
 ];
