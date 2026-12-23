@@ -119,7 +119,7 @@ function PrintPage({ snapshot, snapshotTitleText, qrLink, linksLoading }: {
         qr={qrLink ? (
           <div data-link-id={qrLink.id} className="flex w-28 flex-col items-center gap-1 text-center print:w-[30mm]">
             <QrCode value={qrLink.url} label={`QR code for the link to ${snapshotTitleText}`} className="size-28 print:size-[30mm]" />
-            <span className="text-[11px] leading-tight text-ink-3 print:text-[7pt]">Scan to open. Until {formatLocalDateTime(qrLink.expiresAt)}</span>
+            <span className="text-[length:calc(11px*var(--text-scale))] leading-tight text-ink-3 print:text-[7pt]">Scan to open. Until {formatLocalDateTime(qrLink.expiresAt)}</span>
           </div>
         ) : undefined}
       />

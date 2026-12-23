@@ -21,7 +21,7 @@ export function TopNav({ items, right }: { items: NavItem[]; right?: ReactNode }
                   end={end}
                   className={({ isActive }) =>
                     cx(
-                      'flex h-full items-center gap-2 border-b-[3px] px-2 pt-[3px] text-[15px] font-medium transition-colors lg:px-3',
+                      'flex h-full items-center gap-2 border-b-[3px] px-2 pt-[3px] text-[length:calc(15px*var(--text-scale))] font-medium transition-colors lg:px-3',
                       isActive ? 'border-teal font-semibold text-teal' : 'border-transparent text-ink-2 hover:border-line hover:text-teal',
                     )
                   }

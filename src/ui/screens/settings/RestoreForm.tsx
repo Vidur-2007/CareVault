@@ -61,7 +61,7 @@ export function RestoreForm({ onRestored, emptyDevice = false }: { onRestored: (
   return (
     <>
       <form noValidate onSubmit={askImport} aria-labelledby="import-title" className="flex flex-col gap-4">
-        <Title id="import-title" tabIndex={emptyDevice ? -1 : undefined} className={emptyDevice ? 'text-page-sm md:text-page' : 'text-[18px]'}>
+        <Title id="import-title" tabIndex={emptyDevice ? -1 : undefined} className={emptyDevice ? 'text-page-sm md:text-page' : 'text-[length:calc(18px*var(--text-scale))]'}>
           Restore a backup
         </Title>
         <div>

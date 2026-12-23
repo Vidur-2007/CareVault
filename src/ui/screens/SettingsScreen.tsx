@@ -1,4 +1,4 @@
-// Settings, UI spec 4.13: profiles (edit, emergency contact, add, switch), doctors, cloud reading,
+// Settings, UI spec 4.13: profiles (edit, emergency contact, add, switch), the text size, doctors, cloud reading,
 // Gmail for this session, backup (with the version note), the app lock, the privacy activity, older share links and sample data.
 import { useEffect } from 'react';
 import { ScrollText } from 'lucide-react';
@@ -8,6 +8,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { AppLockSection } from './settings/AppLockSection';
 import { BackupSection } from './settings/BackupSection';
 import { DeviceSection } from './settings/DeviceSection';
+import { DisplaySection } from './settings/DisplaySection';
 import { DoseRemindersSection } from './settings/DoseRemindersSection';
 import {
   CloudReadingSection, DoctorsSection, GmailSection, OlderLinksSection, ProfilesSection, SampleSection,
@@ -45,6 +46,7 @@ export function SettingsScreen() {
 
       <div className="mt-6 flex flex-col gap-5 [&>section]:rounded-card [&>section]:border [&>section]:border-line [&>section]:bg-surface [&>section]:p-5 [&>section]:shadow-card md:[&>section]:p-7">
         <ProfilesSection startAdding={location.hash === '#add-profile'} />
+        <DisplaySection />
         <DoctorsSection />
         <CloudReadingSection />
         <GmailSection />

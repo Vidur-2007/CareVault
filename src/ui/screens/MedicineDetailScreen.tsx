@@ -118,7 +118,7 @@ export function MedicineDetailScreen() {
         <div className="min-w-0">
           <h1 className="text-page-sm md:text-page">{m.productName}</h1>
           {/* Where it was prescribed, first: the paper the family can go back to. */}
-          <p className="mt-2 flex flex-wrap items-center gap-x-2 text-[17px] text-ink-2">
+          <p className="mt-2 flex flex-wrap items-center gap-x-2 text-[length:calc(17px*var(--text-scale))] text-ink-2">
             <FileText aria-hidden className="size-5 shrink-0 text-ink-3" />
             {!m.sourceDocumentId ? (
               <span>{doctor ? `${doctor} · no prescription added` : 'No prescription added'}</span>
@@ -267,7 +267,7 @@ function WhenTaken({ medicine: m }: { medicine: RoutineMedicine }) {
       </div>
       {!open && (
         m.schedule?.confirmed
-          ? <p className="mt-2 text-[18px] text-ink">{describeSchedule(m.schedule)}</p>
+          ? <p className="mt-2 text-[length:calc(18px*var(--text-scale))] text-ink">{describeSchedule(m.schedule)}</p>
           : <p className="mt-2 text-amber-ink">{suggestion ? `Suggested time: ${describeSchedule(suggestion)}.` : 'Not set.'}</p>
       )}
       {open && (
@@ -306,7 +306,7 @@ function Reason({ medicine: m }: { medicine: RoutineMedicine }) {
         {!open && <Button size="sm" variant="secondary" onClick={() => { setText(m.reason ?? ''); setOpen(true); }}>{m.reason ? 'Change' : 'Add'}</Button>}
       </div>
       {!open ? (
-        <p className={m.reason ? 'mt-2 text-[18px] text-ink' : 'mt-2 text-ink-3'}>{m.reason ?? 'Not added.'}</p>
+        <p className={m.reason ? 'mt-2 text-[length:calc(18px*var(--text-scale))] text-ink' : 'mt-2 text-ink-3'}>{m.reason ?? 'Not added.'}</p>
       ) : (
         <form
           noValidate

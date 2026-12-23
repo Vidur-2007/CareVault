@@ -25,11 +25,11 @@ export function EmergencyPanel({ topic, profile, onNotNow }: { topic: UrgentTopi
   const first = profile.name.split(' ')[0];
   return (
     <section role="alert" aria-labelledby="emergency-title" className="rounded-card border-2 border-red-line bg-red-tint p-5 md:p-6">
-      <h2 id="emergency-title" ref={heading} tabIndex={-1} className="flex items-center gap-2 text-[22px] font-semibold text-red-ink outline-none">
+      <h2 id="emergency-title" ref={heading} tabIndex={-1} className="flex items-center gap-2 text-[length:calc(22px*var(--text-scale))] font-semibold text-red-ink outline-none">
         <Siren aria-hidden className="size-6 shrink-0" />
         If this is happening now, get help now
       </h2>
-      <p className="mt-2 text-[18px] text-ink">{URGENT_TEXT[topic]} Call {EMERGENCY_NUMBER} for emergency help or {AMBULANCE_NUMBER} for an ambulance.</p>
+      <p className="mt-2 text-[length:calc(18px*var(--text-scale))] text-ink">{URGENT_TEXT[topic]} Call {EMERGENCY_NUMBER} for emergency help or {AMBULANCE_NUMBER} for an ambulance.</p>
       <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
         <a href={`tel:${EMERGENCY_NUMBER}`} className={buttonClasses({ variant: 'danger' })}>
           <Phone aria-hidden className="size-5" />
@@ -61,7 +61,7 @@ export function DoctorHandoff({ profileId, question, prescribers }: { profileId:
   const visit = useServiceQuery((s) => s.visits.next(profileId), [profileId]);
   return (
     <section aria-labelledby="handoff-title" className="rounded-card border border-line bg-surface p-5 shadow-card md:p-6">
-      <h2 id="handoff-title" className="flex items-center gap-2 text-[19px] font-semibold">
+      <h2 id="handoff-title" className="flex items-center gap-2 text-[length:calc(19px*var(--text-scale))] font-semibold">
         <MessageCircleQuestion aria-hidden className="size-5 text-teal" />
         This is a question for the doctor
       </h2>

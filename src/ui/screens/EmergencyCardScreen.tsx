@@ -72,7 +72,7 @@ export function EmergencyCardScreen() {
         <header className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-secondary font-semibold uppercase tracking-wide text-red-ink">Emergency health card</p>
-            <p className="mt-1 text-[24px] font-semibold leading-tight text-ink print:text-[14pt]">{p.name}{age !== null ? `, ${age}` : ''}</p>
+            <p className="mt-1 text-[length:calc(24px*var(--text-scale))] font-semibold leading-tight text-ink print:text-[14pt]">{p.name}{age !== null ? `, ${age}` : ''}</p>
           </div>
           <Logo small withName={false} />
         </header>
@@ -129,7 +129,7 @@ export function EmergencyCardScreen() {
           </div>
         )}
 
-        <footer className="mt-4 border-t border-line pt-2 text-[12px] text-ink-3 print:text-[7pt]">
+        <footer className="mt-4 border-t border-line pt-2 text-[length:calc(12px*var(--text-scale))] text-ink-3 print:text-[7pt]">
           Prepared {formatDate(today)} from what was entered and confirmed. Not a clinical record.
         </footer>
       </article>

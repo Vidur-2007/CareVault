@@ -71,7 +71,7 @@ export function DeviceSection() {
         This device
       </h2>
 
-      <h3 className="mt-4 text-[18px]">Keeping the records</h3>
+      <h3 className="mt-4 text-[length:calc(18px*var(--text-scale))]">Keeping the records</h3>
       <p className="mt-2 text-ink-2" role="status">
         {storage.loading
           ? 'Asking the browser…'
@@ -107,7 +107,7 @@ export function DeviceSection() {
 
       <OfflineUse />
 
-      <h3 className="mt-6 text-[18px]">Delete from this device</h3>
+      <h3 className="mt-6 text-[length:calc(18px*var(--text-scale))]">Delete from this device</h3>
       <p className="mt-2 text-ink-2">
         Also turns off share links. Backups kept elsewhere are not touched.
       </p>
@@ -151,7 +151,7 @@ function OfflineUse() {
   const status = useSyncExternalStore(control.subscribe, control.status);
   return (
     <>
-      <h3 className="mt-6 text-[18px]">Offline use</h3>
+      <h3 className="mt-6 text-[length:calc(18px*var(--text-scale))]">Offline use</h3>
       <p className="mt-2 text-ink-2" role="status">{OFFLINE_TEXT[status]}</p>
       {status === 'failed' && (
         <Button variant="secondary" className="mt-3" onClick={() => control.retry()}>Try again now</Button>
