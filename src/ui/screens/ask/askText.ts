@@ -42,9 +42,20 @@ export const kindLabel = (doc: Pick<DocumentRecord, 'kind'>) => KIND_LABEL[doc.k
 
 /** The banner while the matching records are with the assistant's AI model. */
 export const ASSISTANT_SENDING = 'Sending the matching records to the AI model';
+/** The banner while only the masked question is with Gemini. */
+export const GENERAL_SENDING = 'Sending the masked question to Gemini';
 /** After this long without an answer, the model is probably starting up. */
 export const ASSISTANT_SLOW_MS = 8000;
-export const ASSISTANT_STARTING = 'The AI assistant is starting up. This can take a minute or two the first time. Please wait; your answer will appear here.';
+/** The private model on Modal scales to zero: its first answer waits for it to start. */
+export const ASSISTANT_STARTING = 'Starting the private model — the first answer can take up to a few minutes. Your question is kept.';
+/** Any other slow answer. */
+export const ASSISTANT_WAITING = 'Still waiting for the answer. Your question is kept.';
+
+/** "0:42", "3:05": how long the answer has been awaited. */
+export function elapsedText(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
 
 /** A phone number someone typed, as a tel: link, or null when it is not one. */
 export function telHref(text: string | null): string | null {

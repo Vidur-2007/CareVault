@@ -68,6 +68,10 @@ export function activityText(e: ActivityEntry, formatTime: (iso: string) => stri
   const failed = e.ok ? '' : ' It did not complete; what was sent may still have reached the server.';
   switch (e.kind) {
     case 'ask':
+      // A general health question: the masked question alone, no record.
+      if (e.count === 0 && e.model === 'gemini') {
+        return { title: 'Ask', detail: `A general health question sent to Gemini, with no records, and names and numbers taken out first.${failed}` };
+      }
       return {
         title: 'Ask',
         detail: `${plural(e.count, 'record')} sent to the assistant${e.model ? ` (${MODEL_NAMES[e.model]})` : ''}, with names, contact details and record numbers taken out first.${failed}`,

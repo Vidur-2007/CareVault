@@ -6,9 +6,12 @@
 // The order is the order the services run in (core/v2/createRealServicesV2.ts records.ask and the
 // mock): the two safety checks in the screen, the question asked back, the bundled library, the
 // question parser, one record tool, then the lab values and the library cards added to the answer.
+import type { GeneralAnswer, MaskCounts, ServerRoute } from './askCloud';
+import { maskedText } from './askMask';
+import { attemptsText, formatDuration, type RouteDecision } from './askRouter';
 import type { AskAnswer, AssistantAnswer } from './types';
 
-export type TraceAgent = 'guardrail' | 'router' | 'library' | 'records' | 'labs' | 'medicines' | 'visit' | 'model' | 'checker' | 'device';
+export type TraceAgent = 'guardrail' | 'router' | 'route' | 'library' | 'records' | 'labs' | 'medicines' | 'visit' | 'model' | 'checker' | 'device';
 
 export interface TraceStep {
   agent: TraceAgent;
@@ -21,6 +24,7 @@ export interface TraceStep {
 export const AGENT_LABEL: Record<TraceAgent, string> = {
   guardrail: 'Safety check',
   router: 'Question reader',
+  route: 'Privacy router',
   library: 'Health library',
   records: 'Record search',
   labs: 'Lab values',
@@ -97,4 +101,132 @@ export function assistantSteps(a: AssistantAnswer, ms: number | null): TraceStep
     steps.push({ agent: 'checker', title: 'Same ingredient twice', detail: `${plural(a.duplicates.length, 'ingredient')} found in more than one medicine. Shown for the family to ask about.`, outcome: 'flagged' });
   }
   return [...steps, onDevice(true)];
+}
+
+// ---------- the live trace: each step as it happens, with its time ----------
+
+/** done: finished; pending: running now; waiting: waiting for the family (the preview's Send). */
+export type StepStatus = 'done' | 'pending' | 'waiting';
+
+export interface LiveStep extends TraceStep {
+  status: StepStatus;
+  /** How long the step took, measured on this device (or by the server for its own tries). */
+  ms?: number | null;
+}
+
+/** What the screen knows about one routed question so far. */
+export interface RunState {
+  decision: RouteDecision;
+  /** The two safety checks, timed on this device. */
+  guardMs?: number | null;
+  /** The device's own search (records.ask), for the routes that answer from it. */
+  search?: { answer: AskAnswer; ms: number | null } | null;
+  /** What was masked: null while it is being prepared. Only for the routes that send. */
+  masked?: MaskCounts | null;
+  maskMs?: number | null;
+  /** The "what the cloud sees" preview. */
+  preview?: 'loading' | 'waiting' | 'sent' | 'skipped' | 'cancelled';
+  /** The model: label as modelLabel gives it; ms measured on this device from send to answer. */
+  model?: { label: string; status: 'pending' | 'done' | 'failed'; ms: number | null; route?: ServerRoute; error?: string };
+  answer?: AssistantAnswer;
+  general?: GeneralAnswer;
+  /** How many masked records go with the question (from the preview). */
+  sentRecords?: number;
+  /** What answered instead when the model could not, or the family chose not to send. */
+  fallback?: RouteDecision;
+}
+
+const done = (s: TraceStep, ms?: number | null): LiveStep => ({ ...s, status: 'done', ...(ms != null ? { ms } : {}) });
+
+function leftTheDevice(run: RunState): LiveStep {
+  const r = run.decision.route;
+  if (r === 'device-model') return done({ agent: 'device', title: 'What left the device', detail: 'Nothing. The model ran in this browser.', outcome: 'passed' });
+  if (run.preview === 'cancelled' || run.decision.sends === 'nothing' || (run.masked === undefined && !run.model)) {
+    return done({ agent: 'device', title: 'What left the device', detail: 'Nothing. No AI model was used: every step ran on this device.', outcome: 'passed' });
+  }
+  const label = run.model?.label ?? 'the server';
+  const detail = run.decision.sends === 'masked-question'
+    ? `Only the masked question went to ${label}. No records.`
+    : `The masked question and ${plural(run.answer?.recordsSent ?? run.sentRecords ?? 0, 'masked record')} went to ${label}. Nothing else did.`;
+  return done({ agent: 'device', title: 'What left the device', detail, outcome: 'flagged' });
+}
+
+/** The last steps: what answered instead, if anything, then what left the device. */
+const closing = (run: RunState): LiveStep[] => [
+  ...(run.fallback ? [done({ agent: 'route', title: 'Answered instead', detail: run.fallback.reason, outcome: 'passed' })] : []),
+  leftTheDevice(run),
+];
+
+/**
+ * The steps for one routed question, in the order they run, each pending, waiting or done with
+ * its time. Built on the device from what the screen holds; counts and labels only, never values.
+ */
+export function liveSteps(run: RunState): LiveStep[] {
+  const d = run.decision;
+  const steps: LiveStep[] = guardrailSteps(false).map((s, i) => done(s, i === 0 ? run.guardMs : null));
+  const sending = d.sends !== 'nothing' && (d.route === 'server-records' || d.route === 'gemini');
+  const before = sending && run.preview !== 'sent' && run.preview !== 'skipped';
+  steps.push(done({ agent: 'route', title: 'Where it was answered', detail: before ? d.plan : d.reason, outcome: 'passed' }));
+  if (d.route === 'device-model') {
+    steps.push(done({ agent: 'records', title: 'Records chosen on the device', detail: 'The device chose the records that match the question, for the model in this browser.', outcome: 'used' }));
+  } else if (d.route === 'server-records' && run.sentRecords !== undefined) {
+    steps.push(done({ agent: 'records', title: 'Records chosen on the device', detail: `The device chose ${plural(run.sentRecords, 'record')} that match the question; the rest stayed here.`, outcome: 'used' }));
+  }
+
+  // Answered from the device's own search or the library: its steps, the last one timed.
+  if (d.route === 'device-search' || d.route === 'library' || d.route === 'general-unavailable') {
+    if (run.search) {
+      const own = askSteps(run.search.answer).map((s) => done(s));
+      const last = own.length - 2;
+      if (last >= 0 && run.search.ms != null) own[last] = { ...own[last], ms: run.search.ms };
+      steps.push(...own.slice(0, -1));
+    }
+    return [...steps, ...closing(run)];
+  }
+
+  if (sending) {
+    steps.push(run.masked === null || run.masked === undefined
+      ? { agent: 'device', title: 'Masked before sending', detail: 'Taking out names, places and numbers on this device…', outcome: 'used', status: 'pending' }
+      : done({ agent: 'device', title: 'Masked before sending', detail: maskedText(run.masked) ? `Replaced on this device: ${maskedText(run.masked)}. Only these counts are shown; the values never leave.` : 'Nothing in it needed masking.', outcome: 'used' }, run.maskMs));
+    if (run.preview === 'waiting' || run.preview === 'loading') {
+      steps.push({ agent: 'device', title: 'What the cloud sees', detail: 'Shown to you first: nothing is sent until you press Send.', outcome: 'passed', status: run.preview === 'loading' ? 'pending' : 'waiting' });
+      return steps;
+    }
+    if (run.preview === 'cancelled') {
+      steps.push(done({ agent: 'device', title: 'What the cloud sees', detail: 'You chose not to send it.', outcome: 'stopped' }));
+      return [...steps, ...closing(run)];
+    }
+    steps.push(done({ agent: 'device', title: 'What the cloud sees', detail: run.preview === 'skipped' ? 'Sent without asking again, as you chose. What was sent is shown with the answer.' : 'You saw exactly what would be sent, then sent it.', outcome: 'passed' }));
+  }
+
+  const m = run.model;
+  if (!m) return steps;
+  if (m.status === 'pending') {
+    steps.push({ agent: 'model', title: m.label, detail: 'Answering…', outcome: 'used', status: 'pending', ms: m.ms });
+    return steps;
+  }
+  if (m.status === 'failed') {
+    steps.push(done({ agent: 'model', title: m.label, detail: m.error ?? 'Could not answer.', outcome: 'flagged' }, m.ms));
+    return [...steps, ...closing(run)];
+  }
+  const tries = attemptsText(m.route);
+  const server = m.route && !tries ? ` The server took ${formatDuration(m.route.ms)}.` : '';
+  const total = m.ms != null ? `Answered in ${formatDuration(m.ms)}` : 'Answered';
+  steps.push(done({ agent: 'model', title: m.label, detail: tries ? `${tries}. ${total} in all, on this device’s clock.` : `${total}, in a fixed shape that is checked before it is shown.${server}`, outcome: 'used' }, m.ms));
+
+  if (run.answer) {
+    const a = run.answer;
+    steps.push(done(a.withheld
+      ? { agent: 'checker', title: 'Advice check', detail: 'The model’s words read like advice to change a medicine, so they are not shown.', outcome: 'flagged' }
+      : { agent: 'checker', title: 'Advice check', detail: 'The model’s words were checked for advice to start, stop or change a medicine. None was found.', outcome: 'passed' }));
+    steps.push(done({ agent: 'checker', title: 'Quotes and links', detail: `${plural(a.quotes.length, 'prescription quote')} and ${plural(a.documents.length, 'record link')} were added from the records themselves, not written by the model.`, outcome: 'used' }));
+    if (a.duplicates.length > 0) {
+      steps.push(done({ agent: 'checker', title: 'Same ingredient twice', detail: `${plural(a.duplicates.length, 'ingredient')} found in more than one medicine. Shown for the family to ask about.`, outcome: 'flagged' }));
+    }
+  } else if (run.general) {
+    steps.push(done(run.general.withheld
+      ? { agent: 'checker', title: 'Advice check', detail: 'The words read like advice to start, stop or change a medicine, so they are not shown.', outcome: 'flagged' }
+      : { agent: 'checker', title: 'Advice check', detail: 'Checked for advice to start, stop or change a medicine. None was found.', outcome: 'passed' }));
+  }
+  return [...steps, ...closing(run)];
 }

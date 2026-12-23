@@ -1,6 +1,7 @@
 // The assistant (records.askAssistant), shared by core and the mock: which of one person's records
 // are sent with a question, the check that keeps advice off the screen, and the answer around the
 // model's words. The model never decides what is quoted, linked or flagged: the records do.
+import type { GeneralAnswer, MaskCounts, OnDeviceReply, ServerRoute } from './askCloud';
 import { describeSchedule } from './schedule';
 import type {
   AssistantAnswer, DocumentRecord, HealthEntry, ID, ISODate, LabResult, PrescriptionLine, Prescriber, RoutineEvent, RoutineMedicine,
@@ -240,5 +241,112 @@ export function assembleAnswer(input: {
       .map((g) => ({ ingredient: g.ingredient, products: g.medicines.map((m) => m.productName) })),
     closing: ASSISTANT_CLOSING,
     recordsSent: input.sent.length,
+  };
+}
+
+/**
+ * The answer to a general health question as shown: the model's words with names put back and
+ * links taken out, unless they read as advice to start, stop or change a medicine.
+ */
+export function generalAnswerFrom(
+  question: string,
+  reply: { answer: string; sources: readonly string[]; route?: ServerRoute },
+  guard: { restore(text: string): string; masked: MaskCounts },
+): GeneralAnswer {
+  const text = withoutLinks(guard.restore(reply.answer.trim()));
+  const withheld = readsAsAdvice(text);
+  return {
+    question: question.trim(),
+    text: withheld ? '' : text,
+    withheld,
+    sources: [...reply.sources],
+    masked: guard.masked,
+    ...(reply.route ? { route: reply.route } : {}),
+  };
+}
+
+// ---------- the small model on this device ----------
+// A small model in the browser can invent an answer ("No" to "Is he allergic to penicillin?" when
+// no record mentions penicillin) or cite the wrong record. So its answer goes through the same
+// checks as the server's (assembleAnswer: links out, advice withheld, quotes and links built from
+// the records), and is shown as the small model's, never as a fact on its own:
+//  - a yes/no question about an allergy or a condition that no record mentions is answered by the
+//    device itself, "the records on this device do not say", without asking the model;
+//  - an answer that cites no record, or only records without the question's key words, is shown
+//    as not found in the records, with the records found below.
+
+/** About as much text as the on-device model reads (a 4,096-token context). */
+export const LOCAL_BUDGET = 9_000;
+export const RECORDS_DO_NOT_SAY = 'The records on this device do not say.';
+
+// Words too general to show that a record is about the question.
+const GENERIC = new Set(['allergic', 'allergy', 'allergies', 'condition', 'conditions', 'diagnosed', 'diagnosis', 'disease', 'diseases', 'record', 'records',
+  'report', 'reports', 'patient', 'medicine', 'medicines', 'tablet', 'tablets', 'say', 'says', 'said', 'had', 'history', 'suffer', 'suffers', 'known', 'any', 'all']);
+const keyTerms = (question: string) => [...new Set(words(question))].filter((w) => !GENERIC.has(w));
+const mentions = (chunk: Pick<AskChunk, 'text'>, terms: readonly string[]) => {
+  const own = words(chunk.text);
+  return terms.some((t) => own.some((w) => w.startsWith(t)));
+};
+
+/**
+ * The records for the on-device model: those that mention the question's words first, then the
+ * rest in the order chosen, whole records only, within its budget.
+ */
+export function localRecords(question: string, sent: readonly AskChunk[], budget = LOCAL_BUDGET): AskChunk[] {
+  const terms = keyTerms(question);
+  const first = sent.filter((c) => terms.length > 0 && mentions(c, terms));
+  const ordered = [...first, ...sent.filter((c) => !first.includes(c))];
+  const out: AskChunk[] = [];
+  let used = 0;
+  for (const c of ordered) {
+    const cost = c.text.length + c.id.length + 4;
+    if (used + cost > budget) continue;
+    out.push(c);
+    used += cost;
+  }
+  return out;
+}
+
+const YES_NO = /^\s*(?:is|are|was|were|does|do|did|has|have|had)\b/i;
+const ABOUT_HEALTH = /\b(?:allerg\w*|conditions?|diagnos\w*|diseases?|suffer\w*|history of|have|has|had)\b/i;
+
+/** A yes/no question about an allergy or a condition whose key words no record mentions. */
+export function recordsDoNotSay(question: string, records: readonly Pick<AskChunk, 'text'>[]): boolean {
+  if (!YES_NO.test(question) || !ABOUT_HEALTH.test(question)) return false;
+  const terms = keyTerms(question);
+  return terms.length > 0 && !records.some((c) => mentions(c, terms));
+}
+
+/** The model cited at least one record it was given that mentions the question's key words. */
+export function groundedLocally(question: string, usedRecordIds: readonly string[], given: readonly AskChunk[]): boolean {
+  const cited = given.filter((c) => usedRecordIds.includes(c.id));
+  if (cited.length === 0) return false;
+  const terms = keyTerms(question);
+  return terms.length === 0 || cited.some((c) => mentions(c, terms));
+}
+
+/** An assistant answer from the model on this device, checked as above. Nothing leaves the device. */
+export async function answerOnDevice(input: {
+  question: string;
+  sent: readonly AskChunk[];
+  data: AskData;
+  duplicates: readonly { ingredient: string; medicines: readonly RoutineMedicine[] }[];
+  onDevice: (question: string, records: { id: string; text: string }[]) => Promise<OnDeviceReply>;
+}): Promise<AssistantAnswer> {
+  const given = localRecords(input.question, input.sent);
+  if (recordsDoNotSay(input.question, given)) {
+    const answer = assembleAnswer({ question: input.question, reply: { answer: RECORDS_DO_NOT_SAY, usedRecordIds: [] }, sent: given, data: input.data, duplicates: [] });
+    return { ...answer, recordsSent: 0, answeredBy: { where: 'device', model: null, ms: 0, check: 'records_do_not_say' } };
+  }
+  const local = await input.onDevice(input.question, given.map((c) => ({ id: c.id, text: c.text })));
+  const usedRecordIds = local.usedRecordIds.filter((id) => given.some((c) => c.id === id));
+  const grounded = groundedLocally(input.question, usedRecordIds, given);
+  const answer = assembleAnswer({ question: input.question, reply: { answer: local.answer, usedRecordIds }, sent: given, data: input.data, duplicates: input.duplicates });
+  return {
+    ...answer,
+    // Not found in the records it cites: the words are not shown as a fact.
+    text: grounded ? answer.text : '',
+    recordsSent: 0,
+    answeredBy: { where: 'device', model: local.model, ms: local.ms, check: grounded ? 'grounded' : 'not_found' },
   };
 }

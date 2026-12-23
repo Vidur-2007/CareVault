@@ -1,7 +1,10 @@
-// "How this answer was found": the steps that ran for one answer (contract/agentTrace.ts), closed
-// by default. Labels and counts only; nothing in it is sent or stored.
-import { Ban, Check, ChevronRight, CircleAlert, Minus, Wrench } from 'lucide-react';
-import { AGENT_LABEL, type TraceStep } from '../../../contract/agentTrace';
+// "How this answer was found": the steps that ran for one answer (contract/agentTrace.ts), open by
+// default and live: a step still running shows as such, and each shows its time when known.
+// Labels and counts only; nothing in it is sent or stored.
+import { Ban, Check, ChevronRight, CircleAlert, Hourglass, LoaderCircle, Minus, Wrench } from 'lucide-react';
+import { useState } from 'react';
+import { AGENT_LABEL, type LiveStep, type TraceStep } from '../../../contract/agentTrace';
+import { formatDuration } from '../../../contract/askRouter';
 
 const OUTCOME = {
   passed: { icon: Check, label: 'Passed', tone: 'text-teal' },
@@ -11,23 +14,34 @@ const OUTCOME = {
   flagged: { icon: CircleAlert, label: 'Flagged', tone: 'text-amber-ink' },
 } as const;
 
-export function HowFound({ steps }: { steps: TraceStep[] }) {
+const STATUS = {
+  pending: { icon: LoaderCircle, label: 'Running now', tone: 'text-teal motion-safe:animate-spin' },
+  waiting: { icon: Hourglass, label: 'Waiting for you', tone: 'text-amber-ink' },
+} as const;
+
+export function HowFound({ steps }: { steps: (TraceStep | LiveStep)[] }) {
+  // Open from the start; the family can close it, and it stays closed for this answer.
+  const [open, setOpen] = useState(true);
+  const running = steps.some((s) => 'status' in s && s.status !== 'done');
   return (
-    <details className="group rounded-panel border border-line px-4 py-1">
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="group rounded-panel border border-line px-4 py-1">
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-secondary font-semibold text-ink-2">
         <ChevronRight aria-hidden className="size-4 group-open:rotate-90" />
         How this answer was found
       </summary>
-      <ol aria-label="Steps that ran" className="mb-3 mt-1 flex flex-col gap-2">
+      <ol aria-label="Steps that ran" aria-busy={running} className="mb-3 mt-1 flex flex-col gap-2">
         {steps.map((s, i) => {
+          const status = 'status' in s && s.status !== 'done' ? STATUS[s.status] : null;
           const o = OUTCOME[s.outcome];
-          const Icon = o.icon;
+          const Icon = status?.icon ?? o.icon;
+          const ms = 'ms' in s && typeof s.ms === 'number' ? s.ms : null;
           return (
             <li key={`${i}:${s.title}`} className="flex items-start gap-3">
-              <Icon aria-hidden className={`mt-0.5 size-4 shrink-0 ${o.tone}`} />
+              <Icon aria-hidden className={`mt-0.5 size-4 shrink-0 ${status?.tone ?? o.tone}`} />
               <span className="min-w-0 text-secondary">
                 <span className="font-semibold text-ink">{AGENT_LABEL[s.agent]} · {s.title}</span>
-                <span className="sr-only"> ({o.label})</span>
+                {ms !== null && <span className="text-ink-3"> · {formatDuration(ms)}</span>}
+                <span className="sr-only"> ({status?.label ?? o.label})</span>
                 <span className="block text-ink-2">{s.detail}</span>
               </span>
             </li>

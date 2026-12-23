@@ -3,7 +3,7 @@ import { StrictMode } from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ASSISTANT_CLOSING } from '../../contract/assistant';
 import { ServiceError } from '../../contract/types';
 import { IDS } from '../../contract/fixtures/sampleCase';
@@ -12,6 +12,7 @@ import { App } from '../app/App';
 import { routes } from '../app/routes';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
 import { ASK_FOOTER, ASSISTANT_SLOW_MS, ASSISTANT_STARTING, examples, lookingFor, NOT_UNDERSTOOD, telHref } from './ask/askText';
+import { PREVIEW_KEYS } from './ask/previewPrefs';
 
 const D = IDS.documents;
 let failure: string | null = null;
@@ -35,8 +36,17 @@ async function askHere(text: string) {
 const examplesList = () => screen.getByRole('region', { name: 'Examples' });
 const chip = (name: string) => within(examplesList()).getByRole('button', { name });
 
+// These suites are about the answers: the "what the cloud sees" preview was already seen and
+// "Don't show this again" ticked. Its own tests are in AskRouter.test.tsx.
+beforeEach(() => {
+  localStorage.setItem(PREVIEW_KEYS.records, '1');
+  localStorage.setItem(PREVIEW_KEYS.general, '1');
+});
+
 afterEach(() => {
   localStorage.removeItem('cv.profileId');
+  localStorage.removeItem(PREVIEW_KEYS.records);
+  localStorage.removeItem(PREVIEW_KEYS.general);
   failure = null;
 });
 
@@ -312,9 +322,11 @@ describe('Ask: the assistant', () => {
     expect((await s.settings.get()).assistantAllowed).toBe(true);
   });
 
-  it('wakes the model when AI is on, and says the assistant is starting up when the answer is slow', async () => {
+  it('wakes the model when AI is on, and says the private model is starting up when the answer is slow', async () => {
     const s = make();
     await s.settings.setAssistantAllowed(true);
+    const real = s.settings.get.bind(s.settings);
+    vi.spyOn(s.settings, 'get').mockImplementation(async () => ({ ...(await real()), assistantModel: 'qwen' }));
     const warm = vi.spyOn(s.settings, 'warmAssistant');
     vi.spyOn(s.records, 'askAssistant').mockImplementation(() => new Promise(() => {}));
     await renderAsk(s);
@@ -637,6 +649,9 @@ describe('Ask: privacy of the question', () => {
     await renderAsk(s);
     await askHere('How is Amlodipine taken?');
     await waitFor(() => expect(ai).toHaveBeenCalledTimes(1));
+    // The answer arrives; the minute starts then.
+    await act(async () => reply({ question: 'How is Amlodipine taken?', text: 'The first reply', withheld: false, quotes: [], documents: [], duplicates: [], closing: '' } as never));
+    expect(await screen.findByText('The first reply')).toBeInTheDocument();
     await userEvent.type(screen.getByRole('searchbox'), 'unsent draft');
     setVisibility('hidden');
     later(120_000);
@@ -644,8 +659,25 @@ describe('Ask: privacy of the question', () => {
     expect(screen.queryByRole('region', { name: 'Assistant' })).toBeNull();
     expect(screen.getByRole('searchbox')).toHaveValue('');
     expect(screen.queryByText('How is Amlodipine taken?')).toBeNull();
-    await act(async () => reply({ question: 'How is Amlodipine taken?', text: 'A late reply', withheld: false, quotes: [], documents: [], duplicates: [], closing: '' } as never));
-    expect(screen.queryByText('A late reply')).toBeNull();
+    expect(screen.queryByText('The first reply')).toBeNull();
+  });
+
+  it('a tab away while the answer is still on its way keeps the question, and the answer arrives (J01)', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    let reply: (value: Awaited<ReturnType<typeof s.records.askAssistant>>) => void = () => {};
+    const ai = vi.spyOn(s.records, 'askAssistant').mockImplementation(() => new Promise((resolve) => { reply = resolve; }));
+    await renderAsk(s);
+    await askHere('How is Amlodipine taken?');
+    await waitFor(() => expect(ai).toHaveBeenCalledTimes(1));
+    setVisibility('hidden');
+    later(120_000);
+    setVisibility('visible');
+    expect(screen.getByRole('region', { name: 'Assistant' })).toBeInTheDocument();
+    expect(screen.getAllByText('How is Amlodipine taken?').length).toBeGreaterThan(0);
+    await act(async () => reply({ question: 'How is Amlodipine taken?', text: 'A slow first reply', withheld: false, quotes: [], documents: [], duplicates: [], closing: '' } as never));
+    expect(await screen.findByText('A slow first reply')).toBeInTheDocument();
+    expect(ai).toHaveBeenCalledTimes(1);
   });
 
   it('a new profile starts with an empty Ask, and a reply still on its way is dropped (M04, A04)', async () => {

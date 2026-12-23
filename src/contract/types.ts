@@ -2,6 +2,8 @@
 // FROZEN after Phase 0. Copied from docs/specs/00-overview.spec.md, section 8; change only
 // through docs/contract-requests-<side>.md. The v1 contract is in ./legacy until the merge checkpoint.
 
+import type { AnsweredBy, MaskCounts, ServerRoute } from './askCloud';
+
 export type ID = string;            // crypto.randomUUID()
 export type ISODate = string;       // 'YYYY-MM-DD'
 export type ISODateTime = string;   // full ISO 8601
@@ -666,6 +668,12 @@ export interface AssistantAnswer {
   closing: string;                  // always: ask the prescriber or a pharmacist
   /** How many records the device sent with the question (contract/assistant.ts pickChunks). */
   recordsSent?: number;
+  /** Who answered: the model on this device, or the server's (contract/askCloud.ts). */
+  answeredBy?: AnsweredBy;
+  /** How the server answered, when it said (which model, each try and its time). */
+  route?: ServerRoute;
+  /** What was masked before sending, counted by kind. Absent when nothing was sent. */
+  masked?: MaskCounts;
 }
 
 // ---------- Gmail ----------

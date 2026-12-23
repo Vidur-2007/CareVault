@@ -1,0 +1,297 @@
+// Ask's privacy router on screen: where each question goes and why, what the cloud sees before
+// anything is sent, the live trace, the emergency numbers, and a slow first answer that keeps the
+// question. The on-device model is mocked (ui/lib/localModel.ts).
+import '../test/configureTesting';
+import { StrictMode } from 'react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GENERAL_UNAVAILABLE } from '../../contract/askRouter';
+import { IDS } from '../../contract/fixtures/sampleCase';
+import type { CareVaultServices } from '../../contract/services';
+import { ServiceError, type AssistantAnswer } from '../../contract/types';
+import { App } from '../app/App';
+import { routes } from '../app/routes';
+import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
+import { ASSISTANT_STARTING } from './ask/askText';
+import { PREVIEW_KEYS } from './ask/previewPrefs';
+
+const engine = vi.hoisted(() => ({
+  enabled: false,
+  downloaded: false,
+  state: { kind: 'off' } as { kind: string; model?: string },
+  answer: null as null | ((q: string, records: { id: string; text: string }[]) => Promise<unknown>),
+}));
+vi.mock('../lib/localModel', () => ({
+  webGpuAvailable: async () => true,
+  localModelEnabled: () => engine.enabled,
+  // Asynchronous, like the real engine (it looks in the Cache API).
+  localModelDownloaded: async () => engine.downloaded,
+  setLocalModelEnabled: () => {},
+  getLocalModelState: () => engine.state,
+  subscribeLocalModel: () => () => {},
+  loadLocalModel: async () => {},
+  answerLocally: (q: string, records: { id: string; text: string }[]) => engine.answer!(q, records),
+  removeLocalModel: async () => {},
+}));
+
+const make = () => createMockServicesV2({ delayMs: 0 });
+async function renderAt(services: CareVaultServices, path = '/ask') {
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  render(<StrictMode><App services={services} router={router} /></StrictMode>);
+  return router;
+}
+async function askHere(text: string, user: Pick<typeof userEvent, 'clear' | 'type'> = userEvent) {
+  const box = await screen.findByRole('searchbox');
+  await user.clear(box);
+  await user.type(box, `${text}{Enter}`);
+}
+const withSettings = (s: CareVaultServices, over: Partial<Awaited<ReturnType<CareVaultServices['settings']['get']>>>) => {
+  const real = s.settings.get.bind(s.settings);
+  vi.spyOn(s.settings, 'get').mockImplementation(async () => ({ ...(await real()), ...over }));
+};
+const steps = async (region: HTMLElement) => within(await within(region).findByRole('list', { name: 'Steps that ran' })).getAllByRole('listitem').map((li) => li.textContent ?? '');
+
+let fetchSpy: ReturnType<typeof vi.spyOn>;
+beforeEach(() => {
+  engine.enabled = false;
+  engine.downloaded = false;
+  engine.state = { kind: 'off' };
+  engine.answer = null;
+  fetchSpy = vi.spyOn(globalThis, 'fetch');
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  localStorage.removeItem(PREVIEW_KEYS.records);
+  localStorage.removeItem(PREVIEW_KEYS.general);
+  localStorage.removeItem('cv.profileId');
+});
+
+describe('Ask: record questions', () => {
+  it('answers on this device when the on-device model is on and ready: nothing is fetched or previewed', async () => {
+    engine.enabled = true;
+    engine.state = { kind: 'ready', model: 'Qwen2.5-1.5B-Instruct' };
+    engine.answer = vi.fn(async (_q: string, records: { id: string; text: string }[]) => ({
+      answer: 'Amlodipine 10 mg: 1 tablet, morning.',
+      usedRecordIds: [records.find((r) => /Amlodipine/.test(r.text))!.id],
+      model: 'Qwen2.5-1.5B-Instruct', ms: 800,
+    }));
+    const s = make();
+    const ask = vi.spyOn(s.records, 'askAssistant');
+    const preview = vi.spyOn(s.records, 'previewAssistant');
+    await renderAt(s);
+    await askHere('How is Amlodipine taken?');
+    const region = await screen.findByRole('region', { name: 'Assistant' });
+    expect(await within(region).findByText('Amlodipine 10 mg: 1 tablet, morning.')).toBeInTheDocument();
+    expect(within(region).getByText(/Answered by the small model on this device — check the records below/)).toBeInTheDocument();
+    expect(within(region).getByRole('list', { name: 'What the prescriptions say' })).toHaveTextContent('Amlodipine 10 mg');
+    expect(ask).toHaveBeenCalledWith(IDS.ramesh, 'How is Amlodipine taken?', expect.objectContaining({ onDevice: expect.any(Function) }));
+    expect(engine.answer).toHaveBeenCalledTimes(1);
+    expect(preview).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(screen.queryByRole('region', { name: 'What the cloud sees' })).toBeNull();
+    const trace = await steps(region);
+    expect(trace.some((t) => /Privacy router · Where it was answered.*answered on this device: nothing was sent/.test(t))).toBe(true);
+    expect(trace.some((t) => /AI model · On this device: Qwen2\.5-1\.5B-Instruct/.test(t))).toBe(true);
+    expect(trace.at(-1)).toMatch(/Nothing\. The model ran in this browser\./);
+  });
+
+  it('uses the on-device model when it is turned on and downloaded but not loaded yet', async () => {
+    engine.enabled = true;
+    engine.downloaded = true;
+    engine.state = { kind: 'off' };
+    engine.answer = vi.fn(async (_q: string, records: { id: string; text: string }[]) => ({
+      answer: 'Amlodipine 10 mg: 1 tablet, morning.',
+      usedRecordIds: [records.find((r) => /Amlodipine/.test(r.text))!.id],
+      model: 'Qwen2.5-1.5B-Instruct', ms: 900,
+    }));
+    const s = make();
+    const preview = vi.spyOn(s.records, 'previewAssistant');
+    await renderAt(s);
+    await askHere('How is Amlodipine taken?');
+    const region = await screen.findByRole('region', { name: 'Assistant' });
+    expect(await within(region).findByText('Amlodipine 10 mg: 1 tablet, morning.')).toBeInTheDocument();
+    expect(engine.answer).toHaveBeenCalledTimes(1);
+    expect(preview).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('does not present a small model’s answer as a fact when it cites no record', async () => {
+    engine.enabled = true;
+    engine.state = { kind: 'ready', model: 'Qwen2.5-0.5B-Instruct' };
+    engine.answer = async () => ({ answer: 'Take two now.', usedRecordIds: [], model: 'Qwen2.5-0.5B-Instruct', ms: 300 });
+    await renderAt(make());
+    await askHere('How is Amlodipine taken?');
+    const region = await screen.findByRole('region', { name: 'Assistant' });
+    expect(await within(region).findByText(/The on-device model could not find this in the records/)).toBeInTheDocument();
+    expect(region).not.toHaveTextContent('Take two now');
+  });
+
+  it('shows exactly what the cloud sees, masked, and sends only after Send; "Don’t show this again" is remembered', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    withSettings(s, { assistantModel: 'qwen' });
+    const ask = vi.spyOn(s.records, 'askAssistant');
+    await renderAt(s);
+    await askHere('How does Ramesh take Amlodipine?');
+    const preview = await screen.findByRole('region', { name: 'What the cloud sees' });
+    expect(preview).toHaveTextContent('Nothing has been sent yet');
+    expect(preview).toHaveTextContent('the private model on Modal');
+    expect(preview).toHaveTextContent('How does Patient A take Amlodipine?');
+    expect(preview).not.toHaveTextContent('Ramesh');
+    expect(within(preview).getByRole('list', { name: 'Records to send' }).children.length).toBeGreaterThan(0);
+    expect(preview).toHaveTextContent(/Masked on this device: 1 name/);
+    // The trace waits for the family.
+    const region = screen.getByRole('region', { name: 'Assistant' });
+    expect((await steps(region)).at(-1)).toMatch(/What the cloud sees.*Waiting for you/);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(ask).not.toHaveBeenCalled();
+
+    await userEvent.click(within(preview).getByRole('checkbox', { name: /Don’t show this again/ }));
+    await userEvent.click(within(preview).getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+    expect(await within(region).findByRole('list', { name: 'What the prescriptions say' })).toBeInTheDocument();
+    expect(within(region).getByText(/What the cloud saw/)).toBeInTheDocument();
+    expect(localStorage.getItem(PREVIEW_KEYS.records)).toBe('1');
+
+    // Next question: sent straight away, what was sent one tap away.
+    await askHere('How is Metformin taken?');
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('region', { name: 'What the cloud sees' })).toBeNull();
+  });
+
+  it('sends nothing when the family chooses not to, and shows the device’s own search', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    const ask = vi.spyOn(s.records, 'askAssistant');
+    await renderAt(s);
+    await askHere('Latest lipid profile');
+    const preview = await screen.findByRole('region', { name: 'What the cloud sees' });
+    await userEvent.click(within(preview).getByRole('button', { name: 'Don’t send' }));
+    const region = screen.getByRole('region', { name: 'Assistant' });
+    expect(await within(region).findByText(/Not sent\./)).toBeInTheDocument();
+    expect(within(region).getAllByRole('link', { name: /Lipid profile/ }).length).toBeGreaterThan(0);
+    expect((await steps(region)).at(-1)).toMatch(/Nothing\./);
+    expect(ask).not.toHaveBeenCalled();
+    await userEvent.click(within(region).getByRole('button', { name: 'Review and send' }));
+    expect(await screen.findByRole('region', { name: 'What the cloud sees' })).toBeInTheDocument();
+  });
+
+  it('opens “How this answer was found” from the start', async () => {
+    await renderAt(make());
+    await askHere('Latest lipid profile');
+    const list = await screen.findByRole('list', { name: 'Steps that ran' });
+    expect(list.closest('details')).toHaveAttribute('open');
+    expect(list).toBeVisible();
+  });
+});
+
+describe('Ask: general questions', () => {
+  it('without Gemini, answers from the library, and says so', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    const general = vi.spyOn(s.records, 'askGeneral');
+    await renderAt(s);
+    await askHere('What is HbA1c?');
+    expect(await screen.findByRole('region', { name: 'General information' })).toHaveTextContent('HbA1c');
+    const trace = await steps(screen.getByRole('region', { name: 'Answer' }));
+    expect(trace.some((t) => /Gemini isn’t set up here, so it was answered from the library bundled with the app/.test(t))).toBe(true);
+    expect(general).not.toHaveBeenCalled();
+  });
+
+  it('without Gemini or a library card, says general questions are not available here', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    await renderAt(s);
+    await askHere('What causes high blood pressure?');
+    expect(await screen.findByText(GENERAL_UNAVAILABLE)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Assistant' })).toBeNull();
+  });
+
+  it('with Gemini, previews only the masked question, then sends it with no records', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    withSettings(s, { generalAvailable: true });
+    const general = vi.spyOn(s.records, 'askGeneral');
+    const records = vi.spyOn(s.records, 'askAssistant');
+    await renderAt(s);
+    await askHere('What causes high blood pressure? Reply to Anjali Iyer, anjali@example.com, 98400 12345');
+    const preview = await screen.findByRole('region', { name: 'What the cloud sees' });
+    expect(preview).toHaveTextContent('Gemini');
+    expect(preview).toHaveTextContent('No records go with it.');
+    expect(preview).not.toHaveTextContent(/Anjali|Iyer|example\.com|98400/);
+    expect(preview).toHaveTextContent('Caregiver A');
+    expect(general).not.toHaveBeenCalled();
+    await userEvent.click(within(preview).getByRole('button', { name: 'Send' }));
+    const region = await screen.findByRole('region', { name: 'General answer' });
+    expect(await within(region).findByText(/General information about your question/)).toBeInTheDocument();
+    expect(general).toHaveBeenCalledTimes(1);
+    expect(records).not.toHaveBeenCalled();
+    const trace = await steps(region);
+    expect(trace.some((t) => /only the masked question went to Gemini, with no records/.test(t))).toBe(true);
+    expect(trace.at(-1)).toMatch(/Only the masked question went to Gemini\. No records\./);
+  });
+
+  it('falls back to the library when the server says Gemini is off', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    localStorage.setItem(PREVIEW_KEYS.general, '1');
+    withSettings(s, { generalAvailable: true });
+    vi.spyOn(s.records, 'askGeneral').mockRejectedValue(new ServiceError('not_configured', 'General health questions are not set up on this server.'));
+    await renderAt(s);
+    await askHere('What is HbA1c?');
+    const region = await screen.findByRole('region', { name: 'General answer' });
+    expect(await within(region).findByText(/^Gemini isn’t set up on this server\./)).toBeInTheDocument();
+    expect(within(region).getByRole('region', { name: 'General information' })).toHaveTextContent('HbA1c');
+  });
+});
+
+describe('Ask: emergency numbers', () => {
+  it('shows 911 beside 112 and 108 in the emergency panel and on the emergency card', async () => {
+    await renderAt(make());
+    await askHere('I cant breathe');
+    const panel = await screen.findByRole('alert');
+    expect(panel).toHaveTextContent('Call 112 for emergency help or 108 for an ambulance in India, or 911 in the US.');
+    expect(within(panel).getByRole('link', { name: 'Call 911 (US)' })).toHaveAttribute('href', 'tel:911');
+    expect(within(panel).getByRole('link', { name: 'Call 112' })).toHaveAttribute('href', 'tel:112');
+    expect(within(panel).getByRole('link', { name: 'Call 108 for an ambulance' })).toHaveAttribute('href', 'tel:108');
+    document.body.innerHTML = '';
+    await renderAt(make(), '/passport/emergency');
+    const numbers = await screen.findByRole('list', { name: 'Emergency numbers' });
+    expect(within(numbers).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['tel:112', 'tel:108', 'tel:911']);
+  });
+});
+
+describe('Ask: a slow first answer', () => {
+  it('keeps the question and the pending answer past a minute, with a calm notice and the time so far', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    localStorage.setItem(PREVIEW_KEYS.records, '1');
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    withSettings(s, { assistantModel: 'qwen' });
+    let reply!: (a: AssistantAnswer) => void;
+    const ask = vi.spyOn(s.records, 'askAssistant').mockImplementation(() => new Promise((resolve) => { reply = resolve; }));
+    await renderAt(s);
+    await askHere('How is Amlodipine taken?', user);
+    const region = await screen.findByRole('region', { name: 'Assistant' });
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+
+    await act(async () => { vi.advanceTimersByTime(3 * 60_000); });
+    const notice = await within(region).findByRole('status');
+    expect(notice).toHaveTextContent(ASSISTANT_STARTING);
+    expect(notice).toHaveTextContent(/Waiting for 3:0\d/);
+
+    // Typing a follow-up three minutes later used to end the conversation and drop the answer.
+    await user.type(screen.getByRole('searchbox'), 'and at night?');
+    expect(screen.getByRole('region', { name: 'Assistant' })).toBe(region);
+    expect(screen.getAllByText('How is Amlodipine taken?').length).toBeGreaterThan(0);
+    expect(screen.getByRole('searchbox')).toHaveValue('and at night?');
+
+    await act(async () => reply({ question: 'How is Amlodipine taken?', text: 'The slow first answer.', withheld: false, quotes: [], documents: [], duplicates: [], closing: '' }));
+    expect(await within(region).findByText('The slow first answer.')).toBeInTheDocument();
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+});

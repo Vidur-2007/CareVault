@@ -10,7 +10,7 @@
 //                      (then it reads with the cloud engine, every field needing verification);
 //     'verification'   every routine write that takes values from a document rejects with
 //                      'verification_required';
-//     'assistant'      records.askAssistant rejects with 'network'.
+//     'assistant'      records.askAssistant and records.askGeneral reject with 'network'.
 // - "Today" is todayFor(profileId, device date): the sample profiles stay on 14 Nov 2026.
 // Reading scenarios are chosen by file name: see ./reading.ts.
 import { activityEntry, addActivity, type ActivityEntry, type ActivityInput } from '../../../contract/activity';
@@ -21,7 +21,8 @@ import type { CareVaultServices } from '../../../contract/services';
 import { SAMPLE_DOCUMENT_FILES, SAMPLE_TODAY } from '../../../contract/fixtures/sampleCase';
 import { todayFor } from '../../../contract/today';
 import { cleanSchedule, describeSchedule } from '../../../contract/schedule';
-import { assembleAnswer, buildChunks, medicinesNamed, pickChunks } from '../../../contract/assistant';
+import { answerOnDevice, assembleAnswer, buildChunks, generalAnswerFrom, medicinesNamed, pickChunks } from '../../../contract/assistant';
+import { deidentify, maskGeneralQuestion, type AskIdentity } from '../../../contract/askMask';
 import { withLabValues } from '../../../contract/askLabs';
 import { generalAnswer, withLibrary } from '../../../contract/askLibrary';
 import { applyLabDecision, labFromInput, labOrder, mergeReadResults, parseLabLines } from '../../../contract/labs';
@@ -150,6 +151,46 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
   const logActivity = (input: ActivityInput) => {
     activity = addActivity(activity, activityEntry(input, ctx.newId(), ctx.now()));
     notify();
+  };
+
+  // ---------- Ask: the records the assistant reads, and who is masked ----------
+  const askText = (question: unknown) => {
+    const text = typeof question === 'string' ? question.trim().replace(/\s+/g, ' ') : '';
+    if (!text) throw new T.ServiceError('unknown', 'Please type a question.');
+    if (text.length > 500) throw new T.ServiceError('unknown', 'Please keep the question under 500 characters.');
+    return text;
+  };
+  const identityOf = (profileId: T.ID): AskIdentity => {
+    const profile = getProfile(ctx, profileId);
+    return {
+      name: profile.name,
+      caregiverName: profile.caregiverName,
+      birthYear: profile.birthYear,
+      emergencyContact: profile.emergencyContact,
+      otherNames: state.profiles.filter((p) => p.id !== profileId).map((p) => p.name),
+      facilities: ownDocuments(ctx, profileId).map((d) => d.facility ?? '').filter(Boolean),
+      prescribers: state.prescribers.filter((p) => p.profileId === profileId).map((p) => p.name),
+    };
+  };
+  const assistantPlan = (profileId: T.ID, question: unknown, consent: boolean) => {
+    getProfile(ctx, profileId);
+    const text = askText(question);
+    if (consent && !state.settings.assistantAllowed) throw new T.ServiceError('cloud_consent_required', 'Turn on the assistant first. It sends records to the server to answer.');
+    const documents = ownDocuments(ctx, profileId);
+    const own = new Set(documents.map((d) => d.id));
+    const routine = state.routine.filter((m) => m.profileId === profileId);
+    const data = {
+      routine, documents,
+      events: state.events.filter((e) => e.profileId === profileId),
+      lines: state.lines.filter((l) => own.has(l.documentId)),
+      prescribers: state.prescribers.filter((p) => p.profileId === profileId),
+      labs: state.labResults.filter((r) => r.profileId === profileId),
+      health: state.health.filter((h) => h.profileId === profileId),
+    };
+    const sent = pickChunks(text, buildChunks(data));
+    if (sent.length === 0) throw new T.ServiceError('not_found', 'There are no records to answer from yet.');
+    const duplicates = ingredientTotals(ctx, profileId).map((t) => ({ ingredient: t.ingredient, medicines: routine.filter((m) => t.parts.some((p) => p.medicineId === m.id)) }));
+    return { text, data, sent, duplicates };
   };
 
   // ---------- lookups ----------
@@ -691,36 +732,53 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
           new Map(state.documents.filter((d) => ownDocs.has(d.id)).map((d) => [d.id, d.title])),
         ), question, libraryCtx);
       }),
-      // No model in the mock: a fixed answer quoting the medicines the question names.
-      askAssistant: (profileId, question) => read('records', () => {
-        getProfile(ctx, profileId);
-        const text = question.trim().replace(/\s+/g, ' ');
-        if (!text) throw new T.ServiceError('unknown', 'Please type a question.');
-        if (!state.settings.assistantAllowed) throw new T.ServiceError('cloud_consent_required', 'Turn on the assistant first. It sends records to the server to answer.');
-        const documents = ownDocuments(ctx, profileId);
-        const own = new Set(documents.map((d) => d.id));
-        const routine = state.routine.filter((m) => m.profileId === profileId);
-        const data = {
-          routine, documents,
-          events: state.events.filter((e) => e.profileId === profileId),
-          lines: state.lines.filter((l) => own.has(l.documentId)),
-          prescribers: state.prescribers.filter((p) => p.profileId === profileId),
-          labs: state.labResults.filter((r) => r.profileId === profileId),
-          health: state.health.filter((h) => h.profileId === profileId),
-        };
-        const sent = pickChunks(text, buildChunks(data));
+      // No model in the mock: a fixed answer quoting the medicines the question names. The records
+      // are chosen and masked exactly as the real services do (contract/assistant.ts, askMask.ts).
+      askAssistant: (profileId, question, options) => read('records', async () => {
+        const plan = assistantPlan(profileId, question, !options?.onDevice);
+        if (options?.onDevice) {
+          return answerOnDevice({ question: plan.text, sent: plan.sent, data: plan.data, duplicates: plan.duplicates, onDevice: options.onDevice });
+        }
+        const guard = deidentify(plan.text, plan.sent, identityOf(profileId));
         if (on('assistant')) {
-          logActivity({ kind: 'ask', profileId, count: sent.length, model: 'gemini', ok: false });
+          logActivity({ kind: 'ask', profileId, count: plan.sent.length, model: 'gemini', ok: false });
           throw new T.ServiceError('network', 'The assistant could not be reached. Check the connection and try again.');
         }
-        logActivity({ kind: 'ask', profileId, count: sent.length, model: 'gemini', ok: true });
-        const named = medicinesNamed(text, routine);
-        const used = sent.filter((c) => c.medicineId !== null && named.some((m) => m.id === c.medicineId) && c.id.startsWith('m'));
+        logActivity({ kind: 'ask', profileId, count: plan.sent.length, model: 'gemini', ok: true });
+        const named = medicinesNamed(plan.text, plan.data.routine);
+        const used = plan.sent.filter((c) => c.medicineId !== null && named.some((m) => m.id === c.medicineId) && c.id.startsWith('m'));
         const answer = named.length === 0
           ? 'The records do not say.'
           : named.map((m) => `${m.productName}: the record says "${m.instruction || 'no instruction'}".`).join(' ');
-        const totals = ingredientTotals(ctx, profileId).map((t) => ({ ingredient: t.ingredient, medicines: routine.filter((m) => t.parts.some((p) => p.medicineId === m.id)) }));
-        return assembleAnswer({ question: text, reply: { answer, usedRecordIds: used.map((c) => c.id) }, sent, data, duplicates: totals });
+        return {
+          ...assembleAnswer({ question: plan.text, reply: { answer, usedRecordIds: used.map((c) => c.id) }, sent: plan.sent, data: plan.data, duplicates: plan.duplicates }),
+          masked: guard.masked,
+          answeredBy: { where: 'server' as const, model: null, ms: null },
+        };
+      }),
+      previewAssistant: (profileId, question) => read('records', () => {
+        const plan = assistantPlan(profileId, question, false);
+        const guard = deidentify(plan.text, plan.sent, identityOf(profileId));
+        return { to: 'records' as const, question: guard.question, records: guard.records.map((r) => ({ id: r.id, text: r.text })), masked: guard.masked };
+      }),
+      // No general model in the mock (settings.get().generalAvailable is false), but when a test
+      // turns it on: a fixed general answer, with the question masked as the real services do.
+      askGeneral: (profileId, question) => read('records', () => {
+        getProfile(ctx, profileId);
+        const text = askText(question);
+        if (!state.settings.assistantAllowed) throw new T.ServiceError('cloud_consent_required', 'Turn on AI first. It sends the question, masked, to the server to answer.');
+        const guard = maskGeneralQuestion(text, identityOf(profileId));
+        if (on('assistant')) {
+          logActivity({ kind: 'ask', profileId, count: 0, model: 'gemini', ok: false });
+          throw new T.ServiceError('network', 'The assistant could not be reached. Check the connection and try again.');
+        }
+        logActivity({ kind: 'ask', profileId, count: 0, model: 'gemini', ok: true });
+        return generalAnswerFrom(text, { answer: `General information about your question: "${guard.question}".`, sources: ['MedlinePlus'] }, guard);
+      }),
+      previewGeneral: (profileId, question) => read('records', () => {
+        getProfile(ctx, profileId);
+        const guard = maskGeneralQuestion(askText(question), identityOf(profileId));
+        return { to: 'general' as const, question: guard.question, records: [], masked: guard.masked };
       }),
     },
 
@@ -926,6 +984,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
     settings: {
       get: () => read('settings', () => ({
         ...state.settings, assistantAvailable: true, cloudReadingAvailable: true, assistantModel: 'gemini' as const, aiSignInNeeded: false, shareOpenOnce: true,
+        generalAvailable: false, assistantBackup: false,
       })),
       signInAi: async () => {},
       signOutAi: async () => {},

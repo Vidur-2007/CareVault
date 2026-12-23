@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { EmergencyNumbers } from '../components/EmergencyNumbers';
 import { Field } from '../components/Field';
 import { Logo } from '../components/Logo';
 import { useAppLock, useProfile, useToast } from '../hooks/useContexts';
@@ -131,6 +132,10 @@ function EmergencyOnLock() {
         <div className="col-span-2 rounded-panel bg-red-tint px-3 py-2">
           <dt className="text-secondary font-semibold text-red-ink">Allergies</dt>
           <dd className="font-semibold text-ink">{allergies}</dd>
+        </div>
+        <div className="col-span-2">
+          <dt className="text-secondary font-semibold text-ink-3">Emergency numbers</dt>
+          <dd><EmergencyNumbers /></dd>
         </div>
       </dl>
       <p className="mt-3 text-secondary text-ink-3">Shown while the app is locked, so it can be read in an emergency. It can be hidden in Settings.</p>

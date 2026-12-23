@@ -1,12 +1,43 @@
-// Client for POST /api/ask. Called only after the user agreed to send records to the assistant,
-// with the records the device chose (contract/assistant.ts pickChunks).
+// Client for POST /api/ask and POST /api/ask/general. Called only after the user agreed to use AI
+// (and saw what is sent): /api/ask with the records the device chose (contract/assistant.ts
+// pickChunks), /api/ask/general with the masked question alone, never a record.
 import type { AskChunk } from '../../../contract/assistant';
+import { parseServerRoute, type ServerRoute } from '../../../contract/askCloud';
 import { ServiceError } from '../../../contract/types';
 import { callApi, errorFor } from '../http';
 
 export interface AssistantReply {
   answer: string;
   usedRecordIds: string[];
+  /** Which model answered and each try, when the server says (newer servers only). */
+  route?: ServerRoute;
+}
+
+export interface GeneralReply {
+  answer: string;
+  sources: string[];
+  route?: ServerRoute;
+}
+
+/** The server turned this off: no general model. Ask falls back to the bundled library. */
+export const GENERAL_OFF = 'General health questions are not set up on this server.';
+
+async function signInProblem(response: Response, signedOut?: () => void): Promise<ServiceError> {
+  const body = (await response.json().catch(() => null)) as { reason?: unknown } | null;
+  if (body?.reason === 'sign_in') {
+    signedOut?.();
+    return new ServiceError('not_configured', 'Enter the AI access code again to use AI.');
+  }
+  return new ServiceError('not_configured', 'The assistant is temporarily unavailable.');
+}
+
+async function readJson(response: Response): Promise<Record<string, unknown> | null> {
+  try {
+    const body: unknown = await response.json();
+    return body && typeof body === 'object' ? (body as Record<string, unknown>) : null;
+  } catch {
+    throw new ServiceError('unknown', 'The assistant returned something unreadable.');
+  }
 }
 
 /** signedOut: called when the server asks for its AI access code again (the sign-in ran out). */
@@ -17,22 +48,35 @@ export async function askInServer(question: string, records: readonly AskChunk[]
     body: JSON.stringify({ question, records: records.map((r) => ({ id: r.id, text: r.text })) }),
   });
   if (response.status === 503) throw new ServiceError('not_configured', 'The assistant is not set up on this server yet.');
-  if (response.status === 401) {
-    const body = (await response.json().catch(() => null)) as { reason?: unknown } | null;
-    if (body?.reason === 'sign_in') {
-      signedOut?.();
-      throw new ServiceError('not_configured', 'Enter the AI access code again to use AI.');
-    }
-    throw new ServiceError('not_configured', 'The assistant is temporarily unavailable.');
-  }
+  if (response.status === 401) throw await signInProblem(response, signedOut);
   if (!response.ok) throw errorFor(response, 'assistant');
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    throw new ServiceError('unknown', 'The assistant returned something unreadable.');
-  }
-  const b = body as Partial<AssistantReply> | null;
+  const b = await readJson(response);
   if (!b || typeof b.answer !== 'string' || !Array.isArray(b.usedRecordIds)) throw new ServiceError('unknown', 'The assistant returned something unreadable.');
-  return { answer: b.answer, usedRecordIds: b.usedRecordIds.filter((id): id is string => typeof id === 'string') };
+  const route = parseServerRoute(b.route);
+  return {
+    answer: b.answer,
+    usedRecordIds: b.usedRecordIds.filter((id): id is string => typeof id === 'string'),
+    ...(route ? { route } : {}),
+  };
+}
+
+/** A general health question, masked by the caller. The server rejects any record sent with it. */
+export async function askGeneralInServer(question: string, fetcher: typeof fetch, signedOut?: () => void): Promise<GeneralReply> {
+  const response = await callApi(fetcher, '/api/ask/general', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ question }),
+  });
+  // 503 general_off, and 404 from an older server without the route: no general model here.
+  if (response.status === 503 || response.status === 404) throw new ServiceError('not_configured', GENERAL_OFF);
+  if (response.status === 401) throw await signInProblem(response, signedOut);
+  if (!response.ok) throw errorFor(response, 'assistant');
+  const b = await readJson(response);
+  if (!b || typeof b.answer !== 'string') throw new ServiceError('unknown', 'The assistant returned something unreadable.');
+  const route = parseServerRoute(b.route);
+  return {
+    answer: b.answer,
+    sources: (Array.isArray(b.sources) ? b.sources : []).filter((s): s is string => typeof s === 'string' && s.trim() !== '').map((s) => s.trim().slice(0, 300)).slice(0, 8),
+    ...(route ? { route } : {}),
+  };
 }

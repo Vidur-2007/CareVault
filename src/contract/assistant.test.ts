@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assembleAnswer, buildChunks, medicinesNamed, pickChunks, readsAsAdvice, type AskData } from './assistant';
+import { assembleAnswer, buildChunks, medicinesNamed, pickChunks, readsAsAdvice, type AskData, groundedLocally, LOCAL_BUDGET, localRecords, recordsDoNotSay } from './assistant';
 import { IDS, sampleCase } from './fixtures/sampleCase';
 
 const ramesh = <R extends { profileId: string | null }>(rows: readonly R[]) => rows.filter((r) => r.profileId === IDS.ramesh);
@@ -131,5 +131,29 @@ describe('links in the model\'s words', () => {
     expect(withoutLinks('See https://a.example/x?y=1, www.b.in and c.example/share/9#k.')).toBe(`See ${LINK_REMOVED}, ${LINK_REMOVED} and ${LINK_REMOVED}.`);
     const plain = 'HbA1c 7.2 %, LDL 112 mg/dL, BP 120/80, 1.5 mg/kg, Dolo 650 1-0-1, e.g. at night.';
     expect(withoutLinks(plain)).toBe(plain);
+  });
+});
+
+describe('the small model on this device', () => {
+  const c = (id: string, text: string, always = false) => ({ id, text, medicineId: null, documentId: null, always });
+  const sent = [c('m1', 'Medicine reported as taken: Telma 40.', true), c('a1', 'Allergy: sulfa drugs.', true), c('d1', 'Prescription "Amlodipine", Dr. Rao.'), c('d2', 'x'.repeat(5000)), c('d3', 'y'.repeat(5000))];
+
+  it('gets the records that mention the question first, whole, within its budget', () => {
+    const out = localRecords('How is Amlodipine taken?', sent);
+    expect(out.map((r) => r.id)).toEqual(['d1', 'm1', 'a1', 'd2']);
+    expect(out.reduce((n, r) => n + r.text.length, 0)).toBeLessThanOrEqual(LOCAL_BUDGET);
+  });
+
+  it('does not ask the model a yes/no question about an allergy or condition no record mentions', () => {
+    expect(recordsDoNotSay('Is he allergic to penicillin?', sent)).toBe(true);
+    expect(recordsDoNotSay('Is he allergic to sulfa?', sent)).toBe(false);
+    expect(recordsDoNotSay('Does he have asthma?', sent)).toBe(true);
+    expect(recordsDoNotSay('How is Amlodipine taken?', sent)).toBe(false);
+  });
+
+  it('counts an answer as found in the records only when it cites one that mentions the question', () => {
+    expect(groundedLocally('How is Amlodipine taken?', ['d1'], sent)).toBe(true);
+    expect(groundedLocally('How is Amlodipine taken?', [], sent)).toBe(false);
+    expect(groundedLocally('How is Amlodipine taken?', ['a1'], sent)).toBe(false);
   });
 });

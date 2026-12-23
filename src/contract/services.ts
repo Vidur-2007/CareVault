@@ -3,6 +3,7 @@
 // through docs/contract-requests-<side>.md. The v1 contract is in ./legacy until the merge checkpoint.
 
 import type { ActivityEntry } from './activity';
+import type { AssistantOptions, CloudPreview, GeneralAnswer } from './askCloud';
 import type * as T from './types';
 
 export interface CareVaultServices {
@@ -123,7 +124,18 @@ export interface CareVaultServices {
     // Answers from this profile's own records with the server's language model. Rejects with
     // 'cloud_consent_required' until settings.setAssistantAllowed(true), 'not_configured' when the
     // server cannot provide AI access, and 'network' when it cannot be reached.
-    askAssistant(profileId: T.ID, question: string): Promise<T.AssistantAnswer>;
+    // options.onDevice: answered by the model in this browser instead; nothing is sent and no
+    // consent is needed (contract/askCloud.ts).
+    askAssistant(profileId: T.ID, question: string, options?: AssistantOptions): Promise<T.AssistantAnswer>;
+    // Exactly what askAssistant would send to the server, masked: nothing is sent. 'not_found'
+    // when there are no records to send.
+    previewAssistant(profileId: T.ID, question: string): Promise<CloudPreview>;
+    // A general health question (about a condition, test or medicine in general) to the server's
+    // general model (Gemini): only the question, masked with this profile's names, never a record.
+    // 'cloud_consent_required' until AI is allowed; 'not_configured' when the server has no
+    // general model (settings.get().generalAvailable); 'network' when it cannot be reached.
+    askGeneral(profileId: T.ID, question: string): Promise<GeneralAnswer>;
+    previewGeneral(profileId: T.ID, question: string): Promise<CloudPreview>;
   };
 
   visits: {
@@ -183,6 +195,9 @@ export interface CareVaultServices {
       cloudReadingAllowed: boolean; assistantAllowed: boolean; cloudCodeSaved: boolean; lastBackupAt: T.ISODateTime | null;
       assistantAvailable: boolean; cloudReadingAvailable: boolean;
       assistantModel: 'gemini' | 'qwen' | null; aiSignInNeeded: boolean;
+      // generalAvailable: the server answers general health questions (Gemini, question only).
+      // assistantBackup: the private model has a backup endpoint for when the first is slow.
+      generalAvailable: boolean; assistantBackup: boolean;
       // The server can make links that open only once, and says when a link was opened.
       shareOpenOnce: boolean;
     }>;
