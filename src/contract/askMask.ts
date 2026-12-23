@@ -66,6 +66,8 @@ export interface DeidentifyOptions {
 
 export const PATIENT = 'Patient A';
 export const CAREGIVER = 'Caregiver A';
+/** The emergency contact, when the contact names someone other than the person and the caregiver. */
+export const CONTACT = 'Contact A';
 export const REMOVED = {
   birth: '[date of birth removed]',
   phone: '[phone removed]',
@@ -75,6 +77,32 @@ export const REMOVED = {
   contact: '[contact removed]',
   relative: '[relative removed]',
 } as const;
+
+// Words in an emergency contact that say who the person is to them, not their name.
+const CONTACT_WORDS = new Set(['son', 'daughter', 'wife', 'husband', 'brother', 'sister', 'father', 'mother', 'uncle', 'aunt', 'nephew', 'niece',
+  'cousin', 'grandson', 'granddaughter', 'friend', 'neighbour', 'neighbor', 'relative', 'caregiver', 'carer', 'guardian', 'in', 'law', 'and',
+  'or', 'of', 'the', 'call', 'phone', 'mobile', 'mob', 'ph', 'tel', 'cell', 'whatsapp', 'contact', 'emergency', 'home', 'office', 'work', 'no']);
+
+/**
+ * The name in an emergency contact as people write it ("Anjali Iyer, +91 90000 00000",
+ * "Ravi (son) 98400 12345"): the words before the number, without the relation. '' when none.
+ */
+export function contactName(contact: string | null | undefined): string {
+  const words = (contact ?? '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, ' ')
+    .split(/[^\p{L}'’.-]+/u)
+    .map((w) => w.replace(/^[.'’-]+|[.'’-]+$/g, ''))
+    .filter((w) => w.length > 0 && !CONTACT_WORDS.has(w.toLowerCase()) && !TITLES.has(w.toLowerCase()));
+  const name = words.join(' ');
+  return name.replace(/[^\p{L}]/gu, '').length >= 3 ? name : '';
+}
+
+/** The names of the other people on this device, their caregivers and emergency contacts, once each. */
+export function otherPeople(profiles: readonly { name: string; caregiverName?: string | null; emergencyContact?: string | null }[]): string[] {
+  const names = profiles.flatMap((p) => [p.name, p.caregiverName ?? '', contactName(p.emergencyContact)]).map((n) => n.trim()).filter(Boolean);
+  return [...new Map(names.map((n) => [n.toLowerCase(), n])).values()];
+}
 
 // The server takes at most these (server/ask.ts); a replacement may be a little longer than the text.
 const MAX_QUESTION = 500;
@@ -281,7 +309,7 @@ const ACRONYM_HOSPITAL_RES: RegExp[] = [
 // Anyone else named with a title: "Mr. Sharma", "Smt. Radha Krishnan". The title stays.
 // In capitals MR and MS need the full stop: "MR" and "MS" alone are mitral regurgitation and stenosis.
 const PERSON_TITLE = String.raw`(?:(?:Mr|Mrs|Ms|Mx|Miss|Smt|Shri|Sri|Shrimati|Kumari|Kum|Master|Baby|MRS|SMT|SHRI)\.?|(?:MR|MS)\.)`;
-const NOT_A_NAME = String.raw`(?:Patient A|Caregiver A|Family member|Hospital \d|City \d|Doctor \d|Person \d|The|A|An|And|Or|Of|Health|Check|Checkup|Package|Plan|Card|Food|Formula|Powder|Oil|Lotion|Cream|Soap|Shampoo|Wipes|Aspirin|Dose|Doses|Any|One|Lanka|Self|Same|Nil|None|Ambulance|Police|Relatives?|Family|Friends?|Neighbou?rs?|Staff|Husband|Wife|Son|Daughter|Male|Female|Unknown|NA|N\/A)(?![\p{L}])`;
+const NOT_A_NAME = String.raw`(?:Patient A|Caregiver A|Contact A|Family member|Hospital \d|City \d|Doctor \d|Person \d|The|A|An|And|Or|Of|Health|Check|Checkup|Package|Plan|Card|Food|Formula|Powder|Oil|Lotion|Cream|Soap|Shampoo|Wipes|Aspirin|Dose|Doses|Any|One|Lanka|Self|Same|Nil|None|Ambulance|Police|Relatives?|Family|Friends?|Neighbou?rs?|Staff|Husband|Wife|Son|Daughter|Male|Female|Unknown|NA|N\/A)(?![\p{L}])`;
 const NAME_WORDS = String.raw`(?!${NOT_A_NAME})[A-Z][\p{L}'’-]+(?:[ \t]+(?!${NOT_A_NAME})[A-Z][\p{L}'’-]+){0,2}`;
 const TITLED_PERSON_RE = new RegExp(String.raw`(?<![\p{L}])(${PERSON_TITLE}[ \t]+)(${NAME_WORDS})`, 'gu');
 // A name in a field for one: "Witness: Sunita Reddy", "Attendant - Ravi", "Referred by Ravi Kumar".
@@ -289,7 +317,7 @@ const TITLED_PERSON_RE = new RegExp(String.raw`(?<![\p{L}])(${PERSON_TITLE}[ \t]
 const PERSON_FIELD = anyCase('(?:witness|informant|attendant|guardian|nominee|next of kin|contact person|patient name|pt\\.? name)');
 const PERSON_FIELD_RE = new RegExp(String.raw`((?:(?:\b${PERSON_FIELD}|(?<=^|[\n|;][ \t]*)${anyCase('name')})[ \t]*[:\-][ \t]*|\b${anyCase('(?:referred|accompanied|brought|escorted)')}[ \t]+${anyCase('by')}[ \t]+)(?:${PERSON_TITLE}[ \t]+)?)(${NAME_WORDS})`, 'gu');
 
-const PLACEHOLDER_RE = /\b(?:Patient A|Caregiver A|Family member \d+|Hospital \d+|City \d+|Doctor \d+|Person \d+)\b/g;
+const PLACEHOLDER_RE = /\b(?:Patient A|Caregiver A|Contact A|Family member \d+|Hospital \d+|City \d+|Doctor \d+|Person \d+)\b/g;
 
 /**
  * The question and records as they go to the model, and the function that puts names back.
@@ -324,7 +352,15 @@ export function deidentify(question: string, records: readonly AskChunk[], who: 
   const people: { name: string; as: string }[] = [];
   if (who.name.trim()) people.push({ name: who.name.trim(), as: PATIENT });
   if (who.caregiverName?.trim()) people.push({ name: who.caregiverName.trim(), as: CAREGIVER });
-  (who.otherNames ?? []).map((n) => n.trim()).filter(Boolean).forEach((name, i) => people.push({ name, as: `Family member ${i + 1}` }));
+  // Each other name once, and not again when it is the person's or the caregiver's (one caregiver
+  // often looks after two parents).
+  const others = (who.otherNames ?? []).map((n) => n.trim()).filter(Boolean)
+    .filter((name, i, all) => all.findIndex((n) => n.toLowerCase() === name.toLowerCase()) === i && !people.some((p) => p.name.toLowerCase() === name.toLowerCase()));
+  others.forEach((name, i) => people.push({ name, as: `Family member ${i + 1}` }));
+  // The emergency contact's name, when it is not already one of the names above: the whole contact
+  // is removed where it is written out, but the name alone ("Ravi called") is a name too.
+  const contactPerson = contactName(who.emergencyContact);
+  if (contactPerson && !people.some((p) => exact(contactPerson).test(p.name))) people.push({ name: contactPerson, as: CONTACT });
   for (const p of people) if (!back.has(p.as)) back.set(p.as, p.name);
   const knownPlaces = [...new Set((who.facilities ?? []).map((f) => f.trim()).filter((f) => f.length >= 3))].sort((a, b) => b.length - a.length);
   const doctors = [...new Set((who.prescribers ?? []).map((d) => d.trim()).filter(Boolean))].sort((a, b) => b.length - a.length);

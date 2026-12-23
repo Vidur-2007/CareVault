@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deidentify, maskedText, maskGeneralQuestion, REMOVED, type AskIdentity } from './askMask';
+import { contactName, deidentify, maskedText, maskGeneralQuestion, otherPeople, REMOVED, type AskIdentity } from './askMask';
 
 const WHO: AskIdentity = {
   name: 'Ramesh Iyer',
@@ -50,5 +50,40 @@ describe('a general question for Gemini', () => {
 
   it('masks a doctor it does not know by the Dr. pattern', () => {
     expect(maskGeneralQuestion('Dr. Suresh Menon said statins. What are they?', WHO).question).toBe('Doctor 1 said statins. What are they?');
+  });
+});
+
+describe('the emergency contact and the other people around them', () => {
+  const who: AskIdentity = {
+    name: 'Ramesh Iyer',
+    caregiverName: 'Anjali Iyer',
+    emergencyContact: 'Ravi Iyer (son), +91 98400 12345',
+    otherNames: otherPeople([{ name: 'Lakshmi Iyer', caregiverName: 'Anjali Iyer', emergencyContact: 'Mrs. Meena Rao, neighbour, 044 2811 2233' }]),
+    prescribers: [],
+  };
+
+  it('reads the name in a contact as people write it', () => {
+    expect(contactName('Anjali Iyer, +91 90000 00000')).toBe('Anjali Iyer');
+    expect(contactName('Ravi (son) 98400 12345')).toBe('Ravi');
+    expect(contactName('Son Ravi - 9840012345')).toBe('Ravi');
+    expect(contactName('Mrs. Meena Rao, neighbour, 044 2811 2233')).toBe('Meena Rao');
+    expect(contactName('9840012345')).toBe('');
+    expect(contactName(null)).toBe('');
+  });
+
+  it('masks the contact’s name on its own, in the question and the records, and puts it back', () => {
+    const out = deidentify('Ravi called about the reports. Did Meena bring them?', [
+      { id: 'n1', text: 'Escort: Ravi Iyer. Brought by Meena Rao, neighbour of Lakshmi.', medicineId: null, documentId: null, always: false },
+    ], who);
+    const sent = JSON.stringify([out.question, out.records]);
+    expect(sent).not.toMatch(/Ravi|Meena|Lakshmi|Rao/);
+    expect(out.question).toBe('Contact A called about the reports. Did Family member 2 bring them?');
+    expect(out.restore('Contact A called.')).toBe('Ravi Iyer called.');
+  });
+
+  it('a caregiver shared by two people is the caregiver, not another family member', () => {
+    expect(who.otherNames).toEqual(['Lakshmi Iyer', 'Anjali Iyer', 'Meena Rao']);
+    const out = deidentify('Anjali and Lakshmi', [], who);
+    expect(out.question).toBe('Caregiver A and Family member 1');
   });
 });

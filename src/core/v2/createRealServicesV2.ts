@@ -57,7 +57,7 @@ import { buildPassport, planSnapshot } from './rules/passport';
 import { ACTIVITY_KEY, activityEntry, addActivity, readActivity, type ActivityInput } from '../../contract/activity';
 import { answerOnDevice, assembleAnswer, buildChunks, generalAnswerFrom, isRecordLookup, MAX_CHUNKS, namedMedicinesAnswer, pickChunks } from '../../contract/assistant';
 import { askGeneralInServer, askInServer } from './ask/client';
-import { deidentify, maskGeneralQuestion, type AskIdentity } from './ask/deidentify';
+import { deidentify, maskGeneralQuestion, otherPeople, type AskIdentity } from './ask/deidentify';
 import { callApi, errorFor } from './http';
 
 import { newestFirst, searchRecords } from './rules/search';
@@ -512,7 +512,8 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       caregiverName: profile.caregiverName,
       birthYear: profile.birthYear,
       emergencyContact: profile.emergencyContact,
-      otherNames: (await repos.profiles.all()).filter((p) => p.id !== profileId).map((p) => p.name),
+      // The other people on this device, with their caregivers and emergency contacts.
+      otherNames: otherPeople((await repos.profiles.all()).filter((p) => p.id !== profileId)),
       facilities: (documents ?? await ownDocuments(profileId)).map((d) => d.facility ?? '').filter(Boolean),
       prescribers: (prescribers ?? await repos.prescribers.byProfile(profileId)).map((p) => p.name),
     };

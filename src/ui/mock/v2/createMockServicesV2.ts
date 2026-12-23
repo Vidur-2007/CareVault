@@ -23,7 +23,7 @@ import { SAMPLE_DOCUMENT_FILES, SAMPLE_TODAY } from '../../../contract/fixtures/
 import { todayFor } from '../../../contract/today';
 import { cleanSchedule, describeSchedule } from '../../../contract/schedule';
 import { answerOnDevice, assembleAnswer, buildChunks, generalAnswerFrom, medicinesNamed, pickChunks } from '../../../contract/assistant';
-import { deidentify, maskGeneralQuestion, type AskIdentity } from '../../../contract/askMask';
+import { deidentify, maskGeneralQuestion, otherPeople, type AskIdentity } from '../../../contract/askMask';
 import { withLabValues } from '../../../contract/askLabs';
 import { generalAnswer, withLibrary } from '../../../contract/askLibrary';
 import { applyLabDecision, labFromInput, labOrder, mergeReadResults, parseLabLines } from '../../../contract/labs';
@@ -169,7 +169,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
       caregiverName: profile.caregiverName,
       birthYear: profile.birthYear,
       emergencyContact: profile.emergencyContact,
-      otherNames: state.profiles.filter((p) => p.id !== profileId).map((p) => p.name),
+      otherNames: otherPeople(state.profiles.filter((p) => p.id !== profileId)),
       facilities: ownDocuments(ctx, profileId).map((d) => d.facility ?? '').filter(Boolean),
       prescribers: state.prescribers.filter((p) => p.profileId === profileId).map((p) => p.name),
     };
