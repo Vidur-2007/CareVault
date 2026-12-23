@@ -1,5 +1,5 @@
-// Step 1 of "Add a record" (UI spec 4.4): take a photo, choose a photo or PDF, or import from Gmail.
-import { Camera, FileUp, Lightbulb, Mail } from 'lucide-react';
+// Step 1 of "Add a record" (UI spec 4.4): take a photo, or choose a photo or PDF.
+import { Camera, FileUp, Lightbulb } from 'lucide-react';
 import { useRef } from 'react';
 import type { DocumentRecord } from '../../../../contract/types';
 import { Button } from '../../../components/Button';
@@ -7,12 +7,11 @@ import { Card } from '../../../components/Card';
 
 export interface CaptureStepProps {
   onFile: (file: File, source: DocumentRecord['source']) => void;
-  onGmail: () => void;
   /** Set when retaking the photo of an earlier record. */
   retakeTitle?: string | null;
 }
 
-export function CaptureStep({ onFile, onGmail, retakeTitle }: CaptureStepProps) {
+export function CaptureStep({ onFile, retakeTitle }: CaptureStepProps) {
   const camera = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLInputElement>(null);
 
@@ -26,18 +25,13 @@ export function CaptureStep({ onFile, onGmail, retakeTitle }: CaptureStepProps) 
           </p>
         </Card>
       )}
-      <div className={`grid gap-3 md:gap-5 ${retakeTitle ? 'md:grid-cols-2' : 'md:grid-cols-3'}`}>
+      <div className="grid gap-3 md:grid-cols-2 md:gap-5">
         <Button className="min-h-16 rounded-cta md:min-h-32 md:flex-col md:gap-4" icon={<Camera aria-hidden className="size-5 md:size-7" strokeWidth={1.8} />} onClick={() => camera.current?.click()}>
           Take a photo
         </Button>
         <Button variant="secondary" className="min-h-16 rounded-cta md:min-h-32 md:flex-col md:gap-4" icon={<FileUp aria-hidden className="size-5 md:size-7" strokeWidth={1.8} />} onClick={() => picker.current?.click()}>
           Choose a photo or PDF
         </Button>
-        {!retakeTitle && (
-          <Button variant="secondary" className="min-h-16 rounded-cta md:min-h-32 md:flex-col md:gap-4" icon={<Mail aria-hidden className="size-5 md:size-7" strokeWidth={1.8} />} onClick={onGmail}>
-            Import from Gmail
-          </Button>
-        )}
       </div>
       {/* Hidden native inputs, labelled for assistive technology and tests. */}
       <input
