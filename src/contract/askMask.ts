@@ -317,6 +317,33 @@ const TITLED_PERSON_RE = new RegExp(String.raw`(?<![\p{L}])(${PERSON_TITLE}[ \t]
 const PERSON_FIELD = anyCase('(?:witness|informant|attendant|guardian|nominee|next of kin|contact person|patient name|pt\\.? name)');
 const PERSON_FIELD_RE = new RegExp(String.raw`((?:(?:\b${PERSON_FIELD}|(?<=^|[\n|;][ \t]*)${anyCase('name')})[ \t]*[:\-][ \t]*|\b${anyCase('(?:referred|accompanied|brought|escorted)')}[ \t]+${anyCase('by')}[ \t]+)(?:${PERSON_TITLE}[ \t]+)?)(${NAME_WORDS})`, 'gu');
 
+// Before any rule runs, text is written the way the rules read it, so a number or a name cannot slip
+// through in another form: characters that show nothing (zero-width spaces, word joiners, soft
+// hyphens, direction marks) go, and so do the private-use characters used below to set text aside;
+// joiners stay inside Indian scripts, where they shape letters. Other spaces become a space, other
+// hyphens a hyphen, full-width letters and signs plain ones, and digits of other scripts
+// (Devanagari, Tamil, Bengali, Arabic…) plain digits: "९८४००१२३४५" is a phone number too.
+const INVISIBLE_RE = /[\u00AD\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uE000-\uF8FF]|\u034F|\u17B4|\u17B5|\p{Variation_Selector}/gu;
+const JOINER_RE = /(?<=[\p{Script=Latin}\p{N}@.+-])[\u200C\u200D]+|[\u200C\u200D]+(?=[\p{Script=Latin}\p{N}@.+-])/gu;
+const SPACE_RE = /[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g;
+const HYPHEN_RE = /[\u2010-\u2013\u2212\uFE63]/g;
+const FULL_WIDTH_RE = /[\uFF01-\uFF5E]/g;
+const DIGIT_ZEROS = [0x0660, 0x06f0, 0x07c0, 0x0966, 0x09e6, 0x0a66, 0x0ae6, 0x0b66, 0x0be6, 0x0c66, 0x0ce6, 0x0d66, 0x0de6, 0x0e50, 0x0ed0, 0x0f20, 0x1040, 0x1090, 0x17e0, 0x1810, 0x1946, 0x19d0, 0xa8d0, 0xa900, 0xa9d0, 0xaa50, 0xabf0];
+const hex = (n: number) => n.toString(16).padStart(4, '0');
+const DIGIT_RE = new RegExp(`[${DIGIT_ZEROS.map((z) => `\\u${hex(z)}-\\u${hex(z + 9)}`).join('')}]`, 'gu');
+export function readable(text: string): string {
+  return text
+    .replace(INVISIBLE_RE, '')
+    .replace(JOINER_RE, '')
+    .replace(SPACE_RE, ' ')
+    .replace(HYPHEN_RE, '-')
+    .replace(FULL_WIDTH_RE, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(DIGIT_RE, (c) => {
+      const code = c.charCodeAt(0);
+      return String(code - DIGIT_ZEROS.find((z) => code >= z && code <= z + 9)!);
+    });
+}
+
 const PLACEHOLDER_RE = /\b(?:Patient A|Caregiver A|Contact A|Family member \d+|Hospital \d+|City \d+|Doctor \d+|Person \d+)\b/g;
 
 /**
@@ -382,7 +409,7 @@ export function deidentify(question: string, records: readonly AskChunk[], who: 
       const p = placeholder(pool, prefix, m);
       return note('place', p, p);
     };
-    let t = input;
+    let t = readable(input);
     for (const d of doctors) t = t.replace(exact(d), keep);
     // "Dr Lal PathLabs" is a lab, not a doctor.
     t = t.replace(DOCTOR_FACILITY_RE, (m) => hold(place(facilities, 'Hospital')(m)));

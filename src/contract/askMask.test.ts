@@ -87,3 +87,33 @@ describe('the emergency contact and the other people around them', () => {
     expect(out.question).toBe('Caregiver A and Family member 1');
   });
 });
+
+describe('numbers and names written in other forms', () => {
+  const sent = (text: string) => deidentify(text, [], WHO).question;
+
+  it('a character that shows nothing does not hide a number or a name', () => {
+    expect(sent('Call 98400\u200b12345')).toBe(`Call ${REMOVED.phone}`);
+    expect(sent('Call 98400\u206012345 or 98400\u00ad12345')).toBe(`Call ${REMOVED.phone} or ${REMOVED.phone}`);
+    expect(sent('Ram\u200besh has a fever')).toBe('Patient A has a fever');
+    expect(sent('Aadhaar 2345\u20036789\u20030123')).toBe(REMOVED.id);
+    expect(sent('Call 98400\u201112345')).toBe(`Call ${REMOVED.phone}`);
+  });
+
+  it('digits of other scripts and full-width forms are numbers too', () => {
+    expect(sent('फ़ोन ९८४००१२३४५')).toBe(`फ़ोन ${REMOVED.phone}`);
+    expect(sent('आधार २३४५ ६७८९ ०१२३')).toBe(`आधार ${REMOVED.id}`);
+    expect(sent('தொலைபேசி ௯௮௪௦௦ ௧௨௩௪௫')).toBe(`தொலைபேசி ${REMOVED.phone}`);
+    expect(sent('ramesh＠example.com')).toBe(REMOVED.email);
+    expect(sent('９８４００１２３４５')).toBe(REMOVED.phone);
+  });
+
+  it('joiners stay where they shape an Indian script', () => {
+    expect(sent('ക്ഷ\u200dീണം')).toBe('ക്ഷ\u200dീണം');
+    expect(sent('क्\u200dष')).toBe('क्\u200dष');
+  });
+
+  it('a private-use character in the text cannot stand for something set aside', () => {
+    const out = deidentify('\ue100 and Dr. Kavita Rao', [], WHO);
+    expect(out.question).toBe(' and Dr. Kavita Rao');
+  });
+});
