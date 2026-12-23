@@ -11,6 +11,7 @@ import { DeviceSection } from './settings/DeviceSection';
 import { DisplaySection } from './settings/DisplaySection';
 import { DoseRemindersSection } from './settings/DoseRemindersSection';
 import { FhirExportSection } from './settings/FhirExportSection';
+import { OnDeviceModelSection } from './settings/OnDeviceModelSection';
 import {
   CloudReadingSection, DoctorsSection, OlderLinksSection, ProfilesSection, SampleSection,
 } from './settings/SettingsSections';
@@ -50,6 +51,7 @@ export function SettingsScreen() {
         <DisplaySection />
         <DoctorsSection />
         <CloudReadingSection />
+        <OnDeviceModelSection />
         <BackupSection today={today} />
         <FhirExportSection />
         <AppLockSection />
