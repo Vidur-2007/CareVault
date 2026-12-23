@@ -47,3 +47,29 @@ describe('every API answer', () => {
     for (const answer of answers) expect(answer.headers.get('cache-control'), answer.url).toBe('no-store');
   });
 });
+
+describe('how much the server reads', () => {
+  it('reads at most a small body for the AI access code, before checking it', async () => {
+    const { app } = await setup({ aiSignInCode: 'family-demo-code-2026' });
+    const signIn = (code: string) => app.request('/api/ai-session', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' }, body: JSON.stringify({ code }),
+    });
+    expect((await signIn('x'.repeat(4096))).status).toBe(413);
+    expect((await signIn('family-demo-code-2026')).status).toBe(200);
+  });
+
+  it('refuses a large body on any API route that has no limit of its own; reading a page keeps its 6 MB', async () => {
+    const { app, json } = await setup();
+    const big = 'x'.repeat(300 * 1024);
+    for (const path of ['/api/share/00000000-0000-4000-8000-000000000001/open', '/api/ask/warm', '/api/nothing']) {
+      const response = await app.request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: big });
+      expect(response.status, path).toBe(413);
+    }
+    // Without a content-length header too: the stream is counted as it comes.
+    const stream = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(big)); c.close(); } });
+    const streamed = await app.request('/api/nothing', { method: 'POST', body: stream, duplex: 'half' } as RequestInit);
+    expect(streamed.status).toBe(413);
+    const page = await json('POST', '/api/extract', { imageBase64: 'A'.repeat(1024 * 1024), mimeType: 'image/png' });
+    expect(page.status).toBe(503); // no reader here, but not refused as too large
+  });
+});

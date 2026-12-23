@@ -16,6 +16,7 @@ import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, setCookie } from 'hono/cookie';
 import { AI_SESSION_COOKIE, AI_SESSION_HOURS, aiAvailable, createAiSignIn, sameSiteJson, signedIn } from './aiAccess.ts';
 import { askEndpoints, askRoutes, generalAnswererFromEnv, type Answerer, type AskEndpoint, type GeneralModel } from './ask.ts';
@@ -70,6 +71,8 @@ export interface AppOptions {
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+/** The most any API route reads, except a page sent to the cloud reader: above a share (200 KB) and a question with its records (160 KB). */
+export const MAX_API_BODY = 256 * 1024;
 
 /** The address that reached us, or the one our own proxies saw: the nth from the right. */
 function clientAddress(c: Context, trustedProxies: number): string {
@@ -189,6 +192,12 @@ export function createApp(options: AppOptions): Hono {
     await next();
   });
 
+  // A backstop for every route without a limit of its own: no request may make the server hold a
+  // large body in memory. Reading a page has its own, larger limit (extract.ts).
+  const tooLarge = (c: Context) => c.json({ error: 'Too much was sent at once.' }, 413);
+  const backstop = bodyLimit({ maxSize: MAX_API_BODY, onError: tooLarge });
+  app.use('/api/*', (c, next) => (c.req.path === '/api/extract' ? next() : backstop(c, next)));
+
   app.get('/api/health', async (c) => {
     const shareStore = options.shareStore ? await options.shareStore.ping().catch(() => false) : false;
     return c.json({
@@ -208,7 +217,7 @@ export function createApp(options: AppOptions): Hono {
     });
   });
 
-  app.post('/api/ai-session', async (c) => {
+  app.post('/api/ai-session', bodyLimit({ maxSize: 1024, onError: tooLarge }), async (c) => {
     if (!access.signIn) return c.json({ error: 'This server has no AI access code.' }, 404);
     if (!sameSiteJson(c)) return c.json({ error: 'Access denied.' }, 401);
     if (!callerTries(address(c)) || !allTries('all')) {
