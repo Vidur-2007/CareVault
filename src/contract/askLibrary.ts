@@ -2,7 +2,9 @@
 // bundled with the app. Deterministic and offline: nothing is looked up, sent or logged, and a
 // general question never reads the person's records. Each card says what a test is, in plain
 // words written for CareVault from a named public source. No card says what a result means for
-// someone, gives a target, or says anything about starting, stopping or changing a medicine.
+// someone, gives a target, or says anything about starting, stopping or changing a medicine; and
+// each card passes the same answer check as a model's answer before it is shown (answerCheck.ts).
+import { checkAnswer } from './answerCheck';
 import type { AskAnswer, LibraryCard } from './types';
 
 export interface LibraryTopic extends LibraryCard {
@@ -213,6 +215,16 @@ function misspelt(question: string, library: readonly LibraryTopic[]): { word: s
 
 const empty = { query: null, documents: [], questions: [], medicines: [] };
 
+/** The card passes the answer check every answer passes: no advice, no dose, no diagnosis, a source. */
+export const cardPasses = (card: LibraryCard, question: string) =>
+  checkAnswer([card.title, ...card.summary].join('\n'), { kind: 'general', question, sources: card.sources }).ok;
+
+/** The cards that pass the answer check, and how many did not (never shown). */
+function checked(cards: readonly LibraryTopic[], question: string): { cards: LibraryTopic[]; held?: number } {
+  const pass = cards.filter((c) => cardPasses(c, question));
+  return pass.length === cards.length ? { cards: pass } : { cards: pass, held: cards.length - pass.length };
+}
+
 /**
  * A general question about a test, answered from the library alone: no record is read. null when
  * the question is about this person, or is not a general question.
@@ -232,7 +244,10 @@ export function generalAnswer(question: string, ctx: LibraryContext): AskAnswer 
   const found = topicsIn(text, library);
   const current = found.filter((t) => t.checkBy >= ctx.today);
   if (current.length > 0) {
-    return { ...empty, understood: true, kind: 'library', interpretedAs: 'General information', text: 'General information, not about anyone’s own results.', library: { cards: current } };
+    const library = checked(current, question);
+    return library.cards.length > 0
+      ? { ...empty, understood: true, kind: 'library', interpretedAs: 'General information', text: 'General information, not about anyone’s own results.', library }
+      : { ...empty, understood: true, kind: 'library', interpretedAs: 'General information', text: `CareVault’s information about ${current[0].title} did not pass the answer check, so it is not shown. A doctor or pharmacist can help with it.`, library };
   }
   if (found.length > 0) {
     return { ...empty, understood: true, kind: 'library', interpretedAs: 'General information', library: { cards: [] }, text: `CareVault’s information about ${found[0].title} is due to be checked again, so it is not shown.` };
@@ -274,6 +289,6 @@ export function withLibrary(answer: AskAnswer, question: string, ctx: LibraryCon
 
 function withCards(answer: AskAnswer, text: string, library: readonly LibraryTopic[], today: string): AskAnswer {
   if (!GENERAL_PART.test(text)) return answer;
-  const cards = topicsIn(text, library).filter((t) => t.checkBy >= today);
-  return cards.length ? { ...answer, library: { cards } } : answer;
+  const cards = checked(topicsIn(text, library).filter((t) => t.checkBy >= today), text);
+  return cards.cards.length || cards.held ? { ...answer, library: cards } : answer;
 }

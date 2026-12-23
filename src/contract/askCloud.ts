@@ -1,6 +1,7 @@
 // What Ask exchanges with the server, and what it can show about it: the masked text that goes
 // (the "what the cloud sees" preview), which model answered and how long each try took (route),
 // and the answer to a general health question. Shared by core, the mock and the screens.
+import type { CheckSummary } from './answerCheck';
 import type { MaskCounts } from './askMask';
 
 export type { MaskCounts, MaskKind } from './askMask';
@@ -36,8 +37,10 @@ export interface GeneralAnswer {
   question: string;
   /** The model's words, names put back; '' when withheld. */
   text: string;
-  /** The words read like advice to start, stop or change a medicine, so they are not shown. */
+  /** The words read like advice, a dose or a diagnosis, so they are not shown. */
   withheld: boolean;
+  /** The answer check (contract/answerCheck.ts): passed, or why the words are not shown (no source, too). */
+  checked?: CheckSummary;
   /** Where the answer comes from, as the server gives it: names or web addresses. */
   sources: string[];
   route?: ServerRoute;

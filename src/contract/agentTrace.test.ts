@@ -16,8 +16,9 @@ describe('agent trace', () => {
 
   it('a general question stops at the library and reads no record', () => {
     const steps = askSteps({ ...base, kind: 'library', library: { cards: [{ id: 'hba1c', title: 'HbA1c', summary: [], sources: [], writtenOn: '2026-12-21', reviewed: false }] } });
-    expect(outcomes(steps)).toEqual(['Asked back:skipped', 'General question:stopped', 'What left the device:passed']);
+    expect(outcomes(steps)).toEqual(['Asked back:skipped', 'General question:stopped', 'Checked before it was shown:passed', 'What left the device:passed']);
     expect(steps[1].detail).toContain('No record was read');
+    expect(steps[2]).toMatchObject({ agent: 'checker', detail: '1 library card checked: no advice, no dose and no diagnosis, each with its public source.' });
   });
 
   it('a record search lists the tools in the order they ran', () => {
@@ -29,7 +30,7 @@ describe('agent trace', () => {
     });
     expect(outcomes(steps)).toEqual([
       'Asked back:skipped', 'General question:skipped', 'Understanding:passed', 'Record search:used',
-      'HbA1c values:flagged', 'About the test, in general:used', 'What left the device:passed',
+      'HbA1c values:flagged', 'About the test, in general:used', 'Checked before it was shown:passed', 'What left the device:passed',
     ]);
     expect(steps[4].detail).toContain('2 results read from a report but not yet checked are counted, not shown');
   });
@@ -50,7 +51,8 @@ describe('agent trace', () => {
     const steps = assistantSteps(a, 2400);
     expect(steps[0].detail).toContain('3 records');
     expect(steps[1].detail).toContain('2.4 s');
-    expect(outcomes(steps)).toEqual(['Records chosen on the device:used', 'AI model:used', 'Advice check:flagged', 'Quotes and links:used', 'Same ingredient twice:flagged', 'What left the device:flagged']);
+    expect(outcomes(steps)).toEqual(['Records chosen on the device:used', 'AI model:used', 'Checked before it was shown:flagged', 'Quotes and links:used', 'Same ingredient twice:flagged', 'What left the device:flagged']);
+    expect(steps.filter((s) => s.agent === 'checker')).toHaveLength(1);
   });
 });
 

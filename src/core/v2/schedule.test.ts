@@ -154,7 +154,7 @@ describe('the assistant', () => {
     await services.settings.setAssistantAllowed(true);
     reply.body = (records: Sent) => {
       const place = records.map((r) => r.text.match(/Place: (Hospital \d+)/)?.[1]).find(Boolean);
-      return { answer: `Patient A's last visit was at ${place}.`, usedRecordIds: [] };
+      return { answer: `Patient A's last visit was at ${place}.`, usedRecordIds: records.filter((r) => r.text.includes(`Place: ${place}`) && r.text.includes('Kavita Rao')).map((r) => r.id) };
     };
     const answer = await services.records.askAssistant(IDS.ramesh, 'When did Ramesh Iyer last see Dr. Kavita Rao?');
 
