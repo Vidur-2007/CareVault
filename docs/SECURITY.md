@@ -29,8 +29,11 @@ Out of scope: someone who can unlock the phone or computer that holds the record
 ### Records on the device
 
 - Records are kept in IndexedDB in the browser ([`src/core/v2/db/`](../src/core/v2/db/)). They are not encrypted there: the browser's and the operating system's protection of the device applies.
-- The app lock ([`src/ui/lib/appLock.ts`](../src/ui/lib/appLock.ts)) asks for a passphrase when the app opens and after it has been idle. It keeps only a salted PBKDF2-SHA256 hash (310,000 iterations). It closes the app's screens. It does not encrypt the records.
-- A backup file is encrypted with AES-GCM under a key derived from its passphrase with PBKDF2-HMAC-SHA256, 600,000 iterations ([`src/core/v2/backup/backup.ts`](../src/core/v2/backup/backup.ts)). Nothing on the device is replaced unless the whole backup decrypts and checks out.
+- The app lock ([`src/ui/lib/appLock.ts`](../src/ui/lib/appLock.ts)) asks for a passphrase when the app opens and after it has been idle. It keeps only a salted PBKDF2-SHA256 hash (600,000 iterations; a lock made with fewer is re-made with a new salt on the next unlock). Nothing behind it is mounted until the first unlock, and afterwards locked screens are hidden. It closes the app's screens. It does not encrypt the records, and "Forgot the passphrase?" removes it without a secret, so it is a privacy screen on a shared device, not access control.
+- A backup file is encrypted with AES-GCM under a key derived from its passphrase with PBKDF2-HMAC-SHA256, 600,000 iterations ([`src/core/v2/backup/backup.ts`](../src/core/v2/backup/backup.ts)). Nothing on the device is replaced unless the whole backup decrypts and checks out. Restored originals are typed by their own first bytes (PDF, JPEG, PNG, WebP, HEIC), never by what the backup says, so a crafted backup cannot store a page that runs in the app; anything else is kept as a download only.
+- Deleting a person, or everything, also removes what the app kept about them elsewhere in the browser: localStorage ("looked at" marks, feature data such as handoff notes and home readings), and sessionStorage (review choices held in the tab) ([`src/ui/screens/settings/forgetLocal.ts`](../src/ui/screens/settings/forgetLocal.ts), [`src/ui/features/forget.ts`](../src/ui/features/forget.ts)).
+- Page titles and addresses never carry a name, a record title, a medicine or a search, so browser history and history sync learn nothing from them.
+- The service worker caches the app shell, the on-device reader and the on-device model's code only, never `/api`, share data or records.
 
 ### Share links
 
