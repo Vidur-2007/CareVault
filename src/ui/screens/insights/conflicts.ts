@@ -123,7 +123,8 @@ export function findConflicts(input: ConflictInput): Conflict[] {
 }
 
 /** "Looked at" marks are kept per profile on this device only. */
-export const seenKey = (profileId: string) => `cv.conflictsSeen.${profileId}`;
+export const SEEN_PREFIX = 'cv.conflictsSeen.';
+export const seenKey = (profileId: string) => `${SEEN_PREFIX}${profileId}`;
 
 /** What the check looks for, shown when nothing is found. */
 export const CHECKED_RULES = [
