@@ -275,7 +275,7 @@ describe('settings, backup and subscribe', () => {
     await services.documents.add(IDS.ramesh, pdf('kept'), { source: 'upload' });
     const backup = await services.backup.export('a passphrase');
     const other = new CareVaultDbV2(`services-v2-test-restore-${counter}`);
-    const restored = createRealServicesV2({ db: other });
+    const restored = createRealServicesV2({ db: other, backupIterations: 1000 });
     await restored.backup.import(backup, 'a passphrase');
     expect((await restored.documents.list(IDS.ramesh)).length).toBe((await services.documents.list(IDS.ramesh)).length);
     expect(await codeOf(restored.backup.import(backup, 'wrong'))).toBe('bad_passphrase');

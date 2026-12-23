@@ -22,6 +22,12 @@ export const BACKUP_FORMAT = 'carevault-backup';
 export const BACKUP_VERSION = 2;
 // OWASP Password Storage Cheat Sheet: PBKDF2-HMAC-SHA256, 600,000 iterations.
 export const PBKDF2_ITERATIONS = 600_000;
+/**
+ * The most rounds a backup may ask for. Every version of the app has written PBKDF2_ITERATIONS;
+ * up to twice that is allowed, so a later version may raise them. A crafted header can then make a
+ * restore take at most about twice as long as an ordinary one, not freeze the tab for a minute.
+ */
+export const MAX_PBKDF2_ITERATIONS = 2 * PBKDF2_ITERATIONS;
 export const BACKUP_MIME_TYPE = 'application/vnd.carevault.backup';
 
 /** Settings key: when the last backup file was made. */
@@ -31,7 +37,7 @@ const headerSchema = z.object({
   format: z.literal(BACKUP_FORMAT),
   version: z.union([z.literal(1), z.literal(2)]),
   kdf: z.literal('PBKDF2-HMAC-SHA256'),
-  iterations: z.number().int().min(1).max(10_000_000),
+  iterations: z.number().int().positive(),
   salt: z.string().min(16),
   iv: z.string().min(16),
 });
@@ -88,7 +94,10 @@ async function deriveKey(passphrase: string, salt: Uint8Array<ArrayBuffer>, iter
 }
 
 export interface BackupOptions {
-  /** Lower only in tests: key derivation at full strength takes about a second. */
+  /**
+   * Lower only in tests: key derivation at full strength takes about a second. A restore accepts
+   * a backup with exactly this many rounds, as well as the ordinary ones.
+   */
   iterations?: number;
   now?: () => Date;
   /** Ids for the 'migrated' events made when a v1 backup is restored. */
@@ -178,6 +187,10 @@ export async function importBackupV2(repos: ReposV2, file: Blob, passphrase: str
   } catch {
     throw notABackup();
   }
+  // Only the rounds this app writes: the key is derived before anything can be checked, so a
+  // header asking for millions of rounds would hold the tab that long.
+  const rounds = header.iterations;
+  if (rounds !== options.iterations && (rounds < PBKDF2_ITERATIONS || rounds > MAX_PBKDF2_ITERATIONS)) throw notABackup();
   const ciphertext = await file.slice(newline + 1).arrayBuffer();
 
   let text: string;
