@@ -68,7 +68,7 @@ export function ReviewRowCard({ row, voice, chosen, onChoose, flagged, verifyHre
       )}
 
       <fieldset className="mt-5">
-        <legend className="text-[17px] font-semibold text-ink">{questionFor(row, voice)}</legend>
+        <legend className="text-[length:calc(17px*var(--text-scale))] font-semibold text-ink">{questionFor(row, voice)}</legend>
         <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
           {shownChoices(row).filter((c) => c !== 'same_medicine' || row.medicine || listed.length > 0).map((c) => {
             const checked = chosen === c;

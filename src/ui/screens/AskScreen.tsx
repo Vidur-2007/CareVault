@@ -229,7 +229,7 @@ export function AskScreen() {
           </>
         ) : showReply ? (
           <>
-            <p ref={resultStart} tabIndex={-1} className="max-w-[92%] scroll-mt-24 self-end rounded-card rounded-br-sm bg-teal px-5 py-3 text-[18px] text-white outline-none [overflow-wrap:anywhere]">{question}</p>
+            <p ref={resultStart} tabIndex={-1} className="max-w-[92%] scroll-mt-24 self-end rounded-card rounded-br-sm bg-teal px-5 py-3 text-[length:calc(18px*var(--text-scale))] text-white outline-none [overflow-wrap:anywhere]">{question}</p>
             <AssistantPart key={turn} profileId={pid} question={question} lookup={lookup} hasResults={!!answer.data?.understood}>
               {localResults}
             </AssistantPart>
@@ -275,7 +275,7 @@ function AssistantOffer({ offerRef, model, signIn, onDecline }: {
   };
   return (
     <section ref={offerRef} tabIndex={-1} aria-labelledby="assistant-offer" className="scroll-mt-24 border-t border-line pt-5 outline-none">
-      <h2 id="assistant-offer" className="flex items-center gap-2 text-[19px] font-semibold">
+      <h2 id="assistant-offer" className="flex items-center gap-2 text-[length:calc(19px*var(--text-scale))] font-semibold">
         <Sparkles aria-hidden className="size-5 text-teal" />
         Get an answer with AI?
       </h2>
@@ -420,7 +420,7 @@ function RecordReply({ lookup, state }: { lookup: AskAnswer; state: AssistantSta
     ? state.answer.text : '';
   return (
     <div className="mt-2">
-      <p className="text-[18px] leading-relaxed text-ink">{summary || localText}</p>
+      <p className="text-[length:calc(18px*var(--text-scale))] leading-relaxed text-ink">{summary || localText}</p>
       {lookup.labs && (
         <div className="mt-4">
           <p className="whitespace-pre-line text-ink">{lookup.text.split('\n')[0]}</p>
@@ -524,7 +524,7 @@ function AssistantReply({ answer: a, medicines }: { answer: AssistantAnswer; med
       {a.withheld ? (
         <p className="text-ink-2">The model&rsquo;s words read like advice, so they are not shown. Here is what the records say.</p>
       ) : a.text ? (
-        <p className="whitespace-pre-line text-[18px] leading-relaxed text-ink">{a.text}</p>
+        <p className="whitespace-pre-line text-[length:calc(18px*var(--text-scale))] leading-relaxed text-ink">{a.text}</p>
       ) : null}
 
       {a.quotes.length > 0 && (
@@ -644,7 +644,7 @@ function Clarify({ answer: a, onAsk }: { answer: AskAnswer; onAsk: (text: string
   const choices = a.choices ?? [];
   return (
     <div className="flex flex-col gap-3 rounded-panel bg-blue-tint p-4">
-      <p className="flex items-start gap-2 text-[18px] text-ink">
+      <p className="flex items-start gap-2 text-[length:calc(18px*var(--text-scale))] text-ink">
         <MessageCircleQuestion aria-hidden className="mt-1 size-5 shrink-0 text-blue-ink" />
         <span>{a.text}</span>
       </p>
@@ -696,7 +696,7 @@ function Answer({ answer: a, prescribers, chips, onAsk }: { answer: AskAnswer; p
     <div className="flex flex-col gap-4">
       <div>
         <p className="text-secondary font-semibold text-ink-3">{lookingFor(a.interpretedAs)}</p>
-        <p className="mt-1 whitespace-pre-line text-[18px] leading-relaxed text-ink">{a.text}</p>
+        <p className="mt-1 whitespace-pre-line text-[length:calc(18px*var(--text-scale))] leading-relaxed text-ink">{a.text}</p>
       </div>
 
       {a.labs && <LabValues values={a.labs} />}

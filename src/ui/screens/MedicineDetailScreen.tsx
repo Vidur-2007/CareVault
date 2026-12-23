@@ -22,6 +22,7 @@ import { useServiceAction } from '../hooks/useServiceAction';
 import { useServiceQuery } from '../hooks/useServiceQuery';
 import { formatDate } from '../lib/format';
 import { MedicineForm } from './passport/MedicineForm';
+import { SupplySection } from './passport/SupplySection';
 import { valuesFrom } from './passport/medicineValues';
 import { eventChanges, eventLabel, howTaken, ingredientsText, lastConfirmedText, sourceLabel, statusPill, undoable } from './passport/passportText';
 
@@ -34,7 +35,7 @@ const STATUS_CHOICES: { status: RoutineStatus; label: string; confirm?: string }
 
 export function MedicineDetailScreen() {
   const { id = '' } = useParams();
-  const { profile, prescribers } = useProfile();
+  const { profile, prescribers, today } = useProfile();
   const services = useServices();
   const toast = useToast();
   const navigate = useNavigate();
@@ -46,6 +47,7 @@ export function MedicineDetailScreen() {
   const med = useServiceQuery((s) => s.routine.get(id), [id]);
   const mine = med.data && med.data.profileId === profile!.id ? med.data : null;
   const history = useServiceQuery((s) => s.routine.history(id), [id], { enabled: mine !== null });
+  const supplies = useServiceQuery((s) => s.doses.supplies(profile!.id), [profile!.id]);
   const sourceDoc = useServiceQuery((s) => s.documents.get(mine!.sourceDocumentId!), [mine?.sourceDocumentId], { enabled: !!mine?.sourceDocumentId });
   const replacement = useServiceQuery((s) => s.routine.get(mine!.replacedByMedicineId!), [mine?.replacedByMedicineId], { enabled: !!mine?.replacedByMedicineId });
   useDocumentTitle(mine?.productName ?? 'Medicine');
@@ -116,7 +118,7 @@ export function MedicineDetailScreen() {
         <div className="min-w-0">
           <h1 className="text-page-sm md:text-page">{m.productName}</h1>
           {/* Where it was prescribed, first: the paper the family can go back to. */}
-          <p className="mt-2 flex flex-wrap items-center gap-x-2 text-[17px] text-ink-2">
+          <p className="mt-2 flex flex-wrap items-center gap-x-2 text-[length:calc(17px*var(--text-scale))] text-ink-2">
             <FileText aria-hidden className="size-5 shrink-0 text-ink-3" />
             {!m.sourceDocumentId ? (
               <span>{doctor ? `${doctor} · no prescription added` : 'No prescription added'}</span>
@@ -136,6 +138,7 @@ export function MedicineDetailScreen() {
       <div className="mt-8 grid gap-10 wide:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] wide:gap-12">
         <div className="flex flex-col divide-y divide-line border-y border-line">
           <WhenTaken medicine={m} />
+          <SupplySection key={supplies.data?.find((x) => x.medicineId === m.id)?.updatedAt ?? 'none'} medicine={m} supply={supplies.data?.find((x) => x.medicineId === m.id) ?? null} today={today} />
           <Reason medicine={m} />
           <section aria-labelledby="med-details-title" className="py-6">
             <h2 id="med-details-title" className="font-sans text-card-sm font-semibold">Details</h2>
@@ -264,7 +267,7 @@ function WhenTaken({ medicine: m }: { medicine: RoutineMedicine }) {
       </div>
       {!open && (
         m.schedule?.confirmed
-          ? <p className="mt-2 text-[18px] text-ink">{describeSchedule(m.schedule)}</p>
+          ? <p className="mt-2 text-[length:calc(18px*var(--text-scale))] text-ink">{describeSchedule(m.schedule)}</p>
           : <p className="mt-2 text-amber-ink">{suggestion ? `Suggested time: ${describeSchedule(suggestion)}.` : 'Not set.'}</p>
       )}
       {open && (
@@ -303,7 +306,7 @@ function Reason({ medicine: m }: { medicine: RoutineMedicine }) {
         {!open && <Button size="sm" variant="secondary" onClick={() => { setText(m.reason ?? ''); setOpen(true); }}>{m.reason ? 'Change' : 'Add'}</Button>}
       </div>
       {!open ? (
-        <p className={m.reason ? 'mt-2 text-[18px] text-ink' : 'mt-2 text-ink-3'}>{m.reason ?? 'Not added.'}</p>
+        <p className={m.reason ? 'mt-2 text-[length:calc(18px*var(--text-scale))] text-ink' : 'mt-2 text-ink-3'}>{m.reason ?? 'Not added.'}</p>
       ) : (
         <form
           noValidate

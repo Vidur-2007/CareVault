@@ -3,6 +3,7 @@
 //
 // Rows are checked for the fields the app relies on; fields this version does not know are kept.
 import { z } from 'zod';
+import { DOSE_SLOTS, DOSE_STATUSES } from '../../../contract/doses';
 import { MEAL_SLOTS, WEEKDAYS } from '../../../contract/schedule';
 import type { Passport } from '../../../contract/types';
 import { withScheduleFields } from '../rules/schedules';
@@ -53,6 +54,8 @@ export const ROW_SHAPES = {
   shares: z.looseObject({ id, profileId: id.nullable(), url: text, expiresAt: iso, revoked: z.boolean(), revokeToken: text }),
   gmailImports: z.looseObject({ profileId: id, messageId: text, attachmentId: text, documentId: id }),
   settings: z.looseObject({ key: z.string().min(1) }),
+  doseLogs: z.looseObject({ id, profileId: id, medicineId: id, day, slot: z.enum(DOSE_SLOTS as [string, ...string[]]), status: z.enum(DOSE_STATUSES as [string, ...string[]]), recordedAt: iso }),
+  supplies: z.looseObject({ id, profileId: id, medicineId: id, unitsLeft: z.number().int().nonnegative().nullable(), countedOn: day.nullable(), expiresOn: day.nullable(), updatedAt: iso }),
   labResults: z.looseObject({ id, profileId: id, documentId: id.nullable(), analyte: text, analyteKey: text, value: z.number(), qualifier: z.enum(['<', '>', '≤', '≥']).nullable().optional(), unit: text, takenOn: day.nullable(), status: z.enum(['read', 'checked', 'corrected']) }),
 } as const;
 
@@ -92,9 +95,9 @@ export function findBrokenReference(tables: Record<string, Rows>, fileIds: reado
   const documents = ownerOf('documents');
   const prescribers = ownerOf('prescribers');
   const routine = ownerOf('routine');
-  const OWNED = ['prescribers', 'documents', 'fieldEvidence', 'routine', 'routineEvents', 'healthEntries', 'proposals', 'snapshots', 'visits', 'gmailImports', 'labResults'];
+  const OWNED = ['prescribers', 'documents', 'fieldEvidence', 'routine', 'routineEvents', 'healthEntries', 'proposals', 'snapshots', 'visits', 'gmailImports', 'labResults', 'doseLogs', 'supplies'];
   for (const name of OWNED) {
-    if (tables[name].some((r) => !profiles.has(r.profileId as string))) return `a ${name} row belongs to a profile that is not in the backup.`;
+    if ((tables[name] ?? []).some((r) => !profiles.has(r.profileId as string))) return `a ${name} row belongs to a profile that is not in the backup.`;
   }
   if (tables.shares.some((r) => r.profileId !== null && !profiles.has(r.profileId as string))) return 'a share link belongs to a profile that is not in the backup.';
   if (tables.prescriptionLines.some((r) => !documents.has(r.documentId as string))) return 'a prescription line has no document.';
@@ -124,6 +127,10 @@ export function findBrokenReference(tables: Record<string, Rows>, fileIds: reado
     const undone = events.get(e.undoesEventId as string);
     if (!undone || undone.medicineId !== e.medicineId || undone.profileId !== e.profileId) return 'an undone change is not in the history.';
   }
+  for (const [name, what] of [['doseLogs', 'a logged dose'], ['supplies', 'a supply count']] as const) {
+    for (const r of tables[name] ?? []) if (routine.has(r.medicineId as string) && routine.get(r.medicineId as string) !== r.profileId) return `${what} is about another person's medicine.`;
+  }
+  if ((tables.supplies ?? []).some((r) => r.id !== r.medicineId)) return 'a supply count is not stored under its medicine.';
   if (fileIds.some((f) => !documents.has(f))) return 'a stored file has no record.';
   return null;
 }

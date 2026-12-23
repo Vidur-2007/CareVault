@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { createBrowserRouter, RouterProvider } from 'react-router';
 import type { CareVaultServices } from '../../contract/services';
 import { ToastProvider } from '../components/Toast';
+import { AppLockProvider } from './providers/AppLockProvider';
 import { CloudNoticeProvider } from './providers/CloudNoticeProvider';
 import { ProfileProvider } from './providers/ProfileProvider';
 import { ServicesProvider } from './providers/ServicesProvider';
@@ -15,9 +16,11 @@ export interface AppProps {
   services?: CareVaultServices;
   /** Injected in tests (e.g. createMemoryRouter(routes)); defaults to a browser router. */
   router?: AppRouter;
+  /** PBKDF2 rounds for a new app-lock passphrase; lowered in tests only. */
+  lockIterations?: number;
 }
 
-export function App({ services, router }: AppProps) {
+export function App({ services, router, lockIterations }: AppProps) {
   const [appRouter] = useState<AppRouter>(() => router ?? createBrowserRouter(routes));
   return (
     <MotionConfig reducedMotion="user">
@@ -25,7 +28,9 @@ export function App({ services, router }: AppProps) {
         <ToastProvider>
           <ProfileProvider>
             <CloudNoticeProvider>
-              <RouterProvider router={appRouter} />
+              <AppLockProvider iterations={lockIterations}>
+                <RouterProvider router={appRouter} />
+              </AppLockProvider>
             </CloudNoticeProvider>
           </ProfileProvider>
         </ToastProvider>

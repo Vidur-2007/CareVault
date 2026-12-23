@@ -11,7 +11,8 @@ export interface SegmentOption<V extends string> {
 export interface SegmentedControlProps<V extends string> {
   label: string;
   options: SegmentOption<V>[];
-  value: V;
+  /** Null: nothing is chosen yet; the first option takes the keyboard focus. */
+  value: V | null;
   onChange: (value: V) => void;
   className?: string;
 }
@@ -30,7 +31,7 @@ export function SegmentedControl<V extends string>({ label, options, value, onCh
   };
 
   return (
-    <div role="radiogroup" aria-label={label} className={cx('inline-flex rounded-button border border-line bg-grey-tint p-1', className)}>
+    <div role="radiogroup" aria-label={label} className={cx('inline-flex flex-wrap rounded-button border border-line bg-grey-tint p-1', className)}>
       {options.map((o, i) => {
         const selected = o.value === value;
         return (
@@ -42,7 +43,7 @@ export function SegmentedControl<V extends string>({ label, options, value, onCh
             type="button"
             role="radio"
             aria-checked={selected}
-            tabIndex={selected ? 0 : -1}
+            tabIndex={selected || (value === null && i === 0) ? 0 : -1}
             onClick={() => onChange(o.value)}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={cx(

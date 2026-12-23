@@ -1,11 +1,16 @@
-// Settings, UI spec 4.13: profiles (edit, emergency contact, add, switch), doctors, cloud reading,
-// Gmail for this session, backup (with the version note), older share links and sample data.
+// Settings, UI spec 4.13: profiles (edit, emergency contact, add, switch), the text size, doctors, cloud reading,
+// Gmail for this session, backup (with the version note), the FHIR export, the app lock, the privacy activity, older share links and sample data.
 import { useEffect } from 'react';
-import { useLocation } from 'react-router';
+import { ScrollText } from 'lucide-react';
+import { Link, useLocation } from 'react-router';
 import { useProfile } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { AppLockSection } from './settings/AppLockSection';
 import { BackupSection } from './settings/BackupSection';
 import { DeviceSection } from './settings/DeviceSection';
+import { DisplaySection } from './settings/DisplaySection';
+import { DoseRemindersSection } from './settings/DoseRemindersSection';
+import { FhirExportSection } from './settings/FhirExportSection';
 import {
   CloudReadingSection, DoctorsSection, GmailSection, OlderLinksSection, ProfilesSection, SampleSection,
 } from './settings/SettingsSections';
@@ -42,13 +47,26 @@ export function SettingsScreen() {
 
       <div className="mt-6 flex flex-col gap-5 [&>section]:rounded-card [&>section]:border [&>section]:border-line [&>section]:bg-surface [&>section]:p-5 [&>section]:shadow-card md:[&>section]:p-7">
         <ProfilesSection startAdding={location.hash === '#add-profile'} />
+        <DisplaySection />
         <DoctorsSection />
         <CloudReadingSection />
         <GmailSection />
         <BackupSection today={today} />
+        <FhirExportSection />
+        <AppLockSection />
+        <DoseRemindersSection />
         <DeviceSection />
         <OlderLinksSection />
         <SampleSection />
+
+        <section aria-labelledby="activity-title">
+          <h2 id="activity-title" className="flex items-center gap-2 font-sans text-card-sm font-semibold md:text-card">
+            <ScrollText aria-hidden className="size-6 text-ink-3" />
+            Privacy activity
+          </h2>
+          <p className="mt-2 text-ink-2">A list, kept on this device, of each time something left it: Ask, cloud reading, share links made and opened, and Gmail imports.</p>
+          <Link to="/settings/activity" className="mt-3 inline-flex min-h-11 items-center font-semibold text-teal hover:text-teal-ink">See what left this device</Link>
+        </section>
 
         <section aria-labelledby="about-title">
           <h2 id="about-title" className="font-sans text-card-sm font-semibold md:text-card">About CareVault</h2>

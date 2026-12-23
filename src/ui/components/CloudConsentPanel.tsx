@@ -26,7 +26,7 @@ export function CloudConsentPanel({ sending, sendingMessage, onSend, onManual, o
       <p className="mt-3 text-ink-2">
         {onSend
           ? 'Only this page is sent, to read the printed text. Nothing else from this device goes with it. Every value it reads is marked for you to check.'
-          : 'Cloud reading is not set up on this server, so nothing was sent. A clearer photo, or typing in the details, will do.'}
+          : 'Cloud reading is not set up on this server, so nothing was sent. The reader on this device reads printed English only: for handwriting or another language, type in the details, or try a clearer photo of printed text.'}
       </p>
       {sending && <CloudNotice message={sendingMessage} className="mt-4 rounded-panel" />}
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">

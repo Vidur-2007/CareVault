@@ -1,6 +1,7 @@
 // Records search and the deterministic Ask parser for the v2 mock (overview 9.8). No language model.
 import type * as T from '../../../contract/types';
 import { clarifyQuestion, withSearchWords } from '../../../contract/askClarify';
+import { namedMedicinesAnswer } from '../../../contract/assistant';
 import { householdTests } from '../../../contract/recordSearch';
 import { ownDocuments } from './passport';
 import type { MockCtx } from './state';
@@ -218,7 +219,11 @@ export function ask(ctx: MockCtx, profileId: T.ID, question: string): T.AskAnswe
     parts.push(`in ${y}`);
   }
 
-  if (!test && !kind && !doctor && !facility && !query.from) return notUnderstood();
+  const named = () => {
+    const answer = namedMedicinesAnswer(question, state.routine.filter((m) => m.profileId === profileId));
+    return answer && { understood: true, kind: 'routine' as const, interpretedAs: answer.interpretedAs, query: null, documents: [], questions: [], medicines: answer.medicines, text: answer.text };
+  };
+  if (!test && !kind && !doctor && !facility && !query.from) return named() ?? notUnderstood();
 
   let lead = '';
   const lastN = q.match(/\blast (\d+|two|three|four|five|six|seven|eight|nine|ten)\b/);
@@ -240,6 +245,10 @@ export function ask(ctx: MockCtx, profileId: T.ID, question: string): T.AskAnswe
   const interpretedAs = `${lead}${lead ? what : what[0].toUpperCase() + what.slice(1)}${parts.length ? ` ${parts.join(' ')}` : ''}`;
   const documents = searchRecords(ctx, profileId, query);
 
+  if (!documents.length) {
+    const answer = named();
+    if (answer) return answer;
+  }
   let text: string;
   if (!documents.length) text = `No ${plural} found in CareVault.`;
   else if (query.limit === 1) {

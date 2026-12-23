@@ -18,7 +18,7 @@ export function DuplicateCard({ total, medicines }: { total: IngredientTotal; me
     <Card as="article" tone="action" aria-labelledby={headingId}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <Pill spec={POSSIBLE_DUPLICATE} />
-        <h3 id={headingId} className="text-card-sm md:text-[22px]">
+        <h3 id={headingId} className="text-card-sm md:text-[length:calc(22px*var(--text-scale))]">
           {capitalize(total.ingredient)} in {n === 2 ? 'two' : n} medicines
         </h3>
       </div>
@@ -28,7 +28,7 @@ export function DuplicateCard({ total, medicines }: { total: IngredientTotal; me
           const m = medicine(part.medicineId);
           return (
             <Panel key={part.medicineId} className="border border-line">
-              <p className="font-semibold text-ink md:text-[18px]">{part.productName}</p>
+              <p className="font-semibold text-ink md:text-[length:calc(18px*var(--text-scale))]">{part.productName}</p>
               {m && (
                 <>
                   <p className="mt-1 text-ink-2">{ingredientsText(m)}</p>
@@ -45,7 +45,7 @@ export function DuplicateCard({ total, medicines }: { total: IngredientTotal; me
           <p className="text-secondary font-semibold">{n === 2 ? 'If both are taken as entered' : 'If all are taken as entered'}</p>
           {total.complete ? (
             <>
-              <p data-testid="duplicate-total" className="mt-1 font-heading text-[28px] font-bold leading-tight md:text-[32px]">
+              <p data-testid="duplicate-total" className="mt-1 font-heading text-[length:calc(28px*var(--text-scale))] font-bold leading-tight md:text-[length:calc(32px*var(--text-scale))]">
                 {formatNumber(total.perDay)} {unit} a day
               </p>
               <p className="mt-1 text-secondary">
