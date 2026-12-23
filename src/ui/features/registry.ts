@@ -2,6 +2,7 @@
 // folder. To hide it without removing it: turn it off in Settings › Extra features, or list its id
 // in VITE_FEATURES_OFF (comma-separated) at build time.
 import { agentsFeature } from './agents';
+import { cardLanguagesFeature } from './card-languages';
 import { handoff } from './handoff';
 import { readings } from './readings';
 import { statusFeature } from './status';
@@ -16,4 +17,5 @@ export const FEATURES: FeatureModule[] = [
   handoff,
   statusFeature,
   readings,
+  cardLanguagesFeature,
 ];
