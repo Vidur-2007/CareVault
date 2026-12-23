@@ -86,6 +86,8 @@ opens once and when it was first opened (the time only, never who or from where)
 key stays in the link, after the `#`, on the phone. A free Supabase project is paused after a
 week with no requests: open the site, or restore the project from Supabase's dashboard.
 
+Expired links are deleted by the server itself: when a link is made, and every ten minutes or so with share requests and the keep-alive health check. Nothing needs scheduling in Supabase. Optional, for a quicker delete on a large table: `create index if not exists shares_expires_at_idx on shares (expires_at);`
+
 These work without any settings: reading photos and PDFs on the device, Ask with its rules and
 library, the passport, visits and sharing. Cloud reading and the AI assistant are off until they
 are set up. The app asks the server (`/api/health`) and doesn't offer what is off: no "Get an

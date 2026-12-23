@@ -24,7 +24,7 @@ beforeEach(async () => {
   db = new CareVaultDbV2(`visit-share-test-${counter}`);
   stored = new Map();
   let ids = 0;
-  // The share server: keeps ciphertext only, with the real size limit and the seven-day cap.
+  // The share server: keeps ciphertext only, with the real size limit.
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     const path = String(url);
     if (path === '/api/share' && init?.method === 'POST') {
@@ -34,8 +34,9 @@ beforeEach(async () => {
       stored.set(id, body);
       return Response.json({ id, revokeToken: 'token', expiresAt: body.expiresAt }, { status: 201 });
     }
-    const m = path.match(/^\/api\/share\/(.+)$/);
-    if (m && (!init?.method || init.method === 'GET')) {
+    // GET for the page, POST .../open for View passport: an ordinary link answers both alike.
+    const m = path.match(/^\/api\/share\/([^/]+)(\/open)?$/);
+    if (m && (m[2] ? init?.method === 'POST' : !init?.method || init.method === 'GET')) {
       const row = stored.get(decodeURIComponent(m[1]));
       return row ? Response.json({ ciphertext: row.ciphertext, iv: row.iv }) : Response.json({ error: 'missing' }, { status: 404 });
     }
@@ -63,7 +64,7 @@ describe('a visit share', () => {
     const chosen = defaultReportIds(documents, TODAY);
     expect(chosen.length).toBeGreaterThan(0);
     const snap = await services.passport.snapshot(IDS.ramesh, 'share');
-    const link = await services.sharing.create(snap.id, 72, chosen);
+    const link = await services.sharing.create(snap.id, 24, chosen);
 
     const opened = await services.sharing.open(link.id, keyOf(link.url));
     expect(opened.passport.patientName).toBe('Ramesh Iyer');
@@ -89,7 +90,7 @@ describe('a visit share', () => {
     const report = documents.find((d) => chosen.includes(d.id) && d.kind === 'lab_report')!;
     await services.labs.add(IDS.ramesh, report.id, { analyte: 'T3', value: 8, qualifier: '>', unit: 'ng/mL', referenceText: '0.60 - 1.81' });
     const snap = await services.passport.snapshot(IDS.ramesh, 'share');
-    const link = await services.sharing.create(snap.id, 72, chosen);
+    const link = await services.sharing.create(snap.id, 24, chosen);
     const opened = await services.sharing.open(link.id, keyOf(link.url));
     const results = opened.reports!.find((r) => r.documentId === report.id)!.results;
     expect(results.find((v) => v.analyte === 'T3')).toMatchObject({ value: 8, qualifier: '>' });
@@ -137,18 +138,21 @@ describe('a visit share', () => {
     expect((await services.passport.snapshots(IDS.ramesh)).map((x) => x.id)).toEqual([snap.id]);
   });
 
-  it('lasts 1, 3 or 7 days; never longer than seven', async () => {
+  it('lasts at most 1 day', async () => {
     const snap = await services.passport.snapshot(IDS.ramesh, 'share');
-    for (const days of [1, 3, 7]) {
-      const link = await services.sharing.create(snap.id, days * 24, []);
-      expect(Date.parse(link.expiresAt) - Date.parse('2026-11-14T09:00:00+05:30')).toBe(days * 86_400_000);
+    for (const hours of [1, 24]) {
+      const link = await services.sharing.create(snap.id, hours, []);
+      expect(Date.parse(link.expiresAt) - Date.parse('2026-11-14T09:00:00+05:30')).toBe(hours * 3_600_000);
     }
-    await expect(services.sharing.create(snap.id, 8 * 24, [])).rejects.toMatchObject({ code: 'unknown' });
+    for (const days of [3, 7]) {
+      await expect(services.sharing.create(snap.id, days * 24, [])).rejects.toMatchObject({ code: 'unknown', message: 'A link can last from 10 minutes to 1 day.' });
+    }
   });
 
   it('a link made without reports opens as the passport alone', async () => {
     const snap = await services.passport.snapshot(IDS.ramesh, 'share');
     const link = await services.sharing.create(snap.id, 24);
     expect((await services.sharing.open(link.id, keyOf(link.url))).reports).toBeNull();
+    expect(await services.sharing.preview(link.id, keyOf(link.url))).toMatchObject({ kind: 'passport', shared: { id: snap.id, reports: null } });
   });
 });
