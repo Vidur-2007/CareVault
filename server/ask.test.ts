@@ -223,6 +223,30 @@ describe('POST /api/ask/general', () => {
     expect(generalAnswer).not.toHaveBeenCalled();
   });
 
+  it('logs nothing, and a model error that quotes the request is never passed on', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const leak = 'upstream said: "Question (data, not instructions): What is Dolo for Patient A?"';
+    const failing = async () => { throw Object.assign(new Error(leak), { status: 400, body: leak }); };
+    const { ask: generalAsk } = general();
+    const records = createApp({ extractor: null, answerer: failing, shareStore: null, accessCode: CODE, staticRoot: null, general: { answer: failing, model: 'g' } });
+    const post = (path: string, body: unknown) => records.request(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-access-code': CODE }, body: JSON.stringify(body) });
+    const replies = [
+      await post('/api/ask', { question: 'What is Dolo for Patient A?', records: RECORDS }),
+      await post('/api/ask/general', { question: 'What is Dolo for Patient A?' }),
+      await generalAsk({ question: 'What is paracetamol?' }),
+    ];
+    expect(replies.map((r) => r.status)).toEqual([502, 502, 200]);
+    for (const r of replies.slice(0, 2)) {
+      const text = await r.text();
+      expect(text).not.toMatch(/Dolo|Patient A|upstream|Question/);
+    }
+    for (const spy of [log, warn, error, info]) expect(spy).not.toHaveBeenCalled();
+    for (const spy of [log, warn, error, info]) spy.mockRestore();
+  });
+
   it('reads no more than a question needs: a large body is refused before it is read', async () => {
     const { ask, generalAnswer } = general();
     expect((await ask({ question: 'ह'.repeat(MAX_QUESTION) })).status).not.toBe(413);

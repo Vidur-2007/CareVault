@@ -87,6 +87,21 @@ describe('what the log records', () => {
     await services.activity.clear();
     expect(await services.activity.list()).toEqual([]);
   });
+
+  it('erasing the device erases the log; the answer and the general question are never in it', async () => {
+    fetcher.mockImplementation(async (url: string) => {
+      if (url === '/api/ask/general') return Response.json({ answer: 'Ramesh: metformin lowers sugar. Ask a doctor.', sources: ['NHS'] });
+      return Response.json({ answer: 'Patient A takes Metformin 500 mg, sugar 182.', usedRecordIds: [] });
+    });
+    await services.records.askAssistant(IDS.ramesh, QUESTION);
+    await services.records.askGeneral(IDS.ramesh, 'What is metformin for Ramesh?');
+    const stored = JSON.stringify((await db.settings.get('activityLog'))?.value);
+    for (const secret of ['sugar', '182', 'Metformin', 'metformin', 'Ramesh', 'Patient A', 'NHS']) expect(stored).not.toContain(secret);
+    expect(await services.activity.list()).toHaveLength(2);
+    await services.device.eraseAll({ leaveLinks: true });
+    expect(await db.settings.get('activityLog')).toBeUndefined();
+    expect(await services.activity.list()).toEqual([]);
+  });
 });
 
 describe('the entries themselves', () => {
