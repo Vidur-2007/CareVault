@@ -21,6 +21,7 @@ describe('the on-device question mirrors the server Ask', () => {
     ['export const ASK_SCHEMA = {', '} as const;'],
     ['export function askPrompt(', '\n}\n'],
     ['const oneLine = ', ';\n'],
+    ['export function asData(', '\n}\n'],
   ])('%s is the same text as in server/ask.ts', (start, end) => {
     expect(block(localAsk, start, end)).toBe(block(serverAsk, start, end));
   });
