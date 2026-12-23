@@ -133,6 +133,21 @@ Each medicine's page has **At home**: how many are left, the day they were count
 
 Names are written as recorded (`code.text`), without RxNorm, SNOMED or LOINC codes. CareVault does not store those codes, and guessing them would claim more than the family recorded. Documents are not included. Unlike the backup, the file is not encrypted, and the screen says so. Tests check the R4 JSON rules on every resource: no empty values, unique `urn:uuid` full URLs, and every reference resolving.
 
+### Ask: which model answers
+
+- **Record questions** are answered by Qwen2.5-7B on Modal (`ASK_PROVIDER=qwen`).
+- **Backup:** an optional second copy on another Modal account (`ASK_MODEL_BACKUP_URL`, `ASK_MODEL_BACKUP_KEY`) answers automatically when the first fails or runs out of credit.
+  - The first copy gets at most 60% of the time limit when a backup exists.
+  - The backup is woken after 10 seconds of silence, without sending any records.
+- **General health questions** that need no records (`POST /api/ask/general`) go to Gemini (`GEMINI_API_KEY`, `GEMINI_MODEL`).
+  - The device masks names, ID numbers and phone numbers first.
+  - The server refuses any general question that carries records.
+- **Cloud reading:** Gemini's free tier may use content to improve Google's products. So with `ASK_PROVIDER=qwen`, Gemini never sees records, and cloud reading stays off unless `CLOUD_READING=gemini`.
+- **Route details:** every answer includes `route`: which model answered, and how long each attempt took and how it ended. It never includes a key or an address.
+- **Without Gemini,** general questions are off (`/api/health` shows `"general": false`), and the rest of the app works as before.
+
+See [DEPLOY.md](DEPLOY.md) for the settings.
+
 ### Discharge mode
 
 A discharge summary with medicines on discharge has **Compare before, in hospital and after**. The screen puts three lists side by side:
