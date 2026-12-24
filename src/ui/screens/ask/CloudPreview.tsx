@@ -16,6 +16,20 @@ function Payload({ preview }: { preview: Preview }) {
   return (
     <div className="mt-2 flex flex-col gap-3">
       <p className="text-secondary text-ink-2">{masked ? `Masked on this device: ${masked}.` : 'Nothing in it needed masking.'}</p>
+      {/* A follow-up (ask-followups): the earlier turns go too, masked, and are shown as they go. */}
+      {preview.history && preview.history.length > 0 && (
+        <div>
+          <p className="text-secondary font-semibold text-ink-3">{plural(preview.history.length, 'earlier question')} and {preview.history.length === 1 ? 'its answer' : 'their answers'}</p>
+          <ol aria-label="Earlier turns to send" className="mt-1 flex max-h-72 flex-col gap-2 overflow-y-auto rounded-panel bg-surface-muted px-3 py-2">
+            {preview.history.map((t, i) => (
+              <li key={i} className="font-mono text-secondary text-ink [overflow-wrap:anywhere]">
+                <span className="block"><span className="text-ink-3">Q{i + 1}:</span> {t.question}</span>
+                <span className="block"><span className="text-ink-3">A{i + 1}:</span> {t.answer}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
       <div>
         <p className="text-secondary font-semibold text-ink-3">The question</p>
         <p className="mt-1 whitespace-pre-wrap rounded-panel bg-surface-muted px-3 py-2 font-mono text-secondary text-ink [overflow-wrap:anywhere]">{preview.question}</p>
@@ -56,7 +70,8 @@ export function CloudPreview({ preview, destination, onSend, onCancel }: {
       <p className="mt-1 text-ink-2">Nothing has been sent yet. This is exactly what will go to {destination}, with names, places and numbers already masked.</p>
       <details open className="group mt-2">
         <summary className="min-h-11 cursor-pointer py-2 font-semibold text-teal-ink">
-          {preview.to === 'records' ? `The masked question and ${plural(preview.records.length, 'record')}` : 'The masked question'}
+          {(preview.to === 'records' ? `The masked question and ${plural(preview.records.length, 'record')}` : 'The masked question')
+            + (preview.history?.length ? `, with ${plural(preview.history.length, 'earlier turn')}` : '')}
         </summary>
         <Payload preview={preview} />
       </details>

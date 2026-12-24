@@ -24,6 +24,7 @@ import { todayFor } from '../../../contract/today';
 import { cleanSchedule, describeSchedule } from '../../../contract/schedule';
 import { answerOnDevice, assembleAnswer, buildChunks, generalAnswerFrom, medicinesNamed, pickChunks } from '../../../contract/assistant';
 import { generalPayload, PREVIEW_STALE, recordsPayload, samePayload } from '../../../contract/askCloud';
+import { historyFor, maskedOnDevice } from '../../../contract/askHistory';
 import { deidentify, maskGeneralQuestion, otherPeople, type AskIdentity } from '../../../contract/askMask';
 import { withLabValues } from '../../../contract/askLabs';
 import { generalAnswer, withLibrary } from '../../../contract/askLibrary';
@@ -740,9 +741,10 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
       askAssistant: (profileId, question, options) => read('records', async () => {
         const plan = assistantPlan(profileId, question, !options?.onDevice);
         if (options?.onDevice) {
-          return answerOnDevice({ question: plan.text, sent: plan.sent, data: plan.data, duplicates: plan.duplicates, onDevice: options.onDevice });
+          const onDevice = options.history ? maskedOnDevice(options.onDevice, identityOf(profileId), options.history) : options.onDevice;
+          return answerOnDevice({ question: plan.text, sent: plan.sent, data: plan.data, duplicates: plan.duplicates, onDevice });
         }
-        const guard = deidentify(plan.text, plan.sent, identityOf(profileId));
+        const guard = deidentify(plan.text, plan.sent, identityOf(profileId), { history: historyFor('records', options?.history) });
         if (options?.approved && !samePayload(options.approved, recordsPayload(guard))) throw new T.ServiceError('stale', PREVIEW_STALE);
         if (on('assistant')) {
           logActivity({ kind: 'ask', profileId, count: plan.sent.length, model: 'gemini', ok: false });
@@ -760,9 +762,9 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
           answeredBy: { where: 'server' as const, model: null, ms: null },
         };
       }),
-      previewAssistant: (profileId, question) => read('records', () => {
+      previewAssistant: (profileId, question, options) => read('records', () => {
         const plan = assistantPlan(profileId, question, false);
-        return recordsPayload(deidentify(plan.text, plan.sent, identityOf(profileId)));
+        return recordsPayload(deidentify(plan.text, plan.sent, identityOf(profileId), { history: historyFor('records', options?.history) }));
       }),
       // No general model in the mock (settings.get().generalAvailable is false), but when a test
       // turns it on: a fixed general answer, with the question masked as the real services do.
@@ -770,7 +772,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         getProfile(ctx, profileId);
         const text = askText(question);
         if (!state.settings.assistantAllowed) throw new T.ServiceError('cloud_consent_required', 'Turn on AI first. It sends the question, masked, to the server to answer.');
-        const guard = maskGeneralQuestion(text, identityOf(profileId));
+        const guard = maskGeneralQuestion(text, identityOf(profileId), historyFor('general', options?.history));
         if (options?.approved && !samePayload(options.approved, generalPayload(guard))) throw new T.ServiceError('stale', PREVIEW_STALE);
         if (on('assistant')) {
           logActivity({ kind: 'ask', profileId, count: 0, model: 'gemini', ok: false });
@@ -779,9 +781,9 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         logActivity({ kind: 'ask', profileId, count: 0, model: 'gemini', ok: true });
         return generalAnswerFrom(text, { answer: `General information about your question: "${guard.question}".`, sources: ['MedlinePlus'] }, guard);
       }),
-      previewGeneral: (profileId, question) => read('records', () => {
+      previewGeneral: (profileId, question, options) => read('records', () => {
         getProfile(ctx, profileId);
-        return generalPayload(maskGeneralQuestion(askText(question), identityOf(profileId)));
+        return generalPayload(maskGeneralQuestion(askText(question), identityOf(profileId), historyFor('general', options?.history)));
       }),
     },
 

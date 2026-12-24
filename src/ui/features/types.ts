@@ -18,6 +18,7 @@ export interface FeatureModule {
   summary: string;
   /** On unless the family turns it off (or the build lists it in VITE_FEATURES_OFF). */
   defaultOn: boolean;
+  /** Its pages. Empty for a module that adds to an existing screen instead (ask-followups: Ask). */
   routes: FeatureRoute[];
   /** A link under "More" on Home, when the feature is on. */
   home?: { to: string; label: string; detail: string; icon: LucideIcon };

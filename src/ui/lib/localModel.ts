@@ -6,7 +6,7 @@
 // main bundle nor the page's responsiveness pays for it.
 import type { InitProgressReport, WebWorkerMLCEngine } from '@mlc-ai/web-llm';
 import type { ModelTriage } from '../../contract/askCloud';
-import { ASK_INSTRUCTION, ASK_SCHEMA, askPrompt, fitRecords, LOCAL_QUESTION_MAX, parseLocalAnswer } from './localModel/ask';
+import { ASK_INSTRUCTION, ASK_SCHEMA, askPrompt, fitHistory, fitRecords, historyCost, LOCAL_QUESTION_MAX, LOCAL_RECORDS_BUDGET, parseLocalAnswer, type HistoryTurn } from './localModel/ask';
 
 export type LocalModelState =
   | { kind: 'unsupported'; reason: string }
@@ -313,17 +313,20 @@ const abortError = () => new DOMException('The question was stopped.', 'AbortErr
  * server's Ask. Loads the model first if needed. Records are kept in the order given until about
  * 9,000 characters (the model's reading limit). One question at a time; the signal stops it.
  */
-export function answerLocally(question: string, records: LocalRecord[], signal?: AbortSignal): Promise<LocalAnswer> {
-  const run = queue.then(() => answer(question, records, signal));
+/** history: earlier turns of the conversation, masked by the caller (ask-followups). */
+export function answerLocally(question: string, records: LocalRecord[], signal?: AbortSignal, history?: readonly HistoryTurn[]): Promise<LocalAnswer> {
+  const run = queue.then(() => answer(question, records, signal, history));
   queue = run.catch(() => undefined);
   return run;
 }
 
-async function answer(question: string, records: LocalRecord[], signal?: AbortSignal): Promise<LocalAnswer> {
+async function answer(question: string, records: LocalRecord[], signal?: AbortSignal, history?: readonly HistoryTurn[]): Promise<LocalAnswer> {
   const started = performance.now();
   if (signal?.aborted) throw abortError();
   if (!localModelEnabled()) throw new Error('Answering on this device is off. Turn it on in Settings first.');
-  const fitted = fitRecords(records);
+  // The earlier turns take part of the room the records would have: the model reads 4,096 tokens.
+  const turns = fitHistory(history);
+  const fitted = fitRecords(records, LOCAL_RECORDS_BUDGET - historyCost(turns));
   if (!question.trim()) throw new Error('Type a question first.');
   if (fitted.length === 0) throw new Error('There are no records to answer from.');
   await loadLocalModel();
@@ -342,7 +345,7 @@ async function answer(question: string, records: LocalRecord[], signal?: AbortSi
     const reply = await Promise.race([off, current.engine.chat.completions.create({
       messages: [
         { role: 'system', content: ASK_INSTRUCTION },
-        { role: 'user', content: askPrompt(question.slice(0, LOCAL_QUESTION_MAX), fitted) },
+        { role: 'user', content: askPrompt(question.slice(0, LOCAL_QUESTION_MAX), fitted, turns) },
       ],
       temperature: 0,
       max_tokens: MAX_TOKENS,

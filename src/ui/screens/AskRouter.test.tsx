@@ -17,6 +17,7 @@ import { routes } from '../app/routes';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
 import { ASSISTANT_STARTING, MODEL_FOR_DOCTOR, MODEL_URGENT } from './ask/askText';
 import { PREVIEW_KEYS } from './ask/previewPrefs';
+import { setFeatureOn } from '../features/flags';
 
 const engine = vi.hoisted(() => ({
   enabled: false,
@@ -55,7 +56,10 @@ const withSettings = (s: CareVaultServices, over: Partial<Awaited<ReturnType<Car
 const steps = async (region: HTMLElement) => within(await within(region).findByRole('list', { name: 'Steps that ran' })).getAllByRole('listitem').map((li) => li.textContent ?? '');
 
 let fetchSpy: ReturnType<typeof vi.spyOn>;
+// These tests are about one question at a time: follow-ups (on by default) are tested in
+// features/ask-followups/, so the module is off here.
 beforeEach(() => {
+  setFeatureOn('ask-followups', false);
   engine.enabled = false;
   engine.downloaded = false;
   engine.state = { kind: 'off' };
@@ -63,6 +67,7 @@ beforeEach(() => {
   fetchSpy = vi.spyOn(globalThis, 'fetch');
 });
 afterEach(() => {
+  setFeatureOn('ask-followups', true);
   vi.restoreAllMocks();
   vi.useRealTimers();
   localStorage.removeItem(PREVIEW_KEYS.records);

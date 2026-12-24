@@ -36,6 +36,8 @@ import { LabValues, LibraryCards, resultLink } from './ask/AnswerParts';
 import { DoctorHandoff, EmergencyPanel } from './ask/AskSafetyPanels';
 import { HowFound } from './ask/HowFound';
 import { GeneralAssistant, GeneralUnavailable, RecordsAssistant } from './ask/RoutedAnswer';
+// ask-followups: the conversation, kept in this tab only (features/ask-followups/).
+import { ConversationSoFar, followUpNeedsDoctor, useConversation } from '../features/ask-followups';
 import { ASK_FOOTER, examples, kindLabel, lookingFor, NOT_UNDERSTOOD, resultMeta } from './ask/askText';
 import { useLocalModel } from './ask/useLocalModel';
 
@@ -81,6 +83,8 @@ export function AskScreen() {
   const medicines = useMemo(() => (routine.data ?? []).flatMap((m) => [m.productName, ...m.ingredients.map((i) => i.name)]), [routine.data]);
   const chips = examples(profile!);
   const localModel = useLocalModel();
+  // ask-followups: the last few questions and answers, in memory in this tab; off: one at a time.
+  const conversation = useConversation();
 
   // The conversation lasts a minute from the last edit or question, or from the answer arriving
   // when one was on its way. Reading or scrolling does not extend it. While an answer is still on
@@ -100,9 +104,10 @@ export function AskScreen() {
   // The two checks (timed when the question was asked, for the trace).
   const checks = useMemo(() => ({
     topic: question ? urgentTopic(question, asked?.previous ?? null) : null,
-    doctor: question !== '' && needsDoctor(question, { medicines }),
+    // ask-followups: a follow-up is also read with the question before it ("Can he double it?").
+    doctor: question !== '' && (conversation.on ? followUpNeedsDoctor(question, asked?.previous ?? null, { medicines }) : needsDoctor(question, { medicines })),
     ms: asked?.guardMs ?? null,
-  }), [question, asked?.previous, asked?.guardMs, medicines]);
+  }), [question, asked?.previous, asked?.guardMs, medicines, conversation.on]);
   const topic = checks.topic;
   const [notNow, setNotNow] = useState<number | null>(null);
   const emergencyTopic = asked ? (topic !== null && notNow !== asked.id ? topic : null) : keptEmergency;
@@ -116,6 +121,7 @@ export function AskScreen() {
   };
   const end = (dropDraft: boolean) => {
     setKeptEmergency(emergencyTopic);
+    conversation.clear(); // ask-followups
     setAsked(null);
     setNotNow(null);
     if (dropDraft || draft === sent) setDraft('');
@@ -137,7 +143,8 @@ export function AskScreen() {
     setKeptEmergency(null);
     const started = performance.now();
     urgentTopic(text, previous);
-    needsDoctor(text, { medicines });
+    if (conversation.on) followUpNeedsDoctor(text, previous, { medicines });
+    else needsDoctor(text, { medicines });
     setAsked({ id: (asked?.id ?? 0) + 1, text, previous, guardMs: performance.now() - started });
     setSent(text);
     setDraft(text);
@@ -146,6 +153,7 @@ export function AskScreen() {
   // that arrives late is dropped with the conversation it belonged to. Emergency help stays. An
   // answer still on its way keeps the conversation: the minute counts from when it arrived.
   const emergencyNow = useRef(emergencyTopic);
+  const clearConversation = conversation.clear;
   useEffect(() => {
     emergencyNow.current = emergencyTopic;
   });
@@ -159,6 +167,7 @@ export function AskScreen() {
       hiddenAt.current = null;
       if (away !== null && !waiting.current && Date.now() - Math.max(away, lastActive.current) > FOLLOW_UP_MS) {
         setKeptEmergency(emergencyNow.current);
+        clearConversation(); // ask-followups
         setAsked(null);
         setNotNow(null);
         setDraft('');
@@ -167,7 +176,7 @@ export function AskScreen() {
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, []);
+  }, [clearConversation]);
 
   // The server says whether it has a model to answer with; a hosted demo without one offers no AI.
   const assistantAvailable = settings.data?.assistantAvailable ?? false;
@@ -284,6 +293,8 @@ export function AskScreen() {
           )}
         </div>
 
+        {/* ask-followups: the earlier questions, and Start a new conversation. */}
+        {!emergency && <ConversationSoFar turns={conversation.earlier(asked ? turn : Number.MAX_SAFE_INTEGER)} onClear={() => end(true)} />}
         {emergency ? (
           <EmergencyPanel topic={emergencyTopic} profile={profile!} onNotNow={() => {
             if (asked) setNotNow(asked.id);
@@ -309,6 +320,7 @@ export function AskScreen() {
               lookup={lookup}
               hasResults={!!answer.data?.understood}
               onBusy={onBusy}
+              {...conversation.forQuestion(turn, 'record', question)}
             >
               {localResults}
             </RecordsAssistant>
@@ -325,6 +337,7 @@ export function AskScreen() {
               guardMs={checks.ms}
               library={libraryAnswers(answer.data) ? answer.data! : null}
               onBusy={onBusy}
+              {...conversation.forQuestion(turn, 'general', question)}
               fallback={libraryAnswers(answer.data) ? <LibraryCards cards={answer.data!.library!.cards} separate={false} /> : <GeneralUnavailable />}
             />
             {another}
