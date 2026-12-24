@@ -37,9 +37,8 @@ export function EmergencyPanel({ topic, profile, onNotNow, byModel = false }: {
         <Siren aria-hidden className="size-6 shrink-0" />
         If this is happening now, get help now
       </h2>
-      {byModel && <p className="mt-2 font-semibold text-red-ink">{MODEL_URGENT}</p>}
-      <p className="mt-2 text-[length:calc(18px*var(--text-scale))] text-ink">{URGENT_TEXT[topic]} {EMERGENCY_CALL_TEXT}</p>
-      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+      {/* The numbers come first, so the first call fits on the smallest phone with Larger text. */}
+      <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
         {EMERGENCY_NUMBERS.map((n, i) => (
           <a key={n.number} href={`tel:${n.number}`} className={buttonClasses({ variant: i === 0 ? 'danger' : 'secondary' })}>
             <Phone aria-hidden className="size-5" />
@@ -54,6 +53,8 @@ export function EmergencyPanel({ topic, profile, onNotNow, byModel = false }: {
         )}
       </div>
       {contact && !contactHref && <p className="mt-3 text-ink-2">Emergency contact: {contact}</p>}
+      {byModel && <p className="mt-4 font-semibold text-red-ink">{MODEL_URGENT}</p>}
+      <p className={`${byModel ? 'mt-2' : 'mt-4'} text-[length:calc(18px*var(--text-scale))] text-ink`}>{URGENT_TEXT[topic]} {EMERGENCY_CALL_TEXT}</p>
       <p className="mt-4 text-ink-2">
         CareVault cannot help in an emergency. For the doctors or the ambulance crew:{' '}
         <Link to="/passport/emergency" className="font-semibold text-teal underline underline-offset-4">{first}&rsquo;s emergency card</Link>
