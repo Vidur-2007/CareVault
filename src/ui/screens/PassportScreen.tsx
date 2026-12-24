@@ -1,7 +1,8 @@
-// Passport: the daily medicine schedule first; below it, folded: allergies and history, the next visit,
+// Passport: who it is, with Print, Share and the emergency card at the top; then the daily medicine
+// schedule; below it, folded: allergies and history, the next visit,
 // recent changes, and "More" (how complete it is, links and saved copies, other pages). What needs
 // an answer is on Home's "Needs attention", with a link from here. Print and Share go through a snapshot.
-import { CalendarDays, HeartPulse, History, LayoutGrid, Printer, QrCode as QrIcon, Save } from 'lucide-react';
+import { CalendarDays, HeartPulse, History, LayoutGrid, Printer, QrCode as QrIcon, Save, Siren } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, useLocation } from 'react-router';
 import { Button } from '../components/Button';
@@ -64,7 +65,7 @@ export function PassportScreen() {
   const error = routine.error ?? health.error ?? visit.error;
 
   const header = (
-    <header className="grid items-center gap-x-2 gap-y-3 min-[360px]:grid-cols-[1fr_auto] md:gap-4">
+    <header className="grid items-center gap-x-2 gap-y-3 min-[360px]:grid-cols-[1fr_auto] md:grid-cols-[1fr_auto_auto] md:gap-4">
       <h1 className="section-title max-sm:text-[length:calc(31px*var(--text-scale))]">Passport</h1>
       <div className="col-span-full flex flex-col gap-x-8 gap-y-1.5 rounded-card border border-line bg-surface p-4 shadow-card min-[360px]:row-start-2 sm:flex-row sm:flex-wrap sm:items-baseline md:px-6">
         <p className="text-body-sm text-ink md:text-[length:calc(17px*var(--text-scale))]">
@@ -90,7 +91,16 @@ export function PassportScreen() {
         </dl>
         <p className="text-secondary text-ink-2 md:text-[length:calc(15px*var(--text-scale))]">Emergency contact: {p.emergencyContact ?? 'not added'}</p>
       </div>
-      <div className="flex flex-wrap gap-2 min-[360px]:col-start-2 min-[360px]:row-start-1 max-sm:[&>button]:min-h-11 max-sm:[&>button]:px-2.5 max-sm:[&>button]:text-secondary max-sm:[&>button>svg:not(.animate-spin)]:hidden">
+      {/* The emergency card is one tap from the top, without opening More: under who it is on
+          phones and tablets, beside Print and Share from md up. */}
+      <Link
+        to="/passport/emergency"
+        className="col-span-full inline-flex min-h-11 items-center justify-center gap-2 rounded-button border border-red-line bg-red-tint px-4 py-2 font-semibold text-red-ink transition-[filter] hover:brightness-[0.97] min-[360px]:row-start-3 md:col-span-1 md:col-start-2 md:row-start-1 md:min-h-12 md:px-5 md:text-[length:calc(15px*var(--text-scale))] print:hidden"
+      >
+        <Siren aria-hidden className="size-5 shrink-0" />
+        Emergency card
+      </Link>
+      <div className="flex flex-wrap gap-2 min-[360px]:col-start-2 min-[360px]:row-start-1 md:col-start-3 max-sm:[&>button]:min-h-11 max-sm:[&>button]:px-2.5 max-sm:[&>button]:text-secondary max-sm:[&>button>svg:not(.animate-spin)]:hidden">
         <Button icon={<Printer aria-hidden className="size-5" />} onClick={() => void outputs.print()} loading={outputs.pending}>Print</Button>
         <Button variant="secondary" icon={<QrIcon aria-hidden className="size-5" />} onClick={() => void outputs.share()}>Share with QR</Button>
       </div>

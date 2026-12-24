@@ -33,6 +33,29 @@ afterEach(() => {
   localStorage.removeItem('cv.profileId');
 });
 
+describe('Passport: the emergency card from the top', () => {
+  it('links the emergency card beside who it is and Print, before the schedule and outside More', async () => {
+    renderPassport();
+    await ready();
+    const links = screen.getAllByRole('link', { name: 'Emergency card' });
+    const top = links[0];
+    expect(top).toHaveAttribute('href', '/passport/emergency');
+    expect(top.closest('details')).toBeNull();
+    expect(top.closest('header')).toContainElement(screen.getByRole('button', { name: 'Print' }));
+    expect(top.compareDocumentPosition(schedule()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The one in More stays too.
+    expect(links.slice(1).map((l) => l.closest('details')?.id)).toEqual(['more']);
+  });
+
+  it('opens the emergency card in one tap', async () => {
+    const { router } = renderPassport();
+    await ready();
+    await userEvent.click(screen.getAllByRole('link', { name: 'Emergency card' })[0]);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/passport/emergency'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Emergency card' })).toBeInTheDocument();
+  });
+});
+
 describe('Passport: the live passport', () => {
   it('shows the patient strip, the visit and every section from the sample case', async () => {
     renderPassport();
