@@ -112,6 +112,11 @@ describe('the answer checker: every answer cites its record or source', () => {
     expect(checkAnswer('The HbA1c was 8.1 %.', record(q, [])).reasons).toContain('not_cited');
     expect(checkAnswer('The HbA1c was 7.2 % and the LDL was 112 mg/dL.', record(q, [])).reasons).toContain('not_cited');
     expect(checkAnswer('The HbA1c was checked in October.', record(q, [])).reasons).toContain('not_cited');
+    // With no value: the records that share the answer's own words, unless it says the records do not say.
+    const allergy = checkAnswer('Yes, he is allergic to sulfa drugs: rash.', record('Is he allergic to anything?', []));
+    expect(allergy.ok).toBe(true);
+    expect(allergy.cites.map((c) => (c.kind === 'record' ? c.id : ''))).toEqual(['a1']);
+    expect(checkAnswer('The records do not mention sulfa drugs or a rash.', record('Is he allergic to anything?', [])).reasons).toContain('not_cited');
     // Ids the model did give are used as given.
     expect(checkAnswer('The HbA1c was 7.2 %.', record(q, ['m1'])).reasons).toContain('not_in_records');
   });
@@ -152,6 +157,10 @@ describe('the answer checker: no diagnosis or judgement', () => {
 
   it('takes links out of what is shown', () => {
     expect(checkAnswer('Metformin is listed. See https://evil.example/x.', record('Is metformin listed?', ['m1'])).text).toBe(`Metformin is listed. See ${LINK_REMOVED}.`);
+  });
+
+  it('writes dates in a record answer the way people read them', () => {
+    expect(checkAnswer('The HbA1c on 2026-10-20 was 7.2 %.', record('What was the last HbA1c?', ['l1'])).text).toBe('The HbA1c on 20 October 2026 was 7.2 %.');
   });
 
   it('takes the record ids it was given out of what is shown, and keeps the rest', () => {
