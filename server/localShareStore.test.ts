@@ -142,4 +142,19 @@ describe('the share routes on the local store', () => {
     expect((await app.request(`/api/share/${id}`)).status).toBe(404);
     expect(readFileSync(path, 'utf8')).not.toContain(id);
   });
+
+  it('ten people pressing View passport at the same moment: one gets the passport, nine are told it was used', async () => {
+    const app = createApp({ extractor: null, shareStore: createLocalShareStore(path, () => clock), now: () => clock, rateLimit: 1000, staticRoot: null });
+    const created = await app.request('/api/share', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ciphertext: 'c1pher', iv: 'c29tZS1pdi0xMjM0', expiresAt: '2026-11-30T11:00:00.000Z', once: true }),
+    });
+    const { id } = (await created.json()) as { id: string };
+    const opens = await Promise.all(Array.from({ length: 10 }, () => app.request(`/api/share/${id}/open`, { method: 'POST' })));
+    expect(opens.map((r) => r.status).sort()).toEqual([200, ...Array(9).fill(410)]);
+    expect(await opens.find((r) => r.status === 200)!.json()).toEqual({ ciphertext: 'c1pher', iv: 'c29tZS1pdi0xMjM0' });
+    // The passport is gone from the file; only the empty row is left until it expires.
+    expect(readFileSync(path, 'utf8')).not.toContain('c1pher');
+  });
 });

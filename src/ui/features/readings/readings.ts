@@ -192,7 +192,8 @@ export function dangerousParts(r: Reading): string[] {
 
 // ---------- keeping them ----------
 
-const PREFIX = 'carevault.readings.v1.';
+export const READINGS_PREFIX = 'carevault.readings.v1.';
+const PREFIX = READINGS_PREFIX;
 export const readingsKey = (profileId: string) => `${PREFIX}${profileId}`;
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);

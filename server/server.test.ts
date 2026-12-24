@@ -180,6 +180,15 @@ describe('share routes', () => {
     expect(await status()).toMatchObject({ once: true, openedAt: '2026-11-14T10:20:00.000Z' });
   });
 
+  it('ten people pressing View passport at the same moment on an open-once link: exactly one gets in', async () => {
+    const { json, db } = setup();
+    const { id } = (await (await json('POST', '/api/share', { ...share(), once: true })).json()) as { id: string };
+    const opens = await Promise.all(Array.from({ length: 10 }, () => json('POST', `/api/share/${id}/open`)));
+    expect(opens.map((r) => r.status).sort()).toEqual([200, ...Array(9).fill(410)]);
+    // The one update that found opened_at empty deleted the passport from the row.
+    expect(db.rows.find((r) => r.id === id)).toMatchObject({ ciphertext: '', iv: '' });
+  });
+
   it('View passport on an ordinary link opens it as often as needed and records the first time', async () => {
     const { json, setTime } = setup();
     const { id, revokeToken } = (await (await json('POST', '/api/share', share())).json()) as { id: string; revokeToken: string };

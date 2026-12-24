@@ -193,8 +193,10 @@ export interface CareVaultServices {
   };
 
   backup: {
-    export(passphrase: string): Promise<Blob>;
-    import(file: Blob, passphrase: string): Promise<void>;          // reads v1 and v2 backups
+    // A new backup needs a passphrase of BACKUP_PASSPHRASE_MIN characters; extras are the
+    // features' own data kept in this browser (readings, handover notes), saved with the records.
+    export(passphrase: string, extras?: T.DeviceExtras): Promise<Blob>;
+    import(file: Blob, passphrase: string): Promise<T.BackupRestored>;  // reads v1, v2 and v3 backups, with any passphrase
   };
 
   settings: {

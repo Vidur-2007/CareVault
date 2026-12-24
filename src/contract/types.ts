@@ -762,3 +762,21 @@ export const AI_LIMIT_TEXT: Record<AiLimitReason, string> = {
   ai_session: 'AI has been used a lot in this browser, so this answer is from the search on this device. Try AI again later.',
   ai_day: 'AI has been used as much as this server allows today, so this answer is from the search on this device. AI starts again at midnight UTC (5:30 in the morning in India).',
 };
+
+// ---------- backups ----------
+
+/** The shortest passphrase a new backup may have. A backup made with a shorter one still opens. */
+export const BACKUP_PASSPHRASE_MIN = 12;
+export const BACKUP_PASSPHRASE_TOO_SHORT = `Use a passphrase of at least ${BACKUP_PASSPHRASE_MIN} characters. A short sentence is easy to remember.`;
+
+/**
+ * What the app's optional features keep in this browser outside the records (home readings,
+ * handover notes): by feature id, then by storage key, the text kept. Saved in the backup with
+ * the records, encrypted the same way.
+ */
+export type DeviceExtras = Record<string, Record<string, string>>;
+
+export interface BackupRestored {
+  /** The features' data saved in the backup; null in a backup made before it held any. */
+  extras: DeviceExtras | null;
+}

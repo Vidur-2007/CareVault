@@ -3,7 +3,7 @@
 import { motion } from 'motion/react';
 import { ArrowRight, Camera, ClipboardCheck, FileHeart, Plus, RotateCcw, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { Profile } from '../../contract/types';
 import { useMotionPresets } from '../app/motion';
 import { Button } from '../components/Button';
@@ -153,7 +153,7 @@ export function WelcomeScreen() {
           <footer className="order-3 mx-auto w-full max-w-[520px] border-t border-line pt-4 text-secondary leading-relaxed text-ink-3">
             <p className="flex items-start gap-2.5">
               <ShieldCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-teal" />
-              <span>Kept on this device. Records leave it only when you use cloud reading, the Ask assistant or a share link.</span>
+              <span>Kept on this device. Records leave it only when you use cloud reading, the Ask assistant or a share link. <Link to="/privacy" className="inline-flex min-h-11 items-center font-semibold text-teal underline decoration-teal/40 underline-offset-4 hover:decoration-teal">Privacy</Link></span>
             </p>
             <p className="mt-2 pl-[30px] text-min">CareVault lists what you enter and confirm. It is not medical advice.</p>
           </footer>

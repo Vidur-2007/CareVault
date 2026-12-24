@@ -1596,8 +1596,8 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     },
 
     backup: {
-      export: guarded(async (passphrase) => {
-        const file = await exportBackupV2(repos, passphrase, { iterations: options.backupIterations, now: clock });
+      export: guarded(async (passphrase, extras) => {
+        const file = await exportBackupV2(repos, passphrase, { iterations: options.backupIterations, now: clock, extras });
         await repos.settings.set(LAST_BACKUP_KEY, nowIso());
         return file;
       }),

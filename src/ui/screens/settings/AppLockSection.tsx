@@ -114,7 +114,9 @@ export function AppLockSection() {
           ? `On. The app locks after ${minutesLabel(config.idleMinutes)} without use, or after ${minutesLabel(config.hiddenMinutes)} in the background.`
           : 'Off. Anyone holding this device can open the records.'}
       </p>
-      <p className="mt-1 text-secondary text-ink-3">{LOCK_TEXT.what} {LOCK_TEXT.limits} {LOCK_TEXT.forgot}</p>
+      <p className="mt-1 text-secondary text-ink-3">{LOCK_TEXT.what} {LOCK_TEXT.forgot}</p>
+      {/* What the lock is not, said where it is set, in the body text: it is easy to take for encryption. */}
+      <p className="mt-2 text-ink-2">{LOCK_TEXT.limits}</p>
       {!config && appLock.resetAt && (
         <p role="note" className="mt-3 rounded-panel bg-amber-tint px-4 py-3 text-ink">
           The app lock was reset on {formatLocalDateTime(appLock.resetAt)} from the lock screen. Set a passphrase to lock the app again.

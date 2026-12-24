@@ -154,7 +154,7 @@ describe('the printed QR', () => {
     // One day, with the reports chosen for the planned visit ticked to start with.
     const defaults = initialReportIds(await s.documents.list(IDS.ramesh), '2026-11-14', await s.visits.next(IDS.ramesh));
     expect(defaults.length).toBeGreaterThan(0);
-    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.any(String), 24, defaults, { once: false }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.any(String), 24, defaults, { once: true }));
     const link = await create.mock.results[0].value;
     const [snap] = await s.passport.snapshots(IDS.ramesh);
     expect(snap).toMatchObject({ id: create.mock.calls[0][0], reason: 'share' });

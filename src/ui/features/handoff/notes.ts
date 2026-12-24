@@ -1,6 +1,7 @@
-// "Notes from me" on the handover note: kept in this browser only (localStorage), one per profile.
-// Not in the records, backups or share links.
-const PREFIX = 'carevault.handoff.notes.v1.';
+// "Notes from me" on the handover note: kept in this browser (localStorage), one per profile, and
+// saved in backups (features/backupExtras.ts). Not in the records or share links.
+export const NOTES_PREFIX = 'carevault.handoff.notes.v1.';
+const PREFIX = NOTES_PREFIX;
 
 export const notesKey = (profileId: string) => `${PREFIX}${profileId}`;
 

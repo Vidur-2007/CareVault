@@ -74,7 +74,7 @@ describe('Welcome screen', () => {
   it('a file over 2 GB is refused when chosen, with a message saying why, and never read', async () => {
     const { services } = renderWelcome();
     let imported = false;
-    services.backup.import = async () => { imported = true; };
+    services.backup.import = async () => { imported = true; return { extras: null }; };
     await userEvent.click(await screen.findByRole('button', { name: 'Have a backup? Restore it here' }));
     const huge = new File(['x'], 'huge.cvbackup');
     Object.defineProperty(huge, 'size', { value: 3 * 1024 ** 3 });

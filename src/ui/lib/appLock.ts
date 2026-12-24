@@ -1,6 +1,6 @@
 // The app lock: a passphrase asked for when the app opens, and again after it has been idle or hidden
 // for a while. Only a salted PBKDF2 hash of the passphrase is kept, in this browser's localStorage.
-// The lock keeps the app closed on this device; it does not encrypt the records, so a reset can
+// The lock hides the screen on this device; it does not encrypt the records, so a reset can
 // always open them again: nobody is locked out of their own records.
 
 export const LOCK_KEY = 'cv.lock';
@@ -44,7 +44,7 @@ const EMPTY_STATE: LockState = { failures: 0, lastFailureAt: null, resetAt: null
 
 export const LOCK_TEXT = {
   what: 'The app asks for this passphrase when it opens, and again after it has been idle or in the background for a while.',
-  limits: 'The lock keeps the app closed on this device. It does not encrypt the records, so it is not a protection against someone who can use this browser’s developer tools.',
+  limits: 'The lock hides the screen; it does not encrypt the records. Someone who can use this browser’s developer tools, or copy its files, can still read them. Backups and share links are encrypted separately.',
   forgot: 'If the passphrase is forgotten, the lock can be reset from the lock screen. Resetting removes the lock only: the records stay as they are.',
   reset: 'This is a reset of the app lock. It removes the passphrase from this device so the app opens without one. Your records are not deleted or changed. Anyone holding this device can then open the app, so set a new passphrase in Settings afterwards.',
 } as const;

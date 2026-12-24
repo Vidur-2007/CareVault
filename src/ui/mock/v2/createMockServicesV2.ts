@@ -941,8 +941,9 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
     },
 
     backup: {
-      export: (passphrase) => write('backup', async () => {
-        if (passphrase.length < 8) throw new T.ServiceError('bad_passphrase', 'Use a passphrase of at least 8 characters.');
+      export: (passphrase, extras = {}) => write('backup', async () => {
+        // New backups only: a restore takes any passphrase, as the real one does.
+        if (passphrase.length < T.BACKUP_PASSPHRASE_MIN) throw new T.ServiceError('bad_passphrase', T.BACKUP_PASSPHRASE_TOO_SHORT);
         const check = await sha256Hex(new Blob([`carevault-mock:${passphrase}`]));
         const files: Record<string, { type: string; data: string }> = {};
         for (const [id, blob] of state.files) files[id] = { type: blob.type, data: await toBase64(blob) };
@@ -951,11 +952,11 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
           revisions: [...state.revisions], gmail: { connected: state.gmail.connected, imported: [...state.gmail.imported] },
         };
         state.settings.lastBackupAt = ctx.now();
-        const payload = { format: BACKUP_FORMAT, version: 2, check, data, files };
+        const payload = { format: BACKUP_FORMAT, version: 2, check, data, files, extras };
         return new Blob([JSON.stringify(payload)], { type: 'application/json' });
       }),
       import: (file, passphrase) => write('backup', async () => {
-        let parsed: { format?: string; version?: number; check?: string; data?: Record<string, unknown>; files?: Record<string, { type: string; data: string }> };
+        let parsed: { format?: string; version?: number; check?: string; data?: Record<string, unknown>; files?: Record<string, { type: string; data: string }>; extras?: T.DeviceExtras };
         try {
           parsed = JSON.parse(await file.text());
         } catch {
@@ -985,6 +986,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
           for (const [id, f] of Object.entries(parsed.files ?? {})) next.files.set(id, fromBase64(f.data));
         }
         state = next;
+        return { extras: parsed.extras ?? null };
       }, 2),
     },
 

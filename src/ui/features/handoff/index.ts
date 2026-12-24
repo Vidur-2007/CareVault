@@ -4,7 +4,7 @@ import { HeartHandshake } from 'lucide-react';
 import { createElement, lazy, Suspense } from 'react';
 import { ScreenFallback } from '../../components/ScreenFallback';
 import type { FeatureModule } from '../types';
-import { forgetNotes } from './notes';
+import { forgetNotes, NOTES_PREFIX } from './notes';
 
 const HandoffScreen = lazy(async () => ({ default: (await import('./HandoffScreen')).HandoffScreen }));
 
@@ -15,5 +15,6 @@ export const handoff: FeatureModule = {
   defaultOn: true,
   routes: [{ path: '/passport/handoff', element: createElement(Suspense, { fallback: createElement(ScreenFallback) }, createElement(HandoffScreen)) }],
   forget: forgetNotes,
+  stored: NOTES_PREFIX,
   home: { to: '/passport/handoff', label: 'Hand over care', detail: 'A one-page note for whoever looks after them next', icon: HeartHandshake },
 };

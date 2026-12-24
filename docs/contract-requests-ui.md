@@ -197,6 +197,15 @@ On `mismatch`, UI spec 4.4 asks "Is it for <profile name>?". For *Yes*, the UI c
 - `HANDWRITING_REASONS` in `src/contract/review.ts`: the reasons a handwritten value is asked about. Each makes the value need its own answer.
 - `/api/extract` may answer `{ reader: 'handwriting', … }`, which the device reads field by field (`src/core/v2/reading/handwriting.ts`), without changing a name to the reference name.
 
+## v2-11. Backups: readings and handover notes, and a 12-character passphrase (done 2026-12-24) (changed signatures)
+
+**What was missing.** Home readings and handover notes are kept in the browser by their features, outside the records, so a backup left them out and a restore on a new phone lost them. A new backup could have an 8-character passphrase.
+
+**Change.**
+- `backup.export(passphrase, extras?: DeviceExtras)`: the features' own data (by feature id, then storage key) goes into the same encrypted payload. A passphrase shorter than `BACKUP_PASSPHRASE_MIN` (12) is refused with `bad_passphrase` and `BACKUP_PASSPHRASE_TOO_SHORT`.
+- `backup.import(file, passphrase)` now returns `BackupRestored`, `{ extras }`; `extras` is null in a backup made before. Any passphrase opens a backup, so older ones made with 8 still restore.
+- The UI collects and puts back the data with `src/ui/features/backupExtras.ts`, from each module's `stored` prefix (`FeatureModule.stored`), writing only keys under that prefix.
+
 ## Notes, not requests
 
 - **Mock and core aligned in step 4:**
