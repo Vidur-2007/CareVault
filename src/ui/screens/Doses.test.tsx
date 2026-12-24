@@ -5,6 +5,7 @@ import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IDS, SAMPLE_TODAY } from '../../contract/fixtures/sampleCase';
 import type { CareVaultServices } from '../../contract/services';
+import { ServiceError } from '../../contract/types';
 import { App } from '../app/App';
 import { routes } from '../app/routes';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
@@ -75,6 +76,32 @@ describe('doses', () => {
     const again = await screen.findByRole('group', { name: 'Crocin Advance 500, after breakfast, suggested time' });
     expect(within(again).getByRole('button', { name: 'Taken' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(again.closest('li')!).getByText('Suggested time')).toBeInTheDocument();
+  });
+
+  it('when the shared ingredients cannot be checked it says so, offers a retry, and doses still log', async () => {
+    const s = make();
+    let failing = true;
+    const totals = s.routine.ingredientTotals;
+    const services: CareVaultServices = {
+      ...s,
+      routine: { ...s.routine, ingredientTotals: async (id) => { if (failing) throw new ServiceError('network', 'Offline'); return totals(id); } },
+    };
+    renderAt('/doses', services);
+    const metformin = await screen.findByRole('group', { name: 'Metformin 500 mg, after breakfast' });
+    const warning = await screen.findByRole('alert');
+    expect(warning).toHaveTextContent('Shared ingredients could not be checked.');
+    expect(screen.queryByRole('group', { name: 'Shared ingredient' })).toBeNull();
+    const firstSlot = screen.getAllByRole('heading', { level: 3 }).find((h) => h.textContent === 'After breakfast')!;
+    expect(warning.compareDocumentPosition(firstSlot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await userEvent.click(within(metformin).getByRole('button', { name: 'Taken' }));
+    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Metformin 500 mg, after breakfast' })).getByRole('button', { name: 'Taken' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(await s.doses.list(IDS.ramesh, SAMPLE_TODAY, SAMPLE_TODAY)).toEqual([expect.objectContaining({ medicineId: M.metformin500, status: 'taken' })]);
+
+    failing = false;
+    await userEvent.click(within(warning).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('group', { name: 'Shared ingredient' })).toHaveTextContent('Dolo 650 and Crocin Advance 500 contain paracetamol.');
+    expect(screen.queryByText('Shared ingredients could not be checked.')).toBeNull();
   });
 
   it('a second tap clears the mark and says so in that row; logging again takes the note away', async () => {

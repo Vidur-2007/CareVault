@@ -48,15 +48,17 @@ export function DosesScreen() {
     else if (await remove.run(done.id)) setCleared({ medicineId: m.id, slot, day });
   };
 
-  const loading = routine.loading || logs.loading || supplies.loading || totals.loading;
-  const error = routine.error ?? logs.error ?? supplies.error ?? totals.error;
+  // The ingredient totals are not waited for: logging works without them, and the notice says
+  // when they could not be checked.
+  const loading = routine.loading || logs.loading || supplies.loading;
+  const error = routine.error ?? logs.error ?? supplies.error;
   const current = currentOrder(routine.data ?? [], null, prescribers);
   const all = logs.data ?? [];
   const days = Array.from({ length: DAYS }, (_, i) => addDays(today, -i));
 
   const body = () => {
     if (loading) return <SkeletonList count={3} label="Loading the doses" />;
-    if (error) return <ErrorPanel title="The doses could not be loaded" message={error.message} onRetry={() => { routine.reload(); logs.reload(); supplies.reload(); totals.reload(); }} />;
+    if (error) return <ErrorPanel title="The doses could not be loaded" message={error.message} onRetry={() => { routine.reload(); logs.reload(); supplies.reload(); }} />;
     if (current.length === 0) return <EmptyState level={2} title="No medicines listed yet">Add the medicines that are taken, and their times, to log doses here.</EmptyState>;
     const { slots, asNeeded, unset } = medicinesOn(current, day);
     const onDay = all.filter((l) => l.day === day);
@@ -77,7 +79,15 @@ export function DosesScreen() {
             <ReadAloudButton lines={() => scheduleSpeech(`${day === today ? 'Today' : formatWeekdayDate(day)}.`, { slots, asNeeded, unset }, onDay, { suggested: true })} />
           </div>
           {/* Before the times, so it is read before any of those doses is logged. */}
-          <SharedIngredients totals={totals.data ?? []} />
+          {totals.error ? (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-panel border border-amber-ink/40 bg-amber-tint px-4 py-2">
+              <span className="flex items-center gap-2 font-semibold text-amber-ink">
+                <TriangleAlert aria-hidden className="size-[18px] shrink-0" />
+                Shared ingredients could not be checked.
+              </span>
+              <Button size="sm" variant="secondary" onClick={totals.reload}>Retry</Button>
+            </div>
+          ) : <SharedIngredients totals={totals.data ?? []} />}
           {slots.length === 0 && <p className="text-ink-2">No medicine is due at a set time on this day.</p>}
           {slots.map(({ slot, medicines }) => (
             <div key={slot} className="rounded-panel border border-line bg-surface p-4">
