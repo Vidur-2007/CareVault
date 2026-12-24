@@ -23,7 +23,7 @@ import { cx } from '../lib/cx';
 import { formatDate } from '../lib/format';
 import { dateSourceText, KIND_LABEL, pagesText, sourceLabel } from '../lib/labels';
 import { needsOwnAnswer } from '../../contract/review';
-import { isWaiting } from './records/checkText';
+import { isWaiting, lineCheck, UNKNOWN_TEXT, type LineCheck } from './records/checkText';
 import { OwnerQuestion } from './records/OwnerQuestion';
 import { DeleteRecordDialog } from './records/DeleteRecordDialog';
 import { DocumentPreview } from './records/DocumentPreview';
@@ -274,7 +274,7 @@ export function RecordDetailScreen() {
                         <span className="font-semibold text-ink">{l.productName}</span>
                         <span className="block text-secondary text-ink-2">{l.instruction || 'No instruction entered'}</span>
                       </span>
-                      {l.verified ? <Pill tone="teal">Checked</Pill> : <Pill tone="check">Not checked yet</Pill>}
+                      {l.verified ? <Pill tone="teal">Checked</Pill> : <UncheckedPill check={lineCheck((fields.data ?? []).filter((e) => e.lineIndex === l.lineIndex))} />}
                     </li>
                   ))}
                 </ul>
@@ -338,4 +338,9 @@ export function RecordDetailScreen() {
       <DeleteRecordDialog doc={d} open={deleting} onClose={() => setDeleting(false)} onDeleted={() => navigate('/records')} />
     </div>
   );
+}
+
+/** A value kept as unknown has an answer but is not checked: it is named, never shown as checked. */
+function UncheckedPill({ check }: { check: LineCheck }) {
+  return check.state === 'unknown' ? <Pill tone="amber">{UNKNOWN_TEXT[check.what].pill}</Pill> : <Pill tone="check">Not checked yet</Pill>;
 }

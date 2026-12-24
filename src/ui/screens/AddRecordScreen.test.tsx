@@ -9,6 +9,7 @@ import { App } from '../app/App';
 import { routes } from '../app/routes';
 import { placeholderPdf } from '../mock/placeholderPdf';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
+import { medicinesOn } from '../lib/medicinesOn';
 
 const pdf = (name: string, text = name) => new File([placeholderPdf([text])], name, { type: 'application/pdf' });
 const photo = (name: string, bytes = [1, 2, 3]) => new File([new Uint8Array(bytes)], name, { type: 'image/jpeg' });
@@ -190,12 +191,14 @@ describe('add a record: the demo prescription and Check the values', () => {
 
     expect(await h1('Save the prescription')).toBeInTheDocument();
     expect(screen.getByText('Aspirin 75 mg')).toBeInTheDocument();
+    expect(screen.getByText('4 checked')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Save as current prescription' }));
-    expect(await screen.findByText('Prescription saved. 1 new medicine added to the current routine. Which earlier medicines should stay on the list?')).toBeInTheDocument();
+    expect(await screen.findByText('Prescription saved in Records.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '1 new medicine added to the current routine. Which earlier medicines should stay on the list?' })).toBeInTheDocument();
 
     const id = router.state.location.pathname === '/records/add'
       ? (await services.documents.list(IDS.ramesh)).find((d) => d.clinicalDate === '2026-11-13')!.id : '';
-    expect(screen.getByRole('link', { name: 'Choose medicines to keep' })).toHaveAttribute('href', `/records/${id}/review`);
+    expect(screen.getByRole('link', { name: 'Review changes' })).toHaveAttribute('href', `/records/${id}/review`);
     const fields = await services.documents.fields(id);
     expect(fields.find((f) => f.lineIndex === 3 && f.field === 'strength')).toMatchObject({ status: 'user_corrected', value: '75', raw: '7? mg' });
     const lines = await services.prescriptions.lines(id);
@@ -238,6 +241,72 @@ describe('add a record: the demo prescription and Check the values', () => {
     expect((await services.documents.fields(doc.id)).find((f) => f.lineIndex === 3 && f.field === 'strength')?.status).toBe('unknown');
     expect((await services.prescriptions.lines(doc.id)).find((l) => l.lineIndex === 3)?.verified).toBe(false);
     expect((await services.routine.list(IDS.ramesh)).some((m) => m.productName.startsWith('Aspirin'))).toBe(false);
+  });
+
+  it('a strength kept as unknown is counted apart from the checked ones on every screen, and stays off the list', async () => {
+    const { services } = await toCheckStep();
+    for (const name of ['Amlodipine 10 mg', 'Telmisartan 80 mg', 'Rosuvastatin 10 mg']) {
+      await userEvent.click(within(card(name)).getByRole('button', { name: 'This line matches the paper' }));
+    }
+    const aspirin = screen.getByRole('article', { name: /^Aspirin/ });
+    await userEvent.click(within(aspirin).getByRole('button', { name: 'Keep as unknown' }));
+    await userEvent.click(within(aspirin).getByRole('button', { name: 'This line matches the paper' }));
+
+    // Check the values: every value has an answer, but the unknown strength is not counted as checked.
+    expect(within(aspirin).getByText('Kept as unknown')).toBeInTheDocument();
+    expect(within(aspirin).getByText(/^Strength unknown: this medicine is not checked/)).toBeInTheDocument();
+    expect(screen.getByText('3 checked')).toBeInTheDocument();
+    expect(screen.getByText('1 strength unknown')).toBeInTheDocument();
+    expect(screen.queryByText('4 checked')).toBeNull();
+    expect(screen.queryByText(/medicines checked/)).toBeNull();
+    expect(screen.getByText(/stays off the medicine list and the calendar until someone reads it/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save the checks and continue' }));
+
+    // Save the prescription: the same counts, and the line says what is unknown, not "Not checked yet".
+    expect(await h1('Save the prescription')).toBeInTheDocument();
+    expect(screen.getByText('3 checked')).toBeInTheDocument();
+    expect(screen.getByText('1 strength unknown')).toBeInTheDocument();
+    expect(screen.queryByText('Not checked yet')).toBeNull();
+    expect(screen.getAllByText('Checked')).toHaveLength(3);
+    expect(screen.getByText('Strength unknown')).toBeInTheDocument();
+    expect(screen.getByText('One medicine has a value kept as unknown. Kept, but not added to any list until someone reads it.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save as current prescription' }));
+
+    // Done: the saved document apart from the changes that wait, each named, with the review first.
+    expect(await screen.findByText('Prescription saved in Records.')).toBeInTheDocument();
+    expect(screen.getByText('3 checked')).toBeInTheDocument();
+    expect(screen.getByText('1 strength unknown')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'The current medicine list is unchanged. Which earlier medicines should stay on the list?' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Waiting for your review' })).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(expect.arrayContaining([
+      'Telmisartan: 40 mg on the list, 80 mg on this prescription.',
+      'Aspirin: strength unknown. It stays off the medicine list and the calendar until it is checked.',
+      'Atorvastatin: on the list, not on this prescription.',
+    ]));
+    const doc = (await services.documents.list(IDS.ramesh)).find((d) => d.clinicalDate === '2026-11-13')!;
+    const actions = screen.getByRole('link', { name: 'Review changes' });
+    expect(actions).toHaveAttribute('href', `/records/${doc.id}/review`);
+    // The review is the first action of the step.
+    expect(actions.parentElement?.firstElementChild).toBe(actions);
+    expect(screen.getByRole('button', { name: 'Not now' })).toBeInTheDocument();
+
+    // The unknown strength stays unknown and off the routine, so off the calendar too.
+    expect((await services.documents.fields(doc.id)).find((f) => f.lineIndex === 3 && f.field === 'strength')?.status).toBe('unknown');
+    expect((await services.prescriptions.lines(doc.id)).map((l) => [l.productName, l.verified])).toEqual([
+      ['Amlodipine 10 mg', true], ['Telmisartan 80 mg', true], ['Rosuvastatin 10 mg', true], ['Aspirin 7? mg', false],
+    ]);
+    const routine = await services.routine.list(IDS.ramesh);
+    expect(routine.some((m) => m.productName.startsWith('Aspirin'))).toBe(false);
+    const day = medicinesOn(routine, '2026-11-14');
+    expect([...day.slots.flatMap((x) => x.medicines), ...day.asNeeded, ...day.unset].some((m) => m.productName.startsWith('Aspirin'))).toBe(false);
+    expect(routine.find((m) => m.id === IDS.medicines.telmisartan40)?.status).toBe('taking');
+
+    // Reopened, the record says the same: three checked, the strength unknown.
+    await userEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    const saved = await screen.findByRole('region', { name: 'Medicines on this prescription' });
+    expect(await within(saved).findAllByText('Checked')).toHaveLength(3);
+    expect(within(saved).getByText('Strength unknown')).toBeInTheDocument();
+    expect(within(saved).queryByText('Not checked yet')).toBeNull();
   });
 
   it('each medicine on the prescription gets its times: suggested from the paper, set here, and saved with the line', async () => {
@@ -287,7 +356,8 @@ describe('add a record: the demo prescription and Check the values', () => {
     expect(screen.getByLabelText('Doctor')).toHaveValue(IDS.prescribers.rao);
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await h1('Check the values')).toBeInTheDocument();
-    expect(screen.getByText('1 of 4 medicines checked.')).toBeInTheDocument();
+    expect(screen.getByText('1 checked')).toBeInTheDocument();
+    expect(screen.getByText('3 not checked yet')).toBeInTheDocument();
   });
 
   it('a record left before its details were saved can be finished too', async () => {
@@ -500,7 +570,7 @@ describe('add a record: a discharge summary with medicines on discharge', () => 
     expect(screen.getByRole('heading', { name: 'Medicines on discharge' })).toBeInTheDocument();
     expect(screen.getByText('Glycomet 500')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Save as current medicines' }));
-    expect(await screen.findByText(/Medicines on discharge saved\./)).toBeInTheDocument();
+    expect(await screen.findByText('Medicines on discharge saved in Records.')).toBeInTheDocument();
 
     const doc = (await services.documents.list(IDS.ramesh)).find((d) => d.clinicalDate === '2026-11-10' && d.kind === 'discharge_summary');
     expect(doc).toMatchObject({ prescriberId: IDS.prescribers.rao, state: 'filed' });

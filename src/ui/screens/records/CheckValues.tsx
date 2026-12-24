@@ -3,8 +3,8 @@
 // comparison, "This line matches the paper", which confirms exactly the values shown on it. A value
 // that could not be read clearly asks for its own answer. All answers are sent at once with
 // documents.reviewFields; leaving keeps the ones already given.
-import { ArrowDown, Camera, Check, Eye } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { ArrowDown, Camera, Check, CircleCheck, CircleDashed, CircleQuestionMark, Eye } from 'lucide-react';
+import { Fragment, useEffect, useId, useState } from 'react';
 import type { FieldDecision, FieldEvidence } from '../../../contract/types';
 import { isOwnerQuestion, needsOwnAnswer } from '../../../contract/review';
 import { Button } from '../../components/Button';
@@ -20,7 +20,8 @@ import { useServiceQuery } from '../../hooks/useServiceQuery';
 import { DocumentPreview } from './DocumentPreview';
 import { RegionCrop } from './RegionCrop';
 import {
-  checkRows, DOSE_UNITS, editRow, FIELD_LABEL, groupFields, isWaiting, lineTitle, rowPrinted, rowText, type CheckRow, type Decision, type Decisions,
+  checkCounts, checkRows, DOSE_UNITS, editRow, FIELD_LABEL, groupFields, isWaiting, lineCheck, lineTitle, rowPrinted, rowText, UNKNOWN_TEXT,
+  type CheckCount, type CheckRow, type Decision, type Decisions,
 } from './checkText';
 
 export interface CheckValuesProps {
@@ -89,7 +90,10 @@ export function CheckValues({ documentId, onSaved, onRetake, onSkip, saveLabel =
   };
 
   const total = medicines.length;
-  const done = medicines.filter((g) => waitsFor(g.fields).length === 0).length;
+  // Checked and kept as unknown are counted apart: an answered value that is not known is not checked.
+  const states = medicines.map((g) => lineCheck(g.fields, decisions));
+  const counts = checkCounts(states);
+  const unknownLeft = states.some((c) => c.state === 'unknown');
   const left = waiting.length;
 
   const renderGroup = (group: (typeof groups)[number]) => (
@@ -149,9 +153,10 @@ export function CheckValues({ documentId, onSaved, onRetake, onSkip, saveLabel =
         {/* Sticky only where there is room: at high zoom it would cover the next medicine. */}
         <div className="z-10 flex flex-col gap-3 rounded-panel border border-line bg-surface p-4 shadow-card [@media(min-height:700px)]:md:sticky [@media(min-height:700px)]:md:bottom-4">
           <p aria-live="polite" className="text-secondary text-ink-2">
-            {total > 1 && <span className="font-semibold text-ink">{done} of {total} medicines checked. </span>}
+            {total > 1 && <CheckCounts counts={counts} className="mb-2" />}
             {left === 0 ? (given ? 'Every value has an answer. Save them to go on.' : 'Nothing waits for a check.')
               : 'You can save now and check the rest later: a medicine that is not checked is kept, but cannot be added to the list of medicines.'}
+            {unknownLeft && ' A medicine with a value kept as unknown is not checked: it is kept, but stays off the medicine list and the calendar until someone reads it.'}
           </p>
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             {left > 0 && given > 0 && (
@@ -204,7 +209,8 @@ function LineCard({ lineIndex, position, fields, decisions, onDecide, onShow, ph
   const own = waiting.length - together.length;
   const answered = fields.filter((e) => decisions[e.id]);
   const title = lineTitle(lineIndex, fields, decisions);
-  const unknown = fields.some((e) => e.field !== 'ingredient' && (decisions[e.id] ? decisions[e.id].action === 'leave_unknown' : e.status === 'unknown'));
+  const check = lineCheck(fields, decisions);
+  const unknown = check.state === 'unknown';
 
   return (
     <article id={id} tabIndex={-1} aria-label={title} className={`scroll-mt-28 rounded-card-sm border bg-surface p-[18px] outline-none focus-visible:ring-[3px] focus-visible:ring-teal/40 md:p-6 ${own > 0 ? 'border-red-line' : 'border-line'}`}>
@@ -218,6 +224,12 @@ function LineCard({ lineIndex, position, fields, decisions, onDecide, onShow, ph
             : unknown ? <Pill tone="grey">Kept as unknown</Pill>
               : <Pill tone="teal">Checked</Pill>}
       </div>
+
+      {check.state === 'unknown' && lineIndex !== null && (
+        <p className="mt-2 text-secondary text-amber-ink">
+          {UNKNOWN_TEXT[check.what].pill}: this medicine is not checked. It stays on the passport as unclear, and off the medicine list and the calendar until someone reads it.
+        </p>
+      )}
 
       <dl className="mt-3 flex flex-col divide-y divide-line">
         {rows.map((row) => (
@@ -335,5 +347,27 @@ function RowCheck({ row, decisions, onDecide, photo }: { row: CheckRow; decision
         )}
       </dd>
     </div>
+  );
+}
+
+const COUNT_ICON: Record<CheckCount['kind'], typeof CircleCheck> = { checked: CircleCheck, unknown: CircleQuestionMark, waiting: CircleDashed };
+const COUNT_TONE = { checked: 'teal', unknown: 'amber', waiting: 'check' } as const;
+
+/** "3 checked", "1 strength unknown": shown on Check the values and again when the prescription is saved. */
+export function CheckCounts({ counts, className = '' }: { counts: CheckCount[]; className?: string }) {
+  if (counts.length === 0) return null;
+  return (
+    <span className={`flex flex-wrap gap-2 ${className}`}>
+      {counts.map((c, i) => {
+        const Icon = COUNT_ICON[c.kind];
+        // The pills sit apart on screen; a screen reader hears them as one sentence.
+        return (
+          <Fragment key={c.kind + c.label}>
+            <Pill tone={COUNT_TONE[c.kind]} icon={<Icon aria-hidden className="size-4 shrink-0" />}>{c.label}</Pill>
+            <span className="sr-only">{i < counts.length - 1 ? ', ' : '. '}</span>
+          </Fragment>
+        );
+      })}
+    </span>
   );
 }
