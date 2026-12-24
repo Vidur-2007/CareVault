@@ -11,6 +11,8 @@ export interface ServerFeatures {
   shareOpenOnce: boolean;
   /** A photo can be read by a cloud model, when the family turns it on. */
   cloudReading: boolean;
+  /** Which cloud reader: Gemini, or the open handwriting reader on Modal. Null when it is off. */
+  cloudReader: 'gemini' | 'modal' | null;
   /** Record questions can go to the private model. */
   assistant: boolean;
   assistantModel: 'qwen' | 'gemini' | null;
@@ -33,6 +35,7 @@ export function readFeatures(body: unknown): ServerFeatures | null {
     shareStore: bool(b.shareStore),
     shareOpenOnce: bool(b.shareOpenOnce),
     cloudReading: bool(b.cloudReading),
+    cloudReader: bool(b.cloudReading) && (b.cloudReader === 'gemini' || b.cloudReader === 'modal') ? b.cloudReader : null,
     assistant: bool(b.assistant),
     assistantModel: b.assistantModel === 'qwen' || b.assistantModel === 'gemini' ? b.assistantModel : null,
     assistantBackup: bool(b.assistantBackup),

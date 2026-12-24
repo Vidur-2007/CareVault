@@ -184,6 +184,19 @@ On `mismatch`, UI spec 4.4 asks "Is it for <profile name>?". For *Yes*, the UI c
 - Core, at start-up: a sample loaded before this change is moved once to that day (`moveLoadedSampleDates`, settings key `sampleDatesRelative`). Only rows with the sample's own ids move, and in them only the values still as the fixture wrote them, so real profiles and what the family changed or added on a sample profile are never touched.
 - Tests run on the sample's own calendar: UI tests start each test at 10:00 on 14 Nov 2026 (`src/ui/test/configureTesting.ts`), and core tests pass `now`.
 
+## v2-10. Handwritten prescriptions: a prepared image, values to check, a safety check on lines (done 2026-12-24) (added, optional fields)
+
+**What was missing.** A handwritten prescription could not be read: the device reads printed English only, and the cloud reader got the original photo, name and address included. Lines typed by hand had no way into the flow, and the safety rules ran only on the saved list.
+
+**Change.**
+- `reading.read(documentId, { allowCloud, cloudImage?, deviceOnly? })`. `cloudImage` is the image the person prepared and agreed to send (cropped, covered, re-encoded on the device); it is sent instead of the original, which never leaves the device. `deviceOnly` returns what the device read even when it is not good enough (the fallback when the cloud reader is down).
+- `reading.warm()` wakes a reader that scales to zero (`POST /api/extract/warm`); it never rejects and sends nothing.
+- `attention.check(profileId, lines)` runs the shared safety rules (`safetyFindings`) on lines that are not saved yet, beside the current list, and returns only the findings that involve a line. Nothing is stored. `src/contract/prescriptionCheck.ts` holds the shared parts.
+- `FieldEvidence.suggestions?: string[]`: close matches from the device's medicine list, offered and never applied.
+- `ServiceError.readerProblem?: ReaderProblem` (`asleep`, `budget`, `offline`, `refused`, `malformed`), from the `reason` of a failed `/api/extract`.
+- `HANDWRITING_REASONS` in `src/contract/review.ts`: the reasons a handwritten value is asked about. Each makes the value need its own answer.
+- `/api/extract` may answer `{ reader: 'handwriting', … }`, which the device reads field by field (`src/core/v2/reading/handwriting.ts`), without changing a name to the reference name.
+
 ## Notes, not requests
 
 - **Mock and core aligned in step 4:**

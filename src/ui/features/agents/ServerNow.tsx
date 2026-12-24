@@ -18,7 +18,10 @@ export function ServerNow({ state }: { state: ServerState }) {
   const rows: [string, string][] = [
     ['Questions about the records', f.assistant ? `On, ${f.assistantModel === 'qwen' ? 'Qwen 7B on Modal' : f.assistantModel === 'gemini' ? 'Gemini' : 'a model'}${f.assistantBackup ? ', with a backup copy' : ''}` : 'Off: answered from the records on this device'],
     ['General health questions (Gemini)', yes(f.general, 'On')],
-    ['Reading a hard photo in the cloud (Gemini)', yes(f.cloudReading, 'On, only for a page the family agrees to send')],
+    ['Reading a hard photo in the cloud', f.cloudReading
+      ? f.cloudReader === 'modal' ? 'On, Qwen3-VL 8B on Modal, only for a photo the family covers and agrees to send'
+        : `On${f.cloudReader === 'gemini' ? ', Gemini' : ''}, only for a page the family agrees to send`
+      : 'Off'],
     ['Share links', yes(f.shareStore)],
     ['Links that open only once', yes(f.shareOpenOnce)],
     ['AI access code', f.aiSignInNeeded ? 'Asked for before AI is used' : 'Not asked for'],

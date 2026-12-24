@@ -191,7 +191,7 @@ Before anything an AI model wrote is shown, CareVault checks it on the device ([
 - **General health questions** that need no records (`POST /api/ask/general`) go to Gemini (`GEMINI_API_KEY`, `GEMINI_MODEL`).
   - The device masks names, ID numbers and phone numbers first.
   - The server refuses any general question that carries records.
-- **Cloud reading:** Gemini's free tier may use content to improve Google's products. So with `ASK_PROVIDER=qwen`, Gemini never sees records, and cloud reading stays off unless `CLOUD_READING=gemini`.
+- **Cloud reading:** Gemini's free tier may use content to improve Google's products, and its terms say not to send personal information. So with `ASK_PROVIDER=qwen`, Gemini never sees records. Handwritten prescriptions are read by the open model on Modal (`CLOUD_READING=modal`, DEPLOY.md section 5), and only after the person has cropped the photo, covered the patient's details and agreed to the exact image.
 - **Route details:** every answer includes `route`: which model answered, and how long each attempt took and how it ended. It never includes a key or an address.
 - **Without Gemini,** general questions are off (`/api/health` shows `"general": false`), and the rest of the app works as before.
 
@@ -346,7 +346,7 @@ The documents are synthetic PDFs in `public/sample-docs/`.
 | Local records | Dexie over IndexedDB |
 | Rules | Pure TypeScript, tested with Vitest: matching, totals, review proposals and the verification gate are deterministic, never model output |
 | Reading on the device | pdf.js for text PDFs, Tesseract.js for photos (its files are served by this app, and kept for offline use after the first photo), a bundled drug reference (894 products and 267 ingredients: Indian brands from their makers' lists and generics from the National List of Essential Medicines 2022; sources in [src/core/drugref/SOURCES.md](src/core/drugref/SOURCES.md)) |
-| Cloud reading | Gemini with JSON-schema output, called only from the server, only with consent |
+| Cloud reading | Qwen3-VL 8B, an open vision model on Modal (vLLM, strict JSON schema), or Gemini with a paid key; called only from the server, only with consent, and for a photo only the cropped and covered copy the person agreed to |
 | Sharing | Web Crypto AES-GCM, `qrcode`, one Supabase table holding ciphertext |
 | Server | Node with Hono |
 

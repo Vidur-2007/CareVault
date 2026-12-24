@@ -269,11 +269,101 @@ improve Google's products. So with `ASK_PROVIDER=qwen`, Gemini gets only general
 names, ids and numbers masked, and no records:
 
 - Questions about records stay on the open model (`ASK_PROVIDER=qwen`).
-- **Cloud reading** (`POST /api/extract`, sending a photo of a hard-to-read page) also uses
-  `GEMINI_*`, but stays off unless `CLOUD_READING=gemini` is set; `render.yaml` sets
-  `CLOUD_READING=off`. Turn it on only with a paid Gemini key, whose content is not used that way.
+- **Cloud reading** (`POST /api/extract`, sending a photo of a hard-to-read page) can use
+  `GEMINI_*` with `CLOUD_READING=gemini`, but not on the free tier, whose terms say not to send
+  personal information. Use the open handwriting reader on Modal instead (section 5);
+  `render.yaml` sets `CLOUD_READING=off` until it is deployed.
 - Without `ASK_PROVIDER` (local development with only `GEMINI_*`), Gemini answers record
   questions too and cloud reading is on, as before; `CLOUD_READING=off` turns reading off there.
+
+## 5. Handwriting reader, on Modal
+
+A handwritten prescription is read by **Qwen3-VL-8B-Instruct** (Apache-2.0), served with vLLM on
+one L4 GPU by `deploy/modal/read_vision.py`. The device's own reader reads printed English only.
+
+**What the family sees.** When a photo is hard to read, the app asks first. The person crops the
+photo to the medicines and covers the name, phone number and address with black boxes. They then
+see the exact image that will be sent and tick that they agree. Only that copy is sent: cropped,
+covered, at most 1600 px, and saved again as a JPEG with no camera details. A PDF page is sent as
+it is, so photograph a handwritten prescription instead.
+
+**What comes back.** Each line comes back as strict JSON: raw text, name, strength, form, dose
+pattern and duration, each with an "unsure" mark. vLLM is held to the schema while it writes, and
+the server checks the reply again; a reply that does not match is refused whole. On the device:
+
+- Every value must be checked against the photo.
+- A value the reader could not read shows as a blank, "Could not read".
+- Similar names, decimal points, and mg against mcg are always asked about.
+- Close matches from the device's medicine list are offered but never applied.
+
+Text in the photo is only transcribed: an instruction written on the paper has no effect, because
+nothing the reader says can confirm a value. After the lines are checked, the shared safety rules
+run on them (allergies first), and then the usual review step.
+
+**When the reader is down.** If the reader is asleep (it scales to zero), out of credit, offline or
+answers wrongly, the app says so. It then offers the same image again, what the device read, or
+typing the medicines beside the photo.
+
+**Privacy on the server.**
+- CareVault's server forwards the image once and keeps nothing.
+- vLLM runs with request logging, the uvicorn access log and its multimodal cache all off, and
+  with prefix caching off.
+- Neither the server nor the reader logs the image or the text.
+- A secret key (`VLLM_API_KEY`) is required on every path.
+- The server allows 6 MB a request, 150 seconds a read, 2400 tokens of output and 20 lines.
+
+### Deploying it
+
+With Modal set up as in section 2:
+
+```sh
+deploy/modal/deploy.sh read
+```
+
+This creates the Modal secret `carevault-read-key` (`VLLM_API_KEY`, a random key), writes the
+same key to `.env` as `READ_MODEL_KEY` without printing it, and deploys the app `carevault-read`.
+The first start downloads about 17 GB of weights into the volume `carevault-read-weights`, which
+takes several minutes. Wake it before the first real use:
+`curl -H "Authorization: Bearer $READ_MODEL_KEY" https://<workspace>--carevault-read-serve.modal.run/v1/models`.
+
+Settings (in `.env` locally; in Render's **Environment** tab for the site):
+
+| Key | Value |
+| --- | --- |
+| `CLOUD_READING` | `modal` |
+| `READ_MODEL_URL` | `https://<workspace>--carevault-read-serve.modal.run/v1` (printed by the deploy) |
+| `READ_MODEL_KEY` | the key in `.env` (secret on Render) |
+| `READ_MODEL_NAME` | `carevault-read` (already in `render.yaml`) |
+| `READ_MODEL_TIMEOUT_MS` | optional, default `150000` |
+
+The AI access settings in section 1 (`AI_PUBLIC` or `AI_ACCESS_CODE`, and `EXTRACT_PER_HOUR`,
+`EXTRACT_PER_DAY`) apply to reading too. `/api/health` then shows `"cloudReading":true,
+"cloudReader":"modal"`.
+
+**Turning it off:** set `CLOUD_READING=off` (the app then offers typing beside the photo). To stop
+the GPU as well, run `modal app stop carevault-read`.
+
+### Cost
+
+An L4 on Modal costs $0.000206 a second (about $0.74 an hour). A page takes roughly 15–40
+seconds of GPU time, so about $0.003–0.008 a page. On top of that:
+
+- A cold start costs about $0.02.
+- After each use the container stays up for 5 minutes (`scaledown_window=300`), about $0.06.
+
+So one family session costs about $0.08–0.10. These are estimates from the price list; no real
+page has been timed yet. Check Modal's pricing page for the current monthly free credit. To bound
+the spend, there is one container at most (`max_containers=1`), and the per-caller and daily
+limits apply.
+
+### Measuring it
+
+`npx tsx --env-file=.env scripts/eval-handwriting.ts <folder>` reads a folder of labelled photos.
+It reports medicine-name accuracy, strength accuracy, and how many wrong values were not marked
+unsure. The label format is in `scripts/eval-handwriting.example.json`. Use invented
+prescriptions only, or photos with the patient's details already covered, because the photos are
+sent to the reader. No accuracy has been measured yet, and neither model card claims
+handwriting: measure it before relying on it.
 
 ## What protects the records
 

@@ -161,7 +161,7 @@ describe('This server now', () => {
     expect(list).toHaveTextContent('Questions about the records');
     expect(list).toHaveTextContent('On, Qwen 7B on Modal');
     expect(list).toHaveTextContent('General health questions (Gemini)Off');
-    expect(list).toHaveTextContent('Reading a hard photo in the cloud (Gemini)Off');
+    expect(list).toHaveTextContent('Reading a hard photo in the cloudOff');
     expect(list).toHaveTextContent('Links that open only onceOff');
     // The demo starts on this server: with general questions off, a general question goes to the library.
     expect(await screen.findByRole('radio', { name: 'This server now' })).toHaveAttribute('aria-checked', 'true');

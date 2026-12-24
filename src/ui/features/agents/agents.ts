@@ -68,7 +68,7 @@ export const AGENTS: Record<AgentId, Agent> = {
     returns: 'The better of the two reads, with how sure it was of each word. A read that is too short, below 0.6 confidence, or a prescription with no recognised medicine fails the quality gate and is never used silently.',
     never: 'Send a page anywhere without the family agreeing. Where the server has cloud reading off, a hard page gets “retake the photo” instead.',
     where: ['device'],
-    whereNote: 'On this device. Only where a server turns cloud reading on, and only for one page the family agrees to, that page goes to Gemini through the server.',
+    whereNote: 'On this device. Only where a server turns cloud reading on, and only for one page the family agrees to, that page goes through the server to its cloud reader: Gemini, or Qwen3-VL 8B, an open model on Modal that reads handwriting. A photo is cropped and covered on this device first, and only that copy is sent.',
     files: ['src/core/v2/reading/read.ts', 'src/core/v2/reading/enhance.ts', 'src/core/v2/reading/ocr.ts', 'src/core/v2/reading/pdf.ts'],
   },
   'field-checker': {
