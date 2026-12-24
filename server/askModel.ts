@@ -29,7 +29,7 @@ export function safeModelUrl(url: string): boolean {
 export function createOpenAiAnswerer({ baseUrl, apiKey, model, fetcher = fetch, timeoutMs = ASK_TIMEOUT_MS }: OpenAiAnswererOptions): Answerer {
   if (!safeModelUrl(baseUrl)) throw new Error('The model endpoint must use https, or http on localhost.');
   const url = `${baseUrl.replace(/\/+$/, '')}/chat/completions`;
-  return async (question, records, signal) => {
+  return async (question, records, signal, history) => {
     const response = await fetcher(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
@@ -43,7 +43,7 @@ export function createOpenAiAnswerer({ baseUrl, apiKey, model, fetcher = fetch, 
         max_tokens: 360,
         messages: [
           { role: 'system', content: ASK_INSTRUCTION },
-          { role: 'user', content: askPrompt(question, records) },
+          { role: 'user', content: askPrompt(question, records, history) },
         ],
         // Constrained decoding: the reply is the same JSON shape Gemini gives, triage first.
         response_format: { type: 'json_schema', json_schema: { name: 'carevault_answer', schema: ASK_SCHEMA, strict: true } },

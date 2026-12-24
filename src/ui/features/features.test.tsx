@@ -25,12 +25,15 @@ const at = (path: string, extra: { path: string; element: React.ReactNode }[] = 
 describe('feature modules', () => {
   beforeEach(() => localStorage.clear());
 
-  it('every registered module has a unique id, a title, a summary and at least one route', () => {
+  it('every registered module has a unique id, a title, a summary and at least one route, unless it adds to an existing screen', () => {
+    // Modules that change an existing screen instead of adding a page.
+    const extendsAScreen = new Set(['ask-followups']);
     const ids = FEATURES.map((f) => f.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const f of FEATURES) {
       expect(f.title && f.summary).toBeTruthy();
-      expect(f.routes.length).toBeGreaterThan(0);
+      if (extendsAScreen.has(f.id)) expect(f.routes).toEqual([]);
+      else expect(f.routes.length).toBeGreaterThan(0);
       expect(/^[a-z0-9-]+$/.test(f.id)).toBe(true);
     }
   });

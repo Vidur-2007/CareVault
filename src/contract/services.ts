@@ -3,7 +3,7 @@
 // through docs/contract-requests-<side>.md. The v1 contract is in ./legacy until the merge checkpoint.
 
 import type { ActivityEntry } from './activity';
-import type { AssistantOptions, CloudPreview, GeneralAnswer, GeneralOptions } from './askCloud';
+import type { AssistantOptions, CloudPreview, GeneralAnswer, GeneralOptions, PreviewOptions } from './askCloud';
 import type * as T from './types';
 
 export interface CareVaultServices {
@@ -129,7 +129,7 @@ export interface CareVaultServices {
     askAssistant(profileId: T.ID, question: string, options?: AssistantOptions): Promise<T.AssistantAnswer>;
     // Exactly what askAssistant would send to the server, masked: nothing is sent. 'not_found'
     // when there are no records to send.
-    previewAssistant(profileId: T.ID, question: string): Promise<CloudPreview>;
+    previewAssistant(profileId: T.ID, question: string, options?: PreviewOptions): Promise<CloudPreview>;
     // A general health question (about a condition, test or medicine in general) to the server's
     // general model (Gemini): only the question, masked with this profile's names, never a record.
     // 'cloud_consent_required' until AI is allowed; 'not_configured' when the server has no
@@ -137,7 +137,8 @@ export interface CareVaultServices {
     // options.approved, for both: the preview the family saw; 'stale', and nothing sent, if what
     // would go is no longer exactly that.
     askGeneral(profileId: T.ID, question: string, options?: GeneralOptions): Promise<GeneralAnswer>;
-    previewGeneral(profileId: T.ID, question: string): Promise<CloudPreview>;
+    // options.history (both previews): the conversation so far; its earlier turns are masked and shown too.
+    previewGeneral(profileId: T.ID, question: string, options?: PreviewOptions): Promise<CloudPreview>;
   };
 
   visits: {

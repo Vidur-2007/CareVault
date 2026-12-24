@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ASK_INSTRUCTION, askPrompt, createGeminiAnswerer, GENERAL_INSTRUCTION, GENERAL_SCHEMA, generalAnswererFromEnv, generalPrompt, MAX_ASK_BODY, MAX_GENERAL_BODY, MAX_QUESTION, MAX_RECORD_TEXT, MAX_RECORDS, TRIAGE_SCHEMA } from './ask.ts';
+import { MAX_HISTORY_BYTES } from './askHistory.ts';
 import { answererFromEnv } from './askModel.ts';
 import { cloudReadingFromEnv, createApp, limitsFromEnv } from './index.ts';
 
@@ -22,7 +23,8 @@ describe('POST /api/ask', () => {
     const body = await response.json();
     expect(body).toEqual({ answer: 'Dolo 650 is listed "1 tablet, SOS".', usedRecordIds: ['m1'], route: expect.any(Object) });
     expect(body.route).toEqual({ provider: 'gemini', model: 'gemini', ms: expect.any(Number), attempts: [{ endpoint: 'gemini', outcome: 'ok', ms: expect.any(Number) }] });
-    expect(answerer).toHaveBeenCalledWith('What is Dolo for?', RECORDS, expect.any(AbortSignal));
+    // No earlier turns: the fourth argument (history) is left out of the request, so undefined.
+    expect(answerer).toHaveBeenCalledWith('What is Dolo for?', RECORDS, expect.any(AbortSignal), undefined);
   });
 
   it('takes the largest valid question in any script, and refuses a body larger than any valid one', async () => {
@@ -39,8 +41,9 @@ describe('POST /api/ask', () => {
       expect((await ask(longest(char))).status, char).toBe(200);
     }
     expect(answerer).toHaveBeenCalledTimes(3);
-    expect(MAX_ASK_BODY).toBeLessThan(720 * 1024);
-    const over = { ...longest('\u0001'), padding: 'x'.repeat(2048) };
+    // The records at their longest, and four earlier turns at theirs (server/askHistory.ts).
+    expect(MAX_ASK_BODY).toBeLessThan(760 * 1024);
+    const over = { ...longest('\u0001'), padding: 'x'.repeat(2048 + MAX_HISTORY_BYTES) };
     expect((await ask(over)).status).toBe(413);
     expect(answerer).toHaveBeenCalledTimes(3);
   });
@@ -216,7 +219,7 @@ describe('POST /api/ask/general', () => {
       answer: reply.answer, sources: ['NHS', 'MedlinePlus'],
       route: { provider: 'gemini', model: 'gemini-test-flash', ms: expect.any(Number), attempts: [{ endpoint: 'gemini', outcome: 'ok', ms: expect.any(Number) }] },
     });
-    expect(generalAnswer).toHaveBeenCalledWith('What is paracetamol?', expect.any(AbortSignal));
+    expect(generalAnswer).toHaveBeenCalledWith('What is paracetamol?', expect.any(AbortSignal), undefined);
     // With no record model set up, record questions stay off and general ones work.
     expect(await (await app.request('/api/health')).json()).toMatchObject({ assistant: false, general: true });
     expect((await app.request('/api/ask', { method: 'POST', headers: { 'content-type': 'application/json', 'x-access-code': CODE }, body: JSON.stringify({ question: 'q', records: RECORDS }) })).status).toBe(503);

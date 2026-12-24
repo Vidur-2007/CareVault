@@ -13,6 +13,7 @@ import { routes } from '../app/routes';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
 import { ASK_FOOTER, ASSISTANT_SLOW_MS, ASSISTANT_STARTING, examples, lookingFor, NOT_UNDERSTOOD, telHref } from './ask/askText';
 import { PREVIEW_KEYS } from './ask/previewPrefs';
+import { setFeatureOn } from '../features/flags';
 
 const D = IDS.documents;
 let failure: string | null = null;
@@ -38,12 +39,16 @@ const chip = (name: string) => within(examplesList()).getByRole('button', { name
 
 // These suites are about the answers: the "what the cloud sees" preview was already seen and
 // "Don't show this again" ticked. Its own tests are in AskRouter.test.tsx.
+// These tests are about one question at a time: follow-ups (on by default) are tested in
+// features/ask-followups/, so the module is off here.
 beforeEach(() => {
+  setFeatureOn('ask-followups', false);
   localStorage.setItem(PREVIEW_KEYS.records, '1');
   localStorage.setItem(PREVIEW_KEYS.general, '1');
 });
 
 afterEach(() => {
+  setFeatureOn('ask-followups', true);
   localStorage.removeItem('cv.profileId');
   localStorage.removeItem(PREVIEW_KEYS.records);
   localStorage.removeItem(PREVIEW_KEYS.general);

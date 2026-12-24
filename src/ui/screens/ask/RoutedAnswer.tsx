@@ -14,6 +14,7 @@ import { Link } from 'react-router';
 import { liveSteps, type RunState } from '../../../contract/agentTrace';
 import type { CheckReason } from '../../../contract/answerCheck';
 import { triageFlag, triageTopic, type CloudPreview as Preview, type GeneralAnswer, type ModelTriage } from '../../../contract/askCloud';
+import type { ConversationTurn } from '../../../contract/askHistory';
 import { afterFailure, GENERAL_UNAVAILABLE, modelLabel, type RouteDecision } from '../../../contract/askRouter';
 import type { AskAnswer, AssistantAnswer, RoutineMedicine, ServiceError } from '../../../contract/types';
 import { Button } from '../../components/Button';
@@ -210,11 +211,31 @@ function useTriagePanel(triage: ModelTriage | undefined, profileId: string, ques
   return null;
 }
 
+/**
+ * Follow-ups (ask-followups): the earlier turns that go with this question, masked by the services,
+ * and where to report the answer shown, once, so it can join the conversation. Both absent: one
+ * question at a time, as before.
+ */
+interface FollowUps {
+  history?: readonly ConversationTurn[];
+  onAnswered?: (answer: string) => void;
+}
+
+/** Reports the words shown for this question once, when there are any (not when withheld or flagged). */
+function useReportAnswer(text: string | undefined, onAnswered: FollowUps['onAnswered']) {
+  const reported = useRef(false);
+  useEffect(() => {
+    if (reported.current || !onAnswered || !text || !text.trim()) return;
+    reported.current = true;
+    onAnswered(text);
+  }, [text, onAnswered]);
+}
+
 // ---------- a question about this person's records ----------
 
 type AssistantState = { status: 'loading' } | { status: 'done'; answer: AssistantAnswer } | { status: 'error'; error: ServiceError };
 
-export function RecordsAssistant({ profileId, question, decision, serverModel, localModel, localProgress, guardMs, lookup, hasResults, onBusy, children }: {
+export function RecordsAssistant({ profileId, question, decision, serverModel, localModel, localProgress, guardMs, lookup, hasResults, onBusy, children, history, onAnswered }: FollowUps & {
   profileId: string;
   question: string;
   decision: RouteDecision;
@@ -236,11 +257,12 @@ export function RecordsAssistant({ profileId, question, decision, serverModel, l
   const onDevice = decision.route === 'device-model';
   const run = useRoutedRun<AssistantAnswer>({
     to: onDevice ? null : 'records',
-    prepare: () => services.records.previewAssistant(profileId, question),
+    prepare: () => services.records.previewAssistant(profileId, question, history ? { history } : undefined),
     send: (approved) => (onDevice
-      // The model in this browser reads the records unmasked: nothing leaves the device.
-      ? services.records.askAssistant(profileId, question, { onDevice: (q, records) => answerLocally(q, records) })
-      : whileSending(ASSISTANT_SENDING, () => services.records.askAssistant(profileId, question, approved ? { approved } : undefined))),
+      // The model in this browser reads the records unmasked: nothing leaves the device. With
+      // follow-ups on (history given), the services mask everything for it too.
+      ? services.records.askAssistant(profileId, question, { onDevice: (q, records, turns) => answerLocally(q, records, undefined, turns), ...(history ? { history } : {}) })
+      : whileSending(ASSISTANT_SENDING, () => services.records.askAssistant(profileId, question, approved || history ? { ...(approved ? { approved } : {}), ...(history ? { history } : {}) } : undefined))),
     onBusy,
   });
   const { phase } = run;
@@ -266,6 +288,7 @@ export function RecordsAssistant({ profileId, question, decision, serverModel, l
   const sending = phase.step === 'sending';
   const shown = sending || phase.step === 'done' || failed;
   const flagged = useTriagePanel(answer?.triage, profileId, question);
+  useReportAnswer(answer && !flagged ? answer.text : undefined, onAnswered);
 
   return (
     <>
@@ -462,7 +485,7 @@ function AssistantReply({ answer: a, medicines }: { answer: AssistantAnswer; med
 
 // ---------- a general health question ----------
 
-export function GeneralAssistant({ profileId, question, decision, guardMs, library, onBusy, fallback }: {
+export function GeneralAssistant({ profileId, question, decision, guardMs, library, onBusy, fallback, history, onAnswered }: FollowUps & {
   profileId: string;
   question: string;
   decision: RouteDecision;
@@ -477,8 +500,8 @@ export function GeneralAssistant({ profileId, question, decision, guardMs, libra
   const { run: whileSending } = useCloudNotice();
   const run = useRoutedRun<GeneralAnswer>({
     to: 'general',
-    prepare: () => services.records.previewGeneral(profileId, question),
-    send: (approved) => whileSending(GENERAL_SENDING, () => services.records.askGeneral(profileId, question, approved ? { approved } : undefined)),
+    prepare: () => services.records.previewGeneral(profileId, question, history ? { history } : undefined),
+    send: (approved) => whileSending(GENERAL_SENDING, () => services.records.askGeneral(profileId, question, approved || history ? { ...(approved ? { approved } : {}), ...(history ? { history } : {}) } : undefined)),
     onBusy,
   });
   const { phase } = run;
@@ -494,6 +517,7 @@ export function GeneralAssistant({ profileId, question, decision, guardMs, libra
   const preview = previewOf(phase);
   const sending = phase.step === 'sending';
   const flagged = useTriagePanel(answer?.triage, profileId, question);
+  useReportAnswer(answer && !flagged ? answer.text : undefined, onAnswered);
 
   return (
     <section aria-labelledby="general-title" aria-live="polite" aria-busy={sending} className="rounded-card rounded-tl-sm border border-line bg-surface p-5 shadow-card md:p-6">
@@ -501,7 +525,7 @@ export function GeneralAssistant({ profileId, question, decision, guardMs, libra
         <Sparkles aria-hidden className="size-5" />
         General answer
       </h2>
-      <p className="mt-1 text-secondary text-ink-3">Only the masked question, to Gemini. No records.</p>
+      <p className="mt-1 text-secondary text-ink-3">{preview?.history?.length ? 'Only the masked question and earlier general questions, to Gemini. No records.' : 'Only the masked question, to Gemini. No records.'}</p>
       {phase.step === 'preparing' && <p className="mt-2 text-ink-2">Preparing what would be sent…</p>}
       {phase.step === 'preview' && <CloudPreview preview={phase.preview} destination="Gemini" onSend={run.sendNow} onCancel={run.cancel} />}
       {sending && <p className="mt-2 text-ink-2">Asking Gemini…</p>}

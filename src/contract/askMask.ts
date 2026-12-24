@@ -29,6 +29,7 @@
 // can say what it took out. A general question (no records, for Gemini) is masked the same way,
 // and there doctors' names are masked too ("Doctor 1"): a general answer never needs them.
 import type { AskChunk } from './assistant';
+import type { SentTurn } from './askHistory';
 import { INDIAN_PLACES, LOCALITIES, PLACE_IDIOMS, PLACE_TERM_AFTER, PLACES_ABROAD, PLACES_CAPITAL_ONLY, POSTPOSITIONS } from './askPlaces';
 
 export interface AskIdentity {
@@ -53,6 +54,8 @@ export type MaskCounts = Partial<Record<MaskKind, number>>;
 export interface Deidentified {
   question: string;
   records: AskChunk[];
+  /** The earlier turns of the conversation, masked the same way: only when some were given. */
+  history?: SentTurn[];
   /** Puts the replaced names and places back into text the model wrote. */
   restore(text: string): string;
   /** What was masked, counted by kind: never the values. */
@@ -62,6 +65,8 @@ export interface Deidentified {
 export interface DeidentifyOptions {
   /** Mask doctors' names too ("Doctor 1"): for a general question, which never needs them. */
   maskDoctors?: boolean;
+  /** Earlier turns of the conversation (askHistory.ts), masked with the same placeholders. */
+  history?: readonly SentTurn[];
 }
 
 export const PATIENT = 'Patient A';
@@ -107,6 +112,8 @@ export function otherPeople(profiles: readonly { name: string; caregiverName?: s
 // The server takes at most these (server/ask.ts); a replacement may be a little longer than the text.
 const MAX_QUESTION = 500;
 const MAX_RECORD_TEXT = 1_500;
+/** An earlier answer, masked, as the server takes it (server/askHistory.ts MAX_HISTORY_ANSWER). */
+const MAX_HISTORY_ANSWER_SENT = 1_000;
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** The words as written, not inside a longer word. */
@@ -532,11 +539,14 @@ export function deidentify(question: string, records: readonly AskChunk[], who: 
     return t.length > max ? `${t.slice(0, max - 1)}…` : t;
   };
 
+  // Earlier turns first, in order, so a name keeps the placeholder it had when it was first written.
+  const maskedHistory = (options.history ?? []).map((t) => ({ question: clean(t.question, MAX_QUESTION), answer: clean(t.answer, MAX_HISTORY_ANSWER_SENT) }));
   const maskedQuestion = clean(question, MAX_QUESTION);
   const maskedRecords = records.map((r) => ({ ...r, text: clean(r.text, MAX_RECORD_TEXT) }));
   return {
     question: maskedQuestion,
     records: maskedRecords,
+    ...(maskedHistory.length > 0 ? { history: maskedHistory } : {}),
     restore: (text) => text.replace(PLACEHOLDER_RE, (p) => back.get(p) ?? p),
     masked: Object.fromEntries([...seen].map(([kind, set]) => [kind, set.size])) as MaskCounts,
   };
@@ -546,8 +556,8 @@ export function deidentify(question: string, records: readonly AskChunk[], who: 
  * A general health question as it goes to Gemini: masked like a record question, doctors' names
  * included, and never with a record. The function puts names back into the answer on the device.
  */
-export function maskGeneralQuestion(question: string, who: AskIdentity): Omit<Deidentified, 'records'> {
-  const { records: _none, ...rest } = deidentify(question, [], who, { maskDoctors: true });
+export function maskGeneralQuestion(question: string, who: AskIdentity, history?: readonly SentTurn[]): Omit<Deidentified, 'records'> {
+  const { records: _none, ...rest } = deidentify(question, [], who, { maskDoctors: true, history });
   void _none;
   return rest;
 }

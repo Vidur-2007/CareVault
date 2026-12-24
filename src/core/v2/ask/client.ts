@@ -3,6 +3,7 @@
 // pickChunks), /api/ask/general with the masked question alone, never a record.
 import type { AskChunk } from '../../../contract/assistant';
 import { parseServerRoute, parseTriage, type ModelTriage, type ServerRoute } from '../../../contract/askCloud';
+import type { SentTurn } from '../../../contract/askHistory';
 import { ServiceError } from '../../../contract/types';
 import { callApi, errorFor } from '../http';
 
@@ -21,6 +22,10 @@ export interface GeneralReply {
   route?: ServerRoute;
   triage?: ModelTriage;
 }
+
+/** The earlier turns as the body carries them: left out when there are none, as older servers expect. */
+const withHistory = (history: readonly SentTurn[] | undefined) =>
+  (history && history.length > 0 ? { history: history.map((t) => ({ question: t.question, answer: t.answer })) } : {});
 
 /** The server turned this off: no general model. Ask falls back to the bundled library. */
 export const GENERAL_OFF = 'General health questions are not set up on this server.';
@@ -53,12 +58,15 @@ async function failedAnswer(response: Response): Promise<ServiceError> {
   return error;
 }
 
-/** signedOut: called when the server asks for its AI access code again (the sign-in ran out). */
-export async function askInServer(question: string, records: readonly Pick<AskChunk, 'id' | 'text'>[], fetcher: typeof fetch, signedOut?: () => void): Promise<AssistantReply> {
+/**
+ * signedOut: called when the server asks for its AI access code again (the sign-in ran out).
+ * history: earlier turns of the conversation, already masked; sent only when there are some.
+ */
+export async function askInServer(question: string, records: readonly Pick<AskChunk, 'id' | 'text'>[], fetcher: typeof fetch, signedOut?: () => void, history?: readonly SentTurn[]): Promise<AssistantReply> {
   const response = await callApi(fetcher, '/api/ask', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ question, records: records.map((r) => ({ id: r.id, text: r.text })) }),
+    body: JSON.stringify({ question, records: records.map((r) => ({ id: r.id, text: r.text })), ...withHistory(history) }),
   });
   if (response.status === 503) throw new ServiceError('not_configured', 'The assistant is not set up on this server yet.');
   if (response.status === 401) throw await signInProblem(response, signedOut);
@@ -75,12 +83,15 @@ export async function askInServer(question: string, records: readonly Pick<AskCh
   };
 }
 
-/** A general health question, masked by the caller. The server rejects any record sent with it. */
-export async function askGeneralInServer(question: string, fetcher: typeof fetch, signedOut?: () => void): Promise<GeneralReply> {
+/**
+ * A general health question, masked by the caller. The server rejects any record sent with it.
+ * history: earlier general turns, already masked; never a turn answered from the records.
+ */
+export async function askGeneralInServer(question: string, fetcher: typeof fetch, signedOut?: () => void, history?: readonly SentTurn[]): Promise<GeneralReply> {
   const response = await callApi(fetcher, '/api/ask/general', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ question, ...withHistory(history) }),
   });
   // 503 general_off, and 404 from an older server without the route: no general model here.
   if (response.status === 503 || response.status === 404) throw new ServiceError('not_configured', GENERAL_OFF);
