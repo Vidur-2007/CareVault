@@ -296,6 +296,25 @@ export function AskScreen() {
     };
   };
 
+  // A possible emergency takes the screen: the numbers to call first. The chat comes back when the
+  // family says it is not happening now; the message box stays, below the help and not over it.
+  if (emergency) {
+    return (
+      <div className="page-gutter pt-3 md:pt-9">
+        <div className="mx-auto flex max-w-3xl flex-col gap-3">
+          <h1 className="sr-only">Ask</h1>
+          <EmergencyPanel topic={emergencyTopic} profile={profile!} onNotNow={() => {
+            if (asked) setNotNow(asked.id);
+            setKeptEmergency(null);
+          }} />
+          <div className="rounded-card border border-line bg-surface p-3 md:p-4">
+            <QuestionForm inputRef={input} text={draft === sent ? '' : draft} onEdit={edit} another={false} onAsk={ask} />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="page-gutter pt-6 md:pt-9">
       <div className="mx-auto flex max-w-3xl flex-col gap-5">
@@ -322,8 +341,8 @@ export function AskScreen() {
               {past.map((p) => <PastTurn key={p.id} turn={p} />)}
             </ol>
           )}
-          {question && !emergency && <UserBubble bubbleRef={resultStart}>{question}</UserBubble>}
-          {(emergency || question || offer) && (
+          {question && <UserBubble bubbleRef={resultStart}>{question}</UserBubble>}
+          {(question || offer) && (
             <AssistantSays>
               {offer && settings.data && (
                 deviceOnly ? (
@@ -335,12 +354,7 @@ export function AskScreen() {
                   </AssistantBubble>
                 ) : <AssistantOffer offerRef={offerRef} kind={offer} model={settings.data.assistantModel} signIn={signInNeeded} onDecline={() => setDeviceOnly(true)} />
               )}
-              {emergency ? (
-                <EmergencyPanel topic={emergencyTopic} profile={profile!} onNotNow={() => {
-                  if (asked) setNotNow(asked.id);
-                  setKeptEmergency(null);
-                }} />
-              ) : forDoctor ? (
+              {forDoctor ? (
                 <>
                   <DoctorHandoff key={turn} profileId={pid} question={question} prescribers={prescribers} />
                   {answer.data?.understood && localResults}
@@ -379,7 +393,7 @@ export function AskScreen() {
               ) : localResults}
             </AssistantSays>
           )}
-          {!question && !emergency && !offer && localResults}
+          {!question && !offer && localResults}
         </section>
 
         {/* The message box stays at the bottom of the screen, above the menu on a phone. */}

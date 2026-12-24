@@ -703,6 +703,22 @@ describe('Ask: privacy of the question', () => {
     expect(screen.queryByText('Ramesh’s late reply')).toBeNull();
   });
 
+  it('a possible emergency takes the screen: the calls first, the chat back only after “not happening now”', async () => {
+    await renderAsk(make());
+    await askHere('Dad has severe chest pain right now');
+    const help = await screen.findByRole('alert');
+    expect(screen.queryByRole('region', { name: 'Examples' })).toBeNull();
+    expect(screen.queryByText(/I’m CareVault’s assistant/)).toBeNull();
+    // The first call comes before the explanation, so it fits on the smallest phone.
+    const call = within(help).getByRole('link', { name: 'Call 112' });
+    const why = within(help).getByText(/^Chest pain can be a heart attack/);
+    expect(call.compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('searchbox')).toBeInTheDocument();
+    await userEvent.click(within(help).getByRole('button', { name: /not happening now/ }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(await screen.findByRole('region', { name: 'Examples' })).toBeInTheDocument();
+  });
+
   it('emergency help stays when the conversation expires, without the question (M06)', async () => {
     await renderAsk(make());
     await askHere('I cant brethe');
