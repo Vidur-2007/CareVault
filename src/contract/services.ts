@@ -235,12 +235,35 @@ export interface CareVaultServices {
     clear(): Promise<void>;
   };
 
+  // Encrypting the records on this device (core/v2/vault/). Off until turned on. The records key
+  // is in this tab's memory only while unlocked. 'bad_passphrase' for a passphrase that is too
+  // short or wrong; 'records_locked' when the key is needed and this tab is locked.
+  vault: {
+    status(): Promise<T.VaultStatus>;
+    // Starts encrypting with this passphrase; returns the recovery code, shown once. Every new row
+    // is sealed from now on; convert() seals the rows already there.
+    begin(passphrase: string): Promise<{ recoveryCode: string }>;
+    // Carries on the conversion that was started (encrypting or decrypting), in batches that can
+    // stop and carry on later. onProgress: rows converted so far, of how many.
+    convert(onProgress?: (done: number, total: number) => void): Promise<void>;
+    unlock(passphrase: string): Promise<boolean>;                  // false when wrong
+    recover(code: string, newPassphrase: string): Promise<boolean>; // false when the code is wrong
+    changePassphrase(current: string, next: string): Promise<void>;
+    newRecoveryCode(passphrase: string): Promise<string>;           // the old code stops working
+    turnOff(passphrase: string): Promise<void>;                     // then convert() decrypts
+    lock(): Promise<void>;
+    // Short texts the app keeps outside the records (readings, notes): sealed when encrypted.
+    sealText(place: string, text: string): Promise<string>;
+    openText(place: string, stored: string): Promise<string>;
+  };
+
   device: {
     // Whether the browser promised not to clear this site's data when space runs low.
     // null: the browser does not say.
     storage(): Promise<{ persisted: boolean | null }>;
     keepStorage(): Promise<{ persisted: boolean | null }>;   // asks the browser; may show a prompt
     // Deletes every profile, record and setting on this device. Same rule for links as profiles.remove.
+    // Works while locked too (a forgotten passphrase): the encryption key goes with the records.
     eraseAll(opts?: { leaveLinks?: boolean }): Promise<void>;
   };
 

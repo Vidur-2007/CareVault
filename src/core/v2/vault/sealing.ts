@@ -1,18 +1,20 @@
-// How a row is stored when the records are encrypted: only what IndexedDB needs to find it stays
-// readable (its id, and the ids it links to), and the whole row is sealed in `_s`. A file keeps its
-// id only. With encryption off, rows are stored as they are.
+// How a row is stored when the records are encrypted. The whole row is sealed in `_s`. Beside it
+// stay only the fields IndexedDB finds rows by (the row's id, and the ids it links to), each as its
+// HMAC (keys.ts blindValue), so equal ids still match but no id, name or link can be read. A file
+// keeps its blinded id only. With encryption off, rows are stored as they are.
 //
-// Also readable: a share link's revoke token and expiry, so erasing the device without the
-// passphrase can still turn its links off. The token can only delete a link; it opens nothing.
+// One exception, readable: a share link's server id, revoke token and expiry (`link`), so erasing
+// the device without the passphrase can still turn its links off. The token can only delete the
+// link; the key that opens it is in the link itself, sealed with the rest of the row.
 import type { IndexableType } from 'dexie';
 import { ServiceError } from '../../../contract/types';
 import type { TableNameV2 } from '../db/schema';
-import { openFile, openJson, placeOf, sealFile, sealJson } from './keys';
+import { blindValue, openFile, openJson, placeOf, sealFile, sealJson, type RecordsKeys } from './keys';
 
 export interface TableSpec {
-  /** Fields stored readable, besides the sealed copy of the whole row. */
+  /** The fields IndexedDB finds rows by: the key's fields and the indexed ones. Blinded when sealed. */
   plain: readonly string[];
-  /** The row's primary key. */
+  /** The row's primary key, from its fields (plain or blinded alike). */
   key: (row: Record<string, unknown>) => IndexableType;
   /** A file: `{ id, blob }`, sealed as bytes. */
   file?: true;
@@ -34,7 +36,7 @@ export const TABLE_SPECS: Record<TableNameV2, TableSpec> = {
   proposals: spec('profileId', 'documentId'),
   snapshots: spec('profileId'),
   visits: spec('profileId'),
-  shares: spec('profileId', 'revokeToken', 'expiresAt'),
+  shares: spec('profileId'),
   gmailImports: {
     plain: ['profileId', 'messageId', 'attachmentId', 'documentId'],
     key: (r) => [r.profileId, r.messageId, r.attachmentId] as IndexableType,
@@ -58,12 +60,15 @@ const bytesOf = (v: unknown) => {
 };
 
 /**
- * What a tab knows of the records key. `key` is null when the records are stored readable
- * (`encrypted` false), or when they are encrypted and this tab is locked.
+ * What a tab knows of the records keys.
+ * - `encrypted`: new rows are sealed (encryption on, or being turned on).
+ * - `needsKey`: some rows may be sealed (anything but off), so the keys are needed to read them.
+ * - `keys`: the records keys when this tab is unlocked, else null.
  */
 export interface Sealing {
   encrypted: boolean;
-  key: CryptoKey | null;
+  needsKey: boolean;
+  keys: RecordsKeys | null;
   /** The vault's generation this tab last read; a write made with another is refused. */
   generation: number;
 }
@@ -71,25 +76,40 @@ export interface Sealing {
 export const lockedError = () =>
   new ServiceError('records_locked', 'CareVault is locked. Unlock it with the passphrase to see the records.');
 
+/** A key value as stored sealed: null stays null (IndexedDB does not index it), an array part by part. */
+export async function blindKey(keys: RecordsKeys, value: unknown): Promise<unknown> {
+  if (value === null || value === undefined) return value;
+  if (Array.isArray(value)) return Promise.all(value.map((v) => blindKey(keys, v)));
+  return blindValue(keys.hmac, value);
+}
+
+/** The share link fields kept readable (see above). */
+export interface ReadableLink {
+  id: string;
+  revokeToken: string;
+  expiresAt: string;
+}
+
 /** The row as it is stored. */
-export async function sealRow(table: TableNameV2, row: Record<string, unknown>, sealing: Sealing): Promise<Record<string, unknown>> {
+export async function sealRow(table: TableNameV2, row: Record<string, unknown>, sealing: Pick<Sealing, 'encrypted' | 'keys'>): Promise<Record<string, unknown>> {
   if (!sealing.encrypted) return row;
-  if (!sealing.key) throw lockedError();
+  const keys = sealing.keys;
+  if (!keys) throw lockedError();
   const s = TABLE_SPECS[table];
-  const key = s.key(row);
-  const place = placeOf(table, key);
   const out: Record<string, unknown> = {};
-  for (const field of s.plain) if (row[field] !== undefined) out[field] = row[field];
-  out[SEALED] = s.file ? await sealFile(sealing.key, place, row.blob as Blob) : await sealJson(sealing.key, place, row);
+  for (const field of s.plain) if (row[field] !== undefined) out[field] = await blindKey(keys, row[field]);
+  if (table === 'shares') out.link = { id: row.id, revokeToken: row.revokeToken, expiresAt: row.expiresAt };
+  const place = placeOf(table, s.key(out));
+  out[SEALED] = s.file ? await sealFile(keys.aes, place, row.id as string, row.blob as Blob) : await sealJson(keys.aes, place, row);
   return out;
 }
 
 /** The row as it was put; a readable row (encryption off, or not converted yet) as it is. */
-export async function openRow<T>(table: TableNameV2, stored: Record<string, unknown>, key: CryptoKey | null): Promise<T> {
+export async function openRow<T>(table: TableNameV2, stored: Record<string, unknown>, keys: RecordsKeys | null): Promise<T> {
   if (!isSealed(stored)) return stored as T;
-  if (!key) throw lockedError();
+  if (!keys) throw lockedError();
   const s = TABLE_SPECS[table];
   const place = placeOf(table, s.key(stored));
-  if (s.file) return { id: stored.id, blob: await openFile(key, place, bytesOf(stored[SEALED])) } as T;
-  return openJson<T>(key, place, bytesOf(stored[SEALED]));
+  if (s.file) return (await openFile(keys.aes, place, bytesOf(stored[SEALED]))) as T;
+  return openJson<T>(keys.aes, place, bytesOf(stored[SEALED]));
 }

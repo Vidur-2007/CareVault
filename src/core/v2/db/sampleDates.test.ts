@@ -9,7 +9,7 @@ import { todayFor } from '../../../contract/today';
 import { createRealServicesV2 } from '../createRealServicesV2';
 import { CareVaultDbV2 } from './schema';
 import { SAMPLE_DATES_KEY } from './seed';
-import { opened, patch } from './opened';
+import { opened, patch, removeRow } from './opened';
 
 let counter = 0;
 const newDb = () => new CareVaultDbV2(`sample-dates-test-${(counter += 1)}`);
@@ -63,7 +63,7 @@ describe('a sample loaded before its dates were relative', () => {
       name: 'Meera Nair', relation: 'Myself', birthYear: 1990, caregiverName: '', caregiverRelation: '', emergencyContact: null,
     });
     // As stored before this change: no mark that the dates are relative.
-    await db.settings.delete(SAMPLE_DATES_KEY);
+    await removeRow(db, 'settings', SAMPLE_DATES_KEY);
     // The family moved the visit, and added an entry, on the sample profile.
     await patch(db, 'visits', IDS.visit, { at: '2026-11-20T09:00:00+05:30' });
     await db.healthEntries.put({

@@ -1,8 +1,9 @@
-// The records key: one random AES-GCM 256-bit key encrypts every record and file on this device.
-// It is never stored as it is: it is kept wrapped (encrypted) twice, once with a key made from the
-// passphrase (PBKDF2-HMAC-SHA-256) and once with a key made from the recovery code (HKDF-SHA-256,
-// the code being 160 random bits). Unwrapped, it is a CryptoKey that cannot be exported, held in
-// memory only.
+// The records keys: one random 256-bit secret, from which HKDF-SHA-256 makes the AES-GCM key that
+// encrypts every record and file on this device, and the HMAC-SHA-256 key that hides the ids
+// IndexedDB looks rows up by. The secret is never stored as it is: it is kept encrypted twice,
+// once with a key made from the passphrase (PBKDF2-HMAC-SHA-256) and once with a key made from the
+// recovery code (HKDF-SHA-256, the code being 160 random bits). Opened, it becomes two CryptoKeys
+// that cannot be exported, held in memory only, and its bytes are overwritten.
 //
 // Each sealed value has a fresh random 12-byte IV, and is bound to where it is stored (its table
 // and key) as AES-GCM additional data, so a sealed row cannot be moved to another row.
@@ -14,16 +15,26 @@ export const VAULT_ITERATIONS = 600_000;
 export const VAULT_PASSPHRASE_MIN = 12;
 
 const IV_BYTES = 12;
+const SECRET_BYTES = 32;
 const RECOVERY_BYTES = 20;
 // Crockford's base32: no I, L, O or U, so the code is hard to misread.
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
+/** The secret, encrypted with a key made from the passphrase or the recovery code. */
 export interface WrappedKey {
   salt: string;
   iv: string;
   wrapped: string;
   /** PBKDF2 rounds; absent for the recovery code (HKDF). */
   iterations?: number;
+}
+
+/** What an unlocked tab holds: neither key can be exported. */
+export interface RecordsKeys {
+  /** Seals and opens rows and files. */
+  aes: CryptoKey;
+  /** Hides ids (blind). */
+  hmac: CryptoKey;
 }
 
 const enc = new TextEncoder();
@@ -38,16 +49,29 @@ export const fromB64 = (text: string): Uint8Array => Uint8Array.from(atob(text),
 
 const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 
-/** A new records key. Extractable only so it can be wrapped; use `unwrapRecordsKey` for the key kept in memory. */
-export function newRecordsKey(): Promise<CryptoKey> {
-  return crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+/** A new secret. Overwrite it (fill(0)) once it is wrapped and turned into keys. */
+export const newRecordsSecret = (): Uint8Array => random(SECRET_BYTES);
+
+/** The two keys made from the secret. */
+export async function keysFromSecret(secret: Uint8Array): Promise<RecordsKeys> {
+  const material = await crypto.subtle.importKey('raw', secret as BufferSource, 'HKDF', false, ['deriveKey']);
+  const salt = enc.encode('carevault records v1');
+  const aes = await crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: salt as BufferSource, info: enc.encode('aes-gcm records') as BufferSource },
+    material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'],
+  );
+  const hmac = await crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: salt as BufferSource, info: enc.encode('hmac ids') as BufferSource },
+    material, { name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign'],
+  );
+  return { aes, hmac };
 }
 
 async function passphraseKek(passphrase: string, salt: Uint8Array, iterations: number): Promise<CryptoKey> {
   const material = await crypto.subtle.importKey('raw', enc.encode(passphrase.normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey(
     { name: 'PBKDF2', hash: 'SHA-256', salt: salt as BufferSource, iterations },
-    material, { name: 'AES-GCM', length: 256 }, false, ['wrapKey', 'unwrapKey'],
+    material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'],
   );
 }
 
@@ -55,40 +79,38 @@ async function recoveryKek(code: Uint8Array, salt: Uint8Array): Promise<CryptoKe
   const material = await crypto.subtle.importKey('raw', code as BufferSource, 'HKDF', false, ['deriveKey']);
   return crypto.subtle.deriveKey(
     { name: 'HKDF', hash: 'SHA-256', salt: salt as BufferSource, info: enc.encode('carevault recovery code v1') },
-    material, { name: 'AES-GCM', length: 256 }, false, ['wrapKey', 'unwrapKey'],
+    material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'],
   );
 }
 
-const PASS_AD = enc.encode('carevault records key v1: passphrase');
-const RECOVERY_AD = enc.encode('carevault records key v1: recovery code');
+const PASS_AD = enc.encode('carevault records secret v1: passphrase');
+const RECOVERY_AD = enc.encode('carevault records secret v1: recovery code');
 
-async function wrapWith(key: CryptoKey, kek: CryptoKey, ad: Uint8Array, salt: Uint8Array, iterations?: number): Promise<WrappedKey> {
+async function wrapWith(secret: Uint8Array, kek: CryptoKey, ad: Uint8Array, salt: Uint8Array, iterations?: number): Promise<WrappedKey> {
   const iv = random(IV_BYTES);
-  const wrapped = new Uint8Array(await crypto.subtle.wrapKey('raw', key, kek, { name: 'AES-GCM', iv: iv as BufferSource, additionalData: ad as BufferSource }));
+  const wrapped = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource, additionalData: ad as BufferSource }, kek, secret as BufferSource));
   return { salt: toB64(salt), iv: toB64(iv), wrapped: toB64(wrapped), ...(iterations ? { iterations } : {}) };
 }
 
-async function unwrapWith(w: WrappedKey, kek: CryptoKey, ad: Uint8Array, extractable: boolean): Promise<CryptoKey | null> {
+async function unwrapWith(w: WrappedKey, kek: CryptoKey, ad: Uint8Array): Promise<Uint8Array | null> {
   try {
-    return await crypto.subtle.unwrapKey(
-      'raw', fromB64(w.wrapped) as BufferSource, kek,
-      { name: 'AES-GCM', iv: fromB64(w.iv) as BufferSource, additionalData: ad as BufferSource },
-      { name: 'AES-GCM', length: 256 }, extractable, ['encrypt', 'decrypt'],
-    );
+    return new Uint8Array(await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: fromB64(w.iv) as BufferSource, additionalData: ad as BufferSource }, kek, fromB64(w.wrapped) as BufferSource,
+    ));
   } catch {
     // AES-GCM fails on a wrong passphrase or code: that is the check, nothing else is kept.
     return null;
   }
 }
 
-export async function wrapWithPassphrase(key: CryptoKey, passphrase: string, iterations = VAULT_ITERATIONS): Promise<WrappedKey> {
+export async function wrapWithPassphrase(secret: Uint8Array, passphrase: string, iterations = VAULT_ITERATIONS): Promise<WrappedKey> {
   const salt = random(16);
-  return wrapWith(key, await passphraseKek(passphrase, salt, iterations), PASS_AD, salt, iterations);
+  return wrapWith(secret, await passphraseKek(passphrase, salt, iterations), PASS_AD, salt, iterations);
 }
 
-/** The records key, or null when the passphrase is wrong. Not extractable unless asked (to wrap it again). */
-export async function unwrapWithPassphrase(w: WrappedKey, passphrase: string, extractable = false): Promise<CryptoKey | null> {
-  return unwrapWith(w, await passphraseKek(passphrase, fromB64(w.salt), w.iterations ?? VAULT_ITERATIONS), PASS_AD, extractable);
+/** The secret, or null when the passphrase is wrong. */
+export async function unwrapWithPassphrase(w: WrappedKey, passphrase: string): Promise<Uint8Array | null> {
+  return unwrapWith(w, await passphraseKek(passphrase, fromB64(w.salt), w.iterations ?? VAULT_ITERATIONS), PASS_AD);
 }
 
 /** A new recovery code: 160 random bits as 8 groups of 4 characters, "7K3Q-…". */
@@ -98,7 +120,7 @@ export function newRecoveryCode(): string {
   let value = 0;
   let out = '';
   for (const byte of bytes) {
-    value = (value << 8) | byte;
+    value = ((value << 8) | byte) & 0xffff;
     bits += 8;
     while (bits >= 5) {
       out += ALPHABET[(value >>> (bits - 5)) & 31];
@@ -127,18 +149,24 @@ export function parseRecoveryCode(text: string): Uint8Array | null {
   return out;
 }
 
-export async function wrapWithRecoveryCode(key: CryptoKey, code: string): Promise<WrappedKey> {
+export async function wrapWithRecoveryCode(secret: Uint8Array, code: string): Promise<WrappedKey> {
   const bytes = parseRecoveryCode(code);
   if (!bytes) throw new Error('Not a recovery code.');
   const salt = random(16);
-  return wrapWith(key, await recoveryKek(bytes, salt), RECOVERY_AD, salt);
+  return wrapWith(secret, await recoveryKek(bytes, salt), RECOVERY_AD, salt);
 }
 
-/** The records key, or null when the code is wrong. */
-export async function unwrapWithRecoveryCode(w: WrappedKey, code: string, extractable = false): Promise<CryptoKey | null> {
+/** The secret, or null when the code is wrong. */
+export async function unwrapWithRecoveryCode(w: WrappedKey, code: string): Promise<Uint8Array | null> {
   const bytes = parseRecoveryCode(code);
   if (!bytes) return null;
-  return unwrapWith(w, await recoveryKek(bytes, fromB64(w.salt)), RECOVERY_AD, extractable);
+  return unwrapWith(w, await recoveryKek(bytes, fromB64(w.salt)), RECOVERY_AD);
+}
+
+/** An id (or any key value) as stored when encrypted: its HMAC, so equal ids still match. */
+export async function blindValue(hmac: CryptoKey, value: unknown): Promise<string> {
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', hmac, enc.encode(JSON.stringify(value)) as BufferSource));
+  return `h:${toB64(mac.subarray(0, 18)).replace(/\+/g, '-').replace(/\//g, '_')}`;
 }
 
 /** Where a sealed value is stored, bound into its ciphertext. */
@@ -171,20 +199,20 @@ export async function openJson<T>(key: CryptoKey, place: Uint8Array, sealed: Uin
   return JSON.parse(dec.decode(await openBytes(key, place, sealed))) as T;
 }
 
-/** A file: its type and bytes, sealed together. */
-export async function sealFile(key: CryptoKey, place: Uint8Array, blob: Blob): Promise<Uint8Array> {
-  const type = enc.encode(blob.type);
+/** A file: its id, type and bytes, sealed together. */
+export async function sealFile(key: CryptoKey, place: Uint8Array, id: string, blob: Blob): Promise<Uint8Array> {
+  const head = enc.encode(JSON.stringify({ id, type: blob.type }));
   const bytes = new Uint8Array(await blob.arrayBuffer());
-  const plain = new Uint8Array(2 + type.length + bytes.length);
-  plain[0] = type.length >> 8;
-  plain[1] = type.length & 0xff;
-  plain.set(type, 2);
-  plain.set(bytes, 2 + type.length);
+  const plain = new Uint8Array(4 + head.length + bytes.length);
+  new DataView(plain.buffer).setUint32(0, head.length);
+  plain.set(head, 4);
+  plain.set(bytes, 4 + head.length);
   return sealBytes(key, place, plain);
 }
 
-export async function openFile(key: CryptoKey, place: Uint8Array, sealed: Uint8Array): Promise<Blob> {
+export async function openFile(key: CryptoKey, place: Uint8Array, sealed: Uint8Array): Promise<{ id: string; blob: Blob }> {
   const plain = await openBytes(key, place, sealed);
-  const n = (plain[0] << 8) | plain[1];
-  return new Blob([plain.subarray(2 + n) as BlobPart], { type: dec.decode(plain.subarray(2, 2 + n)) });
+  const n = new DataView(plain.buffer, plain.byteOffset).getUint32(0);
+  const { id, type } = JSON.parse(dec.decode(plain.subarray(4, 4 + n))) as { id: string; type: string };
+  return { id, blob: new Blob([plain.subarray(4 + n) as BlobPart], { type }) };
 }

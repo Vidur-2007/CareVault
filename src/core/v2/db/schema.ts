@@ -92,7 +92,10 @@ export interface StagedRow {
   /** table + key, as one string. */
   sk: string;
   table: string;
+  /** The row in its new form (sealed, or opened). */
   sealed: Record<string, unknown>;
+  /** The key the row is stored under now, in its old form. */
+  from: unknown;
 }
 
 export const V1_STORES = {

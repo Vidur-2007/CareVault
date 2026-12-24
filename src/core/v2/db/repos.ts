@@ -35,10 +35,10 @@ import type {
   RoutineStatus,
   Visit,
 } from '../../../contract/types';
-import type { IndexableType } from 'dexie';
+import { cmp, type IndexableType } from 'dexie';
 import { ServiceError } from '../../../contract/types';
 import type { ChangeNotifier } from '../../db/events';
-import { lockedError, openRow, sealRow, TABLE_SPECS, type Sealing } from '../vault/sealing';
+import { blindKey, lockedError, openRow, sealRow, TABLE_SPECS, type Sealing } from '../vault/sealing';
 import { createVault, type Vault } from '../vault/vault';
 import { TABLE_NAMES_V2, type CareVaultDbV2, type GmailImport, type SettingRow, type StoredFile, type StoredShareV2, type TableNameV2 } from './schema';
 
@@ -75,6 +75,10 @@ export interface ReposV2 {
   snapshot(): Promise<AllRows>;
   /** Puts rows of any table, as they are (backup import). */
   putRows(table: TableNameV2, rows: readonly unknown[]): Promise<void>;
+  /** A row of any table by its key, as put. */
+  getRow(table: TableNameV2, key: IndexableType): Promise<unknown>;
+  /** Every row of a table, as put. */
+  allRows(table: TableNameV2): Promise<unknown[]>;
   profiles: CrudRepo<Profile>;
   prescribers: ProfileScoped<Prescriber>;
   documents: ProfileScoped<DocumentRecord> & {
@@ -239,25 +243,53 @@ export interface ReposOptions {
 
 export function createReposV2(db: CareVaultDbV2, notifier: ChangeNotifier, options: ReposOptions = {}): ReposV2 {
   const vault = options.vault ?? createVault(db);
+  /**
+   * Rows as they were put, in the order of their own keys (as IndexedDB keeps readable rows; a
+   * sealed row's stored key is blinded, which orders nothing). Refused while locked: a locked tab
+   * reads nothing, rather than only the rows that happen to be readable.
+   */
   const open = async (table: TableNameV2, rows: Row[]) => {
-    const { key } = await vault.sealing();
-    return Promise.all(rows.map((r) => openRow<Row>(table, r, key)));
+    const { keys, needsKey } = await vault.sealing();
+    if (needsKey && !keys) throw lockedError();
+    const out = await Promise.all(rows.map((r) => openRow<Row>(table, r, keys)));
+    const key = TABLE_SPECS[table].key;
+    return needsKey ? out.sort((a, b) => cmp(key(a), key(b))) : out;
+  };
+  const assertOpen = async () => {
+    const { keys, needsKey } = await vault.sealing();
+    if (needsKey && !keys) throw lockedError();
+  };
+  /**
+   * The forms a key or indexed value may be stored in: as it is (a readable row), and blinded (a
+   * sealed row) when this tab has the keys. During a conversion, and when an old tab wrote, both
+   * forms can be in the same table.
+   */
+  const forms = async (values: readonly unknown[]): Promise<IndexableType[]> => {
+    const plain = values.filter((v) => v !== null && v !== undefined) as IndexableType[];
+    const { keys } = await vault.sealing();
+    if (!keys) return plain;
+    return [...plain, ...((await Promise.all(plain.map((v) => blindKey(keys, v)))) as IndexableType[])];
   };
 
   // Reading the database as stored.
   const stored = {
     async get(table: TableNameV2, key: IndexableType) {
-      const row = (await db.table(table).get(key)) as Row | undefined;
-      return row === undefined ? undefined : (await open(table, [row]))[0];
+      await assertOpen();
+      for (const form of await forms([key])) {
+        const row = (await db.table(table).get(form)) as Row | undefined;
+        if (row !== undefined) return (await open(table, [row]))[0];
+      }
+      return undefined;
     },
     async all(table: TableNameV2) {
       return open(table, (await db.table(table).toArray()) as Row[]);
     },
     async where(table: TableNameV2, field: string, values: readonly unknown[]) {
+      await assertOpen();
       const t = db.table(table);
-      const keys = values.filter((v) => v !== null && v !== undefined) as IndexableType[];
-      // Only readable fields are indexed; anything else is filtered once opened.
-      const rows = t.schema.idxByName[field]
+      // Only ids are indexed; anything else is filtered once opened.
+      const keys = t.schema.idxByName[field] ? await forms(values) : null;
+      const rows = keys
         ? (keys.length ? ((await t.where(field).anyOf(keys).toArray()) as Row[]) : [])
         : ((await t.toArray()) as Row[]);
       return (await open(table, rows)).filter((r) => values.includes(r[field]));
@@ -266,19 +298,36 @@ export function createReposV2(db: CareVaultDbV2, notifier: ChangeNotifier, optio
 
   /** Seals the writes, then stores them in one transaction. */
   async function commit(ops: readonly Op[], sealing: Sealing) {
-    const ready: Op[] = [];
-    for (const op of ops) ready.push(op.t === 'put' ? { ...op, row: await sealRow(op.table, op.row, sealing) } : op);
+    type Ready =
+      | { t: 'put'; table: TableNameV2; row: Row; other: IndexableType | null }
+      | { t: 'del'; table: TableNameV2; keys: IndexableType[] }
+      | { t: 'delWhere'; table: TableNameV2; field: string; values: IndexableType[] }
+      | { t: 'clear'; table: TableNameV2 };
+    const ready: Ready[] = [];
+    for (const op of ops) {
+      if (op.t === 'put') {
+        const row = await sealRow(op.table, op.row, sealing);
+        // The row's other form goes, so a row is never stored twice.
+        const plainKey = TABLE_SPECS[op.table].key(op.row);
+        const other = sealing.encrypted ? plainKey : sealing.keys ? ((await blindKey(sealing.keys, plainKey)) as IndexableType) : null;
+        ready.push({ t: 'put', table: op.table, row, other });
+      } else if (op.t === 'del') ready.push({ t: 'del', table: op.table, keys: await forms([op.key]) });
+      else if (op.t === 'delWhere') ready.push({ t: 'delWhere', table: op.table, field: op.field, values: await forms(op.values) });
+      else ready.push(op);
+    }
     await db.transaction('rw', db.tables, async () => {
       const row = await db.vault.get('vault');
       if ((row?.generation ?? 0) !== sealing.generation) throw vaultChanged();
       for (const op of ready) {
         const t = db.table(op.table);
-        if (op.t === 'put') await t.put(op.row);
-        else if (op.t === 'del') await t.delete(op.key);
+        if (op.t === 'put') {
+          if (op.other !== null) await t.delete(op.other);
+          await t.put(op.row);
+        } else if (op.t === 'del') await t.bulkDelete(op.keys);
         else if (op.t === 'clear') await t.clear();
         else {
           if (!t.schema.idxByName[op.field]) throw new Error(`Cannot delete ${op.table} by ${op.field}: it is not indexed.`);
-          if (op.values.length) await t.where(op.field).anyOf([...op.values]).delete();
+          if (op.values.length) await t.where(op.field).anyOf(op.values).delete();
         }
       }
     });
@@ -289,10 +338,10 @@ export function createReposV2(db: CareVaultDbV2, notifier: ChangeNotifier, optio
     let wrote = false;
     const result = await withWriteLock(db.name, async () => {
       const sealing = await vault.sealing();
-      if (sealing.encrypted && !sealing.key) {
+      if (sealing.needsKey && !sealing.keys) {
         // Locked here, or encrypted by another tab: read the vault again before refusing.
         const now = await vault.refresh();
-        if (now.encrypted && !now.key) throw lockedError();
+        if (now.needsKey && !now.keys) throw lockedError();
       }
       const ops: Op[] = [];
       const { source, repos } = inBatch(ops);
@@ -377,6 +426,8 @@ export function createReposV2(db: CareVaultDbV2, notifier: ChangeNotifier, optio
           return out;
         }),
       putRows: (table, rows) => src.write(rows.map((r) => put(table, r))),
+      getRow: (table, key) => src.get(table, key),
+      allRows: (table) => src.all(table),
 
       profiles: crud('profiles'),
       prescribers: scoped('prescribers'),

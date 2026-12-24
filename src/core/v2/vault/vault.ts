@@ -1,8 +1,8 @@
-// What this tab knows of the vault: whether the records are encrypted, the records key when it is
+// What this tab knows of the vault: whether the records are encrypted, the records keys when it is
 // unlocked (memory only), and the vault generation it read. The repos ask it before each read and
 // write (db/repos.ts); setting up, unlocking and converting are in vault/service.ts.
 import type { CareVaultDbV2, VaultRow } from '../db/schema';
-import { newRecordsKey } from './keys';
+import { keysFromSecret, newRecordsSecret, type RecordsKeys } from './keys';
 import type { Sealing } from './sealing';
 
 export interface Vault {
@@ -10,12 +10,16 @@ export interface Vault {
   sealing(): Promise<Sealing>;
   /** The vault row as stored, or null when there is none (never encrypted). */
   row(): Promise<VaultRow | null>;
-  /** Reads the vault row again, as another tab may have changed it. Keeps the key if the generation is the same. */
+  /** Reads the vault row again, as another tab may have changed it. Keeps the keys if the generation is the same. */
   refresh(): Promise<Sealing>;
-  /** Puts the records key in memory (unlocked). */
-  setKey(key: CryptoKey): void;
-  /** Drops the records key from memory (locked). */
+  /** Puts the records keys in memory (unlocked). */
+  setKeys(keys: RecordsKeys): void;
+  /** Drops the records keys from memory (locked). */
   forget(): void;
+  /** Tells this browser's other tabs: the vault changed (they read it again), or lock now. */
+  announce(message: 'changed' | 'locked'): void;
+  /** Called when another tab announced something. */
+  onChange(listener: () => void): () => void;
 }
 
 declare global {
@@ -23,25 +27,40 @@ declare global {
   var __carevaultSealAll: boolean | undefined;
 }
 
-// Tests only: one key per database name, as every tab of a browser shares the same database.
-const testKeys = new Map<string, Promise<CryptoKey>>();
+// Tests only: one set of keys per database name, as every tab of a browser shares the database.
+const testKeys = new Map<string, Promise<RecordsKeys>>();
 
 export function createVault(db: CareVaultDbV2): Vault {
   let state: Sealing | null = null;
-  let key: CryptoKey | null = null;
+  let keys: RecordsKeys | null = null;
+  const listeners = new Set<() => void>();
+  // Other tabs of this browser: a change of the vault makes them read it again; a lock locks them.
+  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(`carevault-vault:${db.name}`) : null;
+  (channel as unknown as { unref?: () => void } | null)?.unref?.();
+  if (channel) {
+    channel.onmessage = (event: MessageEvent) => {
+      if (event.data === 'locked') {
+        keys = null;
+        if (state) state = { ...state, keys: null };
+      } else state = null;
+      for (const l of [...listeners]) l();
+    };
+  }
 
   async function load(): Promise<Sealing> {
     const row = (await db.vault.get('vault')) ?? null;
     if (!row && globalThis.__carevaultSealAll) {
-      // Tests only: every row sealed with a key of this database's own, already unlocked.
-      if (!testKeys.has(db.name)) testKeys.set(db.name, newRecordsKey());
-      state = { encrypted: true, key: await testKeys.get(db.name)!, generation: 0 };
+      // Tests only: every row sealed with keys of this database's own, already unlocked.
+      if (!testKeys.has(db.name)) testKeys.set(db.name, keysFromSecret(newRecordsSecret()));
+      state = { encrypted: true, needsKey: true, keys: await testKeys.get(db.name)!, generation: 0 };
       return state;
     }
     const generation = row?.generation ?? 0;
-    if (state && state.generation !== generation) key = null;
-    const encrypted = !!row && row.state !== 'off';
-    state = { encrypted, key: encrypted ? key : null, generation };
+    if (state && state.generation !== generation) keys = null;
+    const encrypted = !!row && (row.state === 'on' || row.state === 'encrypting');
+    const needsKey = !!row && row.state !== 'off';
+    if (!needsKey) keys = null;
+    state = { encrypted, needsKey, keys: needsKey ? keys : null, generation };
     return state;
   }
 
@@ -49,13 +68,20 @@ export function createVault(db: CareVaultDbV2): Vault {
     sealing: async () => state ?? load(),
     row: async () => (await db.vault.get('vault')) ?? null,
     refresh: load,
-    setKey(k) {
-      key = k;
-      if (state) state = { ...state, key: state.encrypted ? k : null };
+    setKeys(k) {
+      keys = k;
+      if (state) state = { ...state, keys: state.needsKey ? k : null };
     },
     forget() {
-      key = null;
-      if (state) state = { ...state, key: null };
+      keys = null;
+      if (state) state = { ...state, keys: null };
+    },
+    announce(message) {
+      channel?.postMessage(message);
+    },
+    onChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     },
   };
 }

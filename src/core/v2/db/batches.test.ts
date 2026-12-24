@@ -5,7 +5,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { IDS, SAMPLE_TODAY, sampleCase } from '../../../contract/fixtures/sampleCase';
 import { createChangeNotifier } from '../../db/events';
-import { newRecordsKey } from '../vault/keys';
+import { keysFromSecret, newRecordsSecret, type RecordsKeys } from '../vault/keys';
 import { isSealed } from '../vault/sealing';
 import { createVault } from '../vault/vault';
 import { createReposV2, withWriteLock } from './repos';
@@ -27,10 +27,10 @@ afterEach(async () => {
 });
 
 /** A database whose vault says the records are encrypted, and a tab that has the key. */
-async function encryptedTab(db: CareVaultDbV2, key: CryptoKey) {
+async function encryptedTab(db: CareVaultDbV2, keys: RecordsKeys) {
   await db.vault.put({ id: 'vault', v: 1, state: 'on', generation: 1, passphrase: null, recovery: null });
   const vault = createVault(db);
-  vault.setKey(key);
+  vault.setKeys(keys);
   return createReposV2(db, createChangeNotifier(), { vault });
 }
 
@@ -60,8 +60,7 @@ describe('a batch', () => {
 
   it('may wait on Web Crypto: nothing is stored until the end, then all of it', async () => {
     const db = freshDb();
-    const key = await newRecordsKey();
-    const repos = await encryptedTab(db, key);
+    const repos = await encryptedTab(db, await keysFromSecret(newRecordsSecret()));
     await loadSampleProfiles(repos, SAMPLE_TODAY);
     await repos.transaction(async (repos) => {
       await repos.settings.set('one', 1);

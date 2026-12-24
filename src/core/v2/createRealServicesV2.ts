@@ -45,6 +45,9 @@ import { createChangeNotifier } from '../db/events';
 import { exportBackupV2, importBackupV2, LAST_BACKUP_KEY } from './backup/backup';
 import { byOrder, byTime, createReposV2, type ReposV2 } from './db/repos';
 import { CareVaultDbV2 } from './db/schema';
+import { createVault } from './vault/vault';
+import type { ReadableLink } from './vault/sealing';
+import { createVaultService } from './vault/service';
 import { loadSampleProfiles, moveLoadedSampleDates } from './db/seed';
 import { defaultReadingDepsV2, readFile, type ReadingDepsV2 } from './reading/read';
 import { classify } from './rules/classify';
@@ -98,6 +101,8 @@ export interface RealServicesV2Options {
   fetch?: typeof fetch;
   /** PBKDF2 iterations for backups. Lower only in tests. */
   backupIterations?: number;
+  /** PBKDF2 iterations for the records passphrase. Lower only in tests. */
+  vaultIterations?: number;
   /** The origin put into share links. Defaults to the page's own origin. */
   origin?: () => string;
   /** Gmail sign-in. Defaults to Google Identity Services with VITE_GOOGLE_CLIENT_ID. */
@@ -173,7 +178,11 @@ function titleFromFile(file: Blob): string | null {
 export function createRealServicesV2(options: RealServicesV2Options = {}): CareVaultServices {
   const db = options.db ?? new CareVaultDbV2();
   const notifier = createChangeNotifier();
-  const repos: ReposV2 = createReposV2(db, notifier);
+  const vault = createVault(db);
+  const repos: ReposV2 = createReposV2(db, notifier, { vault });
+  const vaultService = createVaultService(db, vault, notifier, { iterations: options.vaultIterations });
+  // Another tab locked, encrypted or decrypted the records: the screens read again (and lock).
+  vault.onChange(() => notifier.notify());
   const clock = options.now ?? (() => new Date());
   const newId = options.newId ?? (() => crypto.randomUUID());
   const fetcher: typeof fetch = options.fetch ?? ((...args) => fetch(...args));
@@ -476,7 +485,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   }
 
   /** Turns off every link that still works. Refuses at the first one that cannot be. */
-  async function turnOffLinks(links: readonly (ShareLink & { revokeToken: string })[]): Promise<void> {
+  async function turnOffLinks(repos: ReposV2, links: readonly (ShareLink & { revokeToken: string })[], record = true): Promise<void> {
     for (const link of links.filter(isActiveLink)) {
       try {
         await revokeLink(link.id, link.revokeToken, fetcher);
@@ -484,7 +493,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         if (error instanceof ServiceError && error.code === 'not_found') continue;
         throw new ServiceError('network', 'A share link could not be turned off, so nothing was deleted. Connect to the internet and try again, or delete anyway: the link then works until it expires.');
       }
-      await repos.shares.put({ ...link, revoked: true });
+      if (record) await repos.shares.put({ ...link, revoked: true });
     }
   }
 
@@ -606,7 +615,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
 
       remove: guarded(async (id, opts) => {
         await need(repos.profiles.get(id), 'profile');
-        if (!opts?.leaveLinks) await turnOffLinks(await repos.shares.byProfile(id));
+        if (!opts?.leaveLinks) await turnOffLinks(repos, await repos.shares.byProfile(id));
         await repos.clearProfile(id);
         // Deleting a person deletes their lines in the activity log too.
         const log = readActivity(await repos.settings.get(ACTIVITY_KEY));
@@ -1648,9 +1657,36 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       storage: guarded(async () => ({ persisted: (await deviceStorage()?.persisted?.()) ?? null })),
       keepStorage: guarded(async () => ({ persisted: (await deviceStorage()?.persist?.()) ?? null })),
       eraseAll: guarded(async (opts) => {
-        if (!opts?.leaveLinks) await turnOffLinks(await repos.shares.all());
-        await repos.clearAll();
+        const sealing = await vault.sealing();
+        if (sealing.needsKey && !sealing.keys) {
+          // Locked (a forgotten passphrase): a link's server id, revoke token and expiry are kept
+          // readable (vault/sealing.ts), so its links can still be turned off; nothing else can be
+          // read, and all of it goes.
+          if (!opts?.leaveLinks) {
+            const rows = (await db.shares.toArray()) as unknown as { link?: ReadableLink; id: string; revokeToken: string; expiresAt: string; revoked?: boolean }[];
+            const links = rows.map((r) => ({
+              id: r.link?.id ?? r.id, revokeToken: r.link?.revokeToken ?? r.revokeToken, expiresAt: r.link?.expiresAt ?? r.expiresAt,
+              revoked: r.link ? false : (r.revoked ?? false), profileId: null, snapshotId: null, url: '', createdAt: null,
+            }));
+            await turnOffLinks(repos, links, false);
+          }
+        } else if (!opts?.leaveLinks) await turnOffLinks(repos, await repos.shares.all());
+        await vaultService.eraseEverything();
       }),
+    },
+
+    vault: {
+      status: guarded(() => vaultService.status()),
+      begin: guarded((passphrase) => vaultService.begin(passphrase)),
+      convert: guarded((onProgress) => vaultService.convert({ onProgress })),
+      unlock: guarded((passphrase) => vaultService.unlock(passphrase)),
+      recover: guarded((code, next) => vaultService.recover(code, next)),
+      changePassphrase: guarded((current, next) => vaultService.changePassphrase(current, next)),
+      newRecoveryCode: guarded((passphrase) => vaultService.newRecoveryCode(passphrase)),
+      turnOff: guarded((passphrase) => vaultService.turnOff(passphrase)),
+      lock: guarded(() => vaultService.lock()),
+      sealText: guarded((place, text) => vaultService.sealText(place, text)),
+      openText: guarded((place, stored) => vaultService.openText(place, stored)),
     },
 
     subscribe: (listener) => notifier.subscribe(listener),

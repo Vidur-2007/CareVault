@@ -149,6 +149,20 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
     return result;
   }
 
+  // The vault, as in the core (core/v2/vault/service.ts), in memory. The mock keeps no real
+  // records, so nothing here is encrypted: sealText only marks and encodes the text.
+  const VAULT_MIN = 12;
+  let vaultState: { state: T.VaultStatus['state']; passphrase: string | null; recovery: string | null; unlocked: boolean } =
+    { state: 'off', passphrase: null, recovery: null, unlocked: true };
+  const codeText = (code: string) => code.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  const mockRecoveryCode = () => Array.from({ length: 8 }, () => Array.from({ length: 4 }, () => '0123456789ABCDEFGHJKMNPQRSTVWXYZ'[Math.floor(Math.random() * 32)]).join('')).join('-');
+  const tooShort = (p: string) => {
+    if (p.trim().length < VAULT_MIN) throw new T.ServiceError('bad_passphrase', `Use at least ${VAULT_MIN} characters.`);
+  };
+  const vaultCheck = (passphrase: string) => {
+    if (passphrase !== vaultState.passphrase) throw new T.ServiceError('bad_passphrase', 'That passphrase is not right.');
+  };
+
   let persisted: boolean | null = false;
   // The privacy activity log, as in the core (contract/activity.ts).
   let activity: ActivityEntry[] = [];
@@ -1016,7 +1030,59 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         if (!opts?.leaveLinks) turnOffLinks(null);
         state = emptyState();
         activity = [];
+        vaultState = { state: 'off', passphrase: null, recovery: null, unlocked: true };
       }),
+    },
+
+    vault: {
+      status: () => read('device', () => ({ state: vaultState.state, unlocked: vaultState.state === 'off' || vaultState.unlocked, left: 0 })),
+      begin: (passphrase) => write('device', () => {
+        tooShort(passphrase);
+        if (vaultState.state !== 'off') throw new T.ServiceError('stale', 'The records are already encrypted, or being converted.');
+        const recoveryCode = mockRecoveryCode();
+        vaultState = { state: 'encrypting', passphrase, recovery: recoveryCode, unlocked: true };
+        return { recoveryCode };
+      }),
+      convert: (onProgress) => write('device', () => {
+        if (vaultState.state === 'encrypting') vaultState = { ...vaultState, state: 'on' };
+        else if (vaultState.state === 'decrypting') vaultState = { state: 'off', passphrase: null, recovery: null, unlocked: true };
+        onProgress?.(1, 1);
+      }),
+      unlock: (passphrase) => write('device', () => {
+        if (vaultState.state === 'off') return true;
+        if (passphrase !== vaultState.passphrase) return false;
+        vaultState = { ...vaultState, unlocked: true };
+        return true;
+      }),
+      recover: (code, next) => write('device', () => {
+        tooShort(next);
+        if (!vaultState.recovery || codeText(code) !== codeText(vaultState.recovery)) return false;
+        vaultState = { ...vaultState, passphrase: next, unlocked: true };
+        return true;
+      }),
+      changePassphrase: (current, next) => write('device', () => {
+        tooShort(next);
+        vaultCheck(current);
+        vaultState = { ...vaultState, passphrase: next };
+      }),
+      newRecoveryCode: (passphrase) => write('device', () => {
+        vaultCheck(passphrase);
+        const recoveryCode = mockRecoveryCode();
+        vaultState = { ...vaultState, recovery: recoveryCode };
+        return recoveryCode;
+      }),
+      turnOff: (passphrase) => write('device', () => {
+        if (vaultState.state === 'off') return;
+        vaultCheck(passphrase);
+        vaultState = { ...vaultState, state: 'decrypting', unlocked: true };
+      }),
+      lock: () => write('device', () => {
+        vaultState = { ...vaultState, unlocked: false };
+      }),
+      sealText: async (_place, text) => (vaultState.state === 'on' || vaultState.state === 'encrypting'
+        ? `cv1:${btoa(String.fromCharCode(...new TextEncoder().encode(text)))}` : text),
+      openText: async (_place, stored) => (stored.startsWith('cv1:')
+        ? new TextDecoder().decode(Uint8Array.from(atob(stored.slice(4)), (c) => c.charCodeAt(0))) : stored),
     },
 
     activity: {

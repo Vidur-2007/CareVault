@@ -732,6 +732,16 @@ export interface GmailCandidate {
 export type ReaderProblem = 'asleep' | 'budget' | 'offline' | 'refused' | 'malformed';
 export const READER_PROBLEMS: readonly ReaderProblem[] = ['asleep', 'budget', 'offline', 'refused', 'malformed'];
 
+/** Whether the records on this device are encrypted (services.vault). */
+export interface VaultStatus {
+  /** 'encrypting' or 'decrypting': a conversion was started and has not finished. */
+  state: 'off' | 'encrypting' | 'on' | 'decrypting';
+  /** This tab has the records key in memory. Always true when off. */
+  unlocked: boolean;
+  /** Rows still to convert, during a conversion. */
+  left: number;
+}
+
 export class ServiceError extends Error {
   constructor(
     public code:

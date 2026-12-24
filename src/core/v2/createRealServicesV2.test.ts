@@ -14,7 +14,7 @@ import { REASONS } from './rules/verify';
 import { isIsoDate } from '../../contract/review';
 import { createRealServicesV2, detectMimeType, newestDocumentFirst } from './createRealServicesV2';
 import { CareVaultDbV2 } from './db/schema';
-import { opened } from './db/opened';
+import { opened, removeRow } from './db/opened';
 
 let counter = 0;
 let db: CareVaultDbV2;
@@ -169,7 +169,7 @@ describe('documents: read, update, file', () => {
     const offline = createRealServicesV2({ db, fetch: (async () => { throw new TypeError('offline'); }) as typeof fetch });
     expect(await codeOf(offline.documents.file(IDS.documents.ecg))).toBe('network');
     const { record } = await services.documents.add(IDS.ramesh, pdf('mine'), { source: 'upload' });
-    await db.files.delete(record.id);
+    await removeRow(db, 'files', record.id);
     expect(await codeOf(services.documents.file(record.id))).toBe('not_found');
   });
 });
