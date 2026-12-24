@@ -271,13 +271,14 @@ export function AppLockSection() {
         <div className="mt-4 flex max-w-lg flex-col gap-4" role="group" aria-labelledby="backup-first-title">
           <h3 id="backup-first-title" className="text-[length:calc(18px*var(--text-scale))]">First, a backup</h3>
           <p className="text-ink-2">{LOCK_TEXT.backupFirst}</p>
-          <p className="text-ink-2"><a href="#backup" className="font-semibold text-teal underline decoration-teal/40 underline-offset-4">Save a backup</a> (under Backup on this page), then come back here.</p>
+          <p className="text-ink-2">Backup is further down this page. Save one there, then come back here.</p>
           {noBackup && (
             <p role="alert" className="rounded-panel bg-amber-tint px-4 py-3 text-ink">
               Without a backup, if the passphrase and the recovery code are both lost, every record is lost with them.
             </p>
           )}
           <div className="flex flex-wrap gap-2">
+            {!noBackup && <Button variant="secondary" to="/settings#backup">Go to Backup</Button>}
             <Button onClick={() => setMode('passphrase')}>{noBackup ? 'Continue without a backup' : 'I have a backup'}</Button>
             {!noBackup && <Button variant="secondary" onClick={() => setNoBackup(true)}>Continue without a backup</Button>}
             <Button variant="quiet" onClick={() => start('idle')}>Cancel</Button>

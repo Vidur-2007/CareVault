@@ -10,6 +10,7 @@ Node 22.22+ (see `package.json` engines).
   With `VITE_USE_MOCK=true` the app runs on in-memory sample data, with no server.
 - Build: `npm run build`; serve the build with `npm start` (app and API on `PORT`, default 8787).
 - Test: `npm test` (Vitest). One file: `npx vitest run path/to/file.test.ts`.
+  The core tests again with every row encrypted: `npm run test:encrypted`.
 - Typecheck, test and build together: `npm run check`. Lint: `npm run lint`.
 - Evaluation (no model, nothing sent): `npx tsx scripts/eval.ts`, `--set heldout`, `--set v3`, `--set documents`.
   Model comparison: `scripts/ask-compare.ts` (needs `ASK_MODEL_*`; see the file).
