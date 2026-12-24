@@ -4,7 +4,7 @@ import { DOSE_STATUS_LABEL } from '../../contract/doses';
 import { SLOT_LABEL } from '../../contract/schedule';
 import type { DoseLog, RoutineMedicine } from '../../contract/types';
 import { amountOf } from '../components/weekGridText';
-import type { TodaySlot } from './medicinesOn';
+import { isSuggestedTime, type TodaySlot } from './medicinesOn';
 
 export interface DayMedicines {
   slots: readonly TodaySlot[];
@@ -20,11 +20,16 @@ const named = (m: RoutineMedicine) => {
   return amount ? `${m.productName}, ${amount}` : m.productName;
 };
 
+export interface SpeechOptions {
+  /** Say "suggested time" after a medicine whose time was suggested and not confirmed. */
+  suggested?: boolean;
+}
+
 /**
  * The day's medicines as lines to read: the heading, then each time with its medicines and, when
  * logs are given, what was logged. Medicines with no time set are said last.
  */
-export function scheduleSpeech(heading: string, day: DayMedicines, logs?: readonly DoseLog[]): string[] {
+export function scheduleSpeech(heading: string, day: DayMedicines, logs?: readonly DoseLog[], options: SpeechOptions = {}): string[] {
   const lines = [heading];
   if (day.slots.length === 0 && day.asNeeded.length === 0 && day.unset.length === 0) return [...lines, 'No medicines listed.'];
   if (day.slots.length === 0) lines.push('None at set times.');
@@ -33,7 +38,8 @@ export function scheduleSpeech(heading: string, day: DayMedicines, logs?: readon
     for (const m of medicines) {
       const done = logs?.find((l) => l.medicineId === m.id && l.slot === slot);
       const status = logs ? (done ? DOSE_STATUS_LABEL[done.status].toLowerCase() : 'not logged yet') : null;
-      lines.push(`${[named(m), status].filter(Boolean).join(', ')}.`);
+      const suggested = options.suggested && isSuggestedTime(m) ? 'suggested time' : null;
+      lines.push(`${[named(m), suggested, status].filter(Boolean).join(', ')}.`);
     }
   }
   if (day.asNeeded.length > 0) {

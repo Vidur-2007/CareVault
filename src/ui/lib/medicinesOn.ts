@@ -22,3 +22,7 @@ export function medicinesOn(current: readonly RoutineMedicine[], date: ISODate) 
     .filter((s) => s.medicines.length > 0);
   return { slots, asNeeded, unset, hasSchedule: scheduled.length > 0 };
 }
+
+/** A time at a set slot that was suggested from the instruction and not yet confirmed by the family. */
+export const isSuggestedTime = (m: RoutineMedicine) => Boolean(m.schedule && !m.schedule.confirmed && !m.schedule.asNeeded);
+

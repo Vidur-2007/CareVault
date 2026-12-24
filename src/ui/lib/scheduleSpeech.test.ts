@@ -34,6 +34,17 @@ describe('scheduleSpeech', () => {
     ]);
   });
 
+  it('when asked, says which times are only suggested, logged or not; otherwise it says nothing of it', () => {
+    const suggested = { ...med('m5', 'Dolo 650', '1 tablet, three times a day'), schedule: { slots: ['after_breakfast'], days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], asNeeded: false, confirmed: false } } as RoutineMedicine;
+    const confirmed = { ...metformin, schedule: { ...suggested.schedule!, confirmed: true } } as RoutineMedicine;
+    const day = { slots: [{ slot: 'after_breakfast' as const, medicines: [confirmed, suggested] }], asNeeded: [], unset: [] };
+    expect(scheduleSpeech('Today.', day, [log('m5', 'after_breakfast', 'taken')], { suggested: true })).toEqual([
+      'Today.', 'After breakfast.', 'Metformin 500 mg, 1 tablet, not logged yet.', 'Dolo 650, 1 tablet, suggested time, taken.',
+    ]);
+    expect(scheduleSpeech('Today.', day, [], { suggested: true })).toContain('Dolo 650, 1 tablet, suggested time, not logged yet.');
+    expect(scheduleSpeech('Today.', day)).toEqual(['Today.', 'After breakfast.', 'Metformin 500 mg, 1 tablet.', 'Dolo 650, 1 tablet.']);
+  });
+
   it('says when nothing is listed or nothing is at a set time', () => {
     expect(scheduleSpeech('Today.', { slots: [], asNeeded: [], unset: [] })).toEqual(['Today.', 'No medicines listed.']);
     expect(scheduleSpeech('Today.', { slots: [], asNeeded: [paracetamol, vitamin], unset: [] })).toEqual([
