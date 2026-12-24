@@ -3,7 +3,8 @@ import { CalendarDays, Clock3, ClockAlert, Plus, TriangleAlert } from 'lucide-re
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ALLERGY_ADVICE, allergyMatches, allergyWarning } from '../../../contract/allergy';
-import type { IngredientTotal, Profile, RoutineMedicine, RoutineMedicineInput } from '../../../contract/types';
+import type { AttentionItem, Profile, RoutineMedicine, RoutineMedicineInput } from '../../../contract/types';
+import { INTERACTIONS_NOT_CHECKED } from '../../../contract/medicineSafety';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
 import { Dialog } from '../../components/Dialog';
@@ -20,12 +21,13 @@ export interface MedicinesSectionProps {
   profile: Profile;
   /** Taken now, in passport order. */
   current: RoutineMedicine[];
-  duplicates: IngredientTotal[];
+  /** Every safety finding, allergy conflicts first (contract/safetyFindings.ts orderFindings). */
+  findings: AttentionItem[];
   /** The allergies on record: a medicine that falls under one is not added without a second look. */
   allergies?: readonly string[];
 }
 
-export function MedicinesSection({ profile, current, duplicates, allergies = [] }: MedicinesSectionProps) {
+export function MedicinesSection({ profile, current, findings, allergies = [] }: MedicinesSectionProps) {
   const [adding, setAdding] = useState(false);
   // A medicine that matches a recorded allergy waits here until the user says to add it anyway.
   const [held, setHeld] = useState<{ input: RoutineMedicineInput; warnings: string[] } | null>(null);
@@ -33,7 +35,7 @@ export function MedicinesSection({ profile, current, duplicates, allergies = [] 
   const today = deviceToday();
   const [selected, setSelected] = useState(today);
   const { slots, asNeeded, unset, hasSchedule } = medicinesOn(current, selected);
-  const showSidebar = hasSchedule && (unset.length > 0 || asNeeded.length > 0 || duplicates.length > 0);
+  const showSidebar = hasSchedule && (unset.length > 0 || asNeeded.length > 0 || findings.length > 0);
   const add = useServiceAction(
     (s, input: Parameters<typeof s.routine.add>[1]) =>
       s.routine.add(profile.id, input, { status: 'taking', source: isSelf(profile) ? 'patient_reported' : 'caregiver_reported', documentId: null }),
@@ -65,16 +67,25 @@ export function MedicinesSection({ profile, current, duplicates, allergies = [] 
           <div className="flex min-w-0 flex-col gap-4">
             <RoutineList medicines={asNeeded} />
             {unset.length > 0 && <RoutineList medicines={unset} untimed />}
-            {duplicates.map((total) => (
-              <div key={total.ingredient} className="rounded-card border border-line bg-surface p-5 shadow-card">
-                <h3 className="flex items-center gap-2">
-                  <TriangleAlert aria-hidden className="size-[18px] text-amber-ink" />
-                  Shared ingredient
+            {findings.length > 0 && (
+              <section aria-labelledby="side-findings-title" className="rounded-card border border-line bg-surface p-5 shadow-card">
+                <h3 id="side-findings-title" className="flex items-center gap-2">
+                  <TriangleAlert aria-hidden className="size-[18px] text-red-ink" />
+                  Safety findings
                 </h3>
-                <p className="mt-2 text-secondary text-ink-2">{total.parts.map((part) => part.productName).join(' and ')} contain {total.ingredient}.</p>
-                <Link to="/#attention" className="mt-1 inline-flex min-h-11 items-center text-secondary font-semibold text-teal hover:underline">Review on Home</Link>
-              </div>
-            ))}
+                <ul aria-label="Safety findings" className="mt-2 flex flex-col divide-y divide-line">
+                  {findings.map((f) => (
+                    <li key={f.id} className="py-2">
+                      <p className={cx('font-semibold', f.kind === 'allergy_match' ? 'text-red-ink' : 'text-ink')}>{f.title}</p>
+                      {f.kind === 'allergy_match' && <p className="mt-0.5 text-secondary text-ink-2">{f.body}</p>}
+                      {f.source && <p className="mt-0.5 text-secondary text-ink-3">Source: {f.source.name}</p>}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-secondary text-ink-3">{INTERACTIONS_NOT_CHECKED}</p>
+                <Link to="/passport/conflicts" className="mt-1 inline-flex min-h-11 items-center text-secondary font-semibold text-teal hover:underline">See all in Possible conflicts</Link>
+              </section>
+            )}
           </div>
         )}
       </div>

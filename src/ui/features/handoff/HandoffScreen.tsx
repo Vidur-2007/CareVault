@@ -3,6 +3,7 @@
 // made on this device from what is already recorded: who they are, the medicines by time of day
 // with what is logged today, what is running out, what changed recently and what is still open.
 // It lists what is recorded and never says what to do. Print it, or copy it as plain text.
+import { FindingsList } from '../../components/FindingsList';
 import { ArrowLeft, Copy, Printer } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
@@ -158,12 +159,8 @@ function Handoff() {
             {note.unconfirmed.length === 0 ? <p>None.</p> : (
               <ul aria-label="Current use not confirmed" className="mt-1 list-disc pl-6">{note.unconfirmed.map((u) => <li key={u} className="text-ink">{u}</li>)}</ul>
             )}
-            {note.flags.length > 0 && (
-              <>
-                <h4 className="mt-3 font-semibold text-ink">Possible same ingredient</h4>
-                <ul aria-label="Possible same ingredient" className="mt-1 list-disc pl-6">{note.flags.map((f) => <li key={f} className="text-ink">{f}</li>)}</ul>
-              </>
-            )}
+            <h4 className="mt-3 font-semibold text-ink">Safety findings</h4>
+            <FindingsList className="mt-1" findings={note.findings} />
             <h4 className="mt-3 font-semibold text-ink">Questions saved for the doctor</h4>
             {note.questions.length === 0 ? <p>None saved.</p> : (
               <ol aria-label="Questions saved for the doctor" className="mt-1 list-decimal pl-6">{note.questions.map((q, i) => <li key={`${i}-${q}`} className="text-ink">{q}</li>)}</ol>

@@ -23,6 +23,7 @@ import { completenessChecks, completenessSummary } from './passport/completeness
 import { CompletenessCard } from './passport/CompletenessCard';
 import { HealthSection } from './passport/HealthSection';
 import { MedicinesSection } from './passport/MedicinesSection';
+import { orderFindings } from '../../contract/safetyFindings';
 import { recordedAllergies } from '../../contract/allergy';
 import { PassportTools } from './passport/PassportTools';
 import { currentOrder, snapshotLine, unconfirmedOf } from './passport/passportText';
@@ -143,7 +144,7 @@ export function PassportScreen() {
       {header}
 
       <div className="mt-4 md:mt-5">
-        <MedicinesSection profile={p} duplicates={duplicates} current={currentOrder(meds, v, prescribers)} allergies={recordedAllergies(health.data ?? [])} />
+        <MedicinesSection profile={p} findings={orderFindings(attention.data ?? [])} current={currentOrder(meds, v, prescribers)} allergies={recordedAllergies(health.data ?? [])} />
       </div>
 
       {needs > 0 && (

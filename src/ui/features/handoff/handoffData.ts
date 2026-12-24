@@ -4,8 +4,9 @@ import { addDays, daysBetween, estimateSupply } from '../../../contract/doses';
 import { DAY_LABEL, proposeSchedule, SLOT_LABEL, weekdayOf } from '../../../contract/schedule';
 import { localDay } from '../../../contract/today';
 import type {
-  DocumentRecord, DoseLog, DoseStatus, ISODate, ISODateTime, MealSlot, MedicineSupply, Passport, Prescriber, Profile, RoutineMedicine, Visit,
+  DocumentRecord, DoseLog, DoseStatus, ISODate, ISODateTime, MealSlot, MedicineSupply, Passport, PassportFinding, Prescriber, Profile, RoutineMedicine, Visit,
 } from '../../../contract/types';
+import { passportFindings } from '../../../contract/safetyFindings';
 import { CHANGE_LABEL, changeText, unresolvedText } from '../../lib/changes';
 import { ageFrom } from '../../lib/format';
 import { KIND_LABEL } from '../../lib/labels';
@@ -74,8 +75,8 @@ export interface HandoverNote {
   records: { title: string; kind: string; date: ISODate | null; addedOn: ISODate }[];
   visit: { at: ISODateTime; doctor: string | null } | null;
   unconfirmed: string[];
-  /** Possible duplicate ingredients, worded as on the passport. */
-  flags: string[];
+  /** Every safety finding of the passport, allergy conflicts first (contract/safetyFindings.ts). */
+  findings: PassportFinding[];
   questions: string[];
 }
 
@@ -185,7 +186,7 @@ export function buildHandover(input: HandoverInput): HandoverNote {
       ...passport.unconfirmed.map((u) => u.productName),
       ...(passport.unresolved ?? []).map((u) => `On a prescription, not settled: ${unresolvedText(u)}`),
     ],
-    flags: passport.flags,
+    findings: passportFindings(passport),
     questions: v ? v.questions.map((q) => q.text) : passport.questions,
   };
 }

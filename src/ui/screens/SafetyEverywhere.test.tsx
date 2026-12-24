@@ -23,7 +23,7 @@ async function withSulfa(): Promise<CareVaultServices> {
   await s.routine.add(IDS.ramesh, {
     productName: 'Sulfamethoxazole 800 mg', ingredients: [{ name: 'sulfamethoxazole', strength: 800, unit: 'mg' }],
     form: 'tablet', dosesPerDay: 2, instruction: '1 tablet, twice a day',
-  }, { status: 'taking', source: 'user_reported', documentId: null });
+  }, { status: 'taking', source: 'caregiver_reported', documentId: null });
   return s;
 }
 

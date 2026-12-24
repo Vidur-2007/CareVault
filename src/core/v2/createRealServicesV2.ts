@@ -321,6 +321,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       health: await repos.healthEntries.byProfile(profileId),
       documents,
       visit: await nextVisit(profileId),
+      labs: await repos.labResults.byProfile(profileId),
     });
   }
 

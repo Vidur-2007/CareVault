@@ -178,7 +178,9 @@ describe('Visit brief', () => {
     expect(within(questions).getAllByRole('listitem')).toHaveLength(2);
     const discuss = screen.getByRole('region', { name: 'To discuss' });
     expect(discuss).toHaveTextContent('Current use not confirmed: Atorvastatin 10 mg');
-    expect(discuss).toHaveTextContent(/Dolo 650 and Crocin Advance 500 \(paracetamol\)/);
+    // The safety findings have their own section near the top, allergy conflicts first.
+    expect(screen.getByRole('region', { name: 'Safety findings' })).toHaveTextContent(/Same ingredient: Paracetamol in Dolo 650 and Crocin Advance 500/);
+    expect(screen.getByRole('region', { name: 'Allergies' })).toHaveTextContent('Sulfa drugs: rash');
     expect(await within(discuss).findByText(/1 medicine on the prescription of 28 Oct 2026 not answered yet\./)).toBeInTheDocument();
     expect(within(discuss).getByRole('link', { name: 'Review changes' })).toHaveAttribute('href', `/records/${D.raoLatest}/review`);
     const results = screen.getByRole('region', { name: 'Test results, last 12 months' });

@@ -165,6 +165,15 @@ On `mismatch`, UI spec 4.4 asks "Is it for <profile name>?". For *Yes*, the UI c
 - If it is, the record page keeps showing "Name does not match", and the UI should also say "You confirmed it is <name>'s record" when the `patient_name` evidence is `user_confirmed`. The UI will do that.
 - If not, which call settles it?
 
+## v2-8. One list of safety findings for every output (done 2026-12-24) (added, optional field)
+
+**What was wrong.** Possible conflicts showed every safety finding (a medicine under a recorded allergy, the same ingredient twice, the medicine cautions), but the passport carried only `flags`, the duplicate-ingredient lines. So the visit brief, the handover note, the share preview, print, snapshots, the shared page and the Passport side panel lost the allergy conflict and the cautions.
+
+**Change.**
+- `src/contract/safetyFindings.ts`: `safetyFindings()` gathers the existing rules, unchanged (`allergyItems`, each side's duplicate check, `safetyItems`), allergy conflicts first. Core and mock `attention.list` and `passport.live` both use it.
+- `Passport.findings?: PassportFinding[]`, frozen with each snapshot and carried in share payloads. It is optional: passports frozen before it show their `flags` (`passportFindings()`), so old snapshots and old links open as before. `flags` is still filled, for older app versions reading a new link.
+- The share client's schema accepts `findings`; payload versions are unchanged.
+
 ## Notes, not requests
 
 - **Mock and core aligned in step 4:**

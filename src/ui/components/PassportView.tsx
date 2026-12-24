@@ -14,6 +14,8 @@ import { Pill } from './Pill';
 import type { PillTone } from './pills';
 import { WeekGrid } from './WeekGrid';
 import { amountOf } from './weekGridText';
+import { FindingsList } from './FindingsList';
+import { passportFindings } from '../../contract/safetyFindings';
 
 export const PASSPORT_DISCLAIMER =
   'Prepared by the patient or a family caregiver from what they entered and confirmed. It is not a clinical record and gives no medical advice. Please verify medicines with a pharmacist or the prescriber.';
@@ -79,6 +81,7 @@ export interface PassportViewProps {
 }
 
 export function PassportView({ passport: p, revision, qr, headingLevel = 1, paper = false, briefFollows = false, className }: PassportViewProps) {
+  const findings = passportFindings(p);
   const Title = headingLevel === 1 ? 'h1' : 'h2';
   const meta = [revision ? `Passport ${revision}` : 'Passport', `prepared ${formatDate(p.preparedOn)}`].join(' · ');
   return (
@@ -130,11 +133,11 @@ export function PassportView({ passport: p, revision, qr, headingLevel = 1, pape
         )}
       </Section>
 
-      {p.flags.length > 0 && (
-        <Section id="pp-flags" title="Flag for review" tone="alert" className="break-inside-avoid">
-          <ul className="flex flex-col gap-1 text-ink">
-            {p.flags.map((f) => <li key={f}>{f}</li>)}
-          </ul>
+      {/* Every safety finding, allergy conflicts first. A passport frozen before findings were
+          recorded shows its flags, as it did. */}
+      {(p.findings !== undefined || p.flags.length > 0) && (
+        <Section id="pp-findings" title="Safety findings" tone={findings.length > 0 ? 'alert' : 'plain'}>
+          <FindingsList findings={findings} sourceLinks={false} />
         </Section>
       )}
 

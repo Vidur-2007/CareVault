@@ -65,11 +65,11 @@ describe('print', () => {
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
     // The print view says which reports are listed and that files are not in the link.
     expect(screen.getByText(/Reports listed: Lipid profile, ECG report\. Original files are not included in the link\./)).toBeInTheDocument();
-    // Safety information is on the printed page: allergies, unconfirmed entries, flags.
+    // Safety information is on the printed page: allergies, unconfirmed entries, safety findings.
     const page = screen.getByRole('article', { name: 'Health passport' });
     expect(within(page).getByText('Sulfa drugs: rash')).toBeInTheDocument();
     expect(within(within(page).getByRole('region', { name: 'Current use not confirmed' })).getByText('Atorvastatin 10 mg')).toBeInTheDocument();
-    expect(within(page).getByRole('region', { name: 'Flag for review' })).toHaveTextContent(/same active ingredient/);
+    expect(within(page).getByRole('region', { name: 'Safety findings' })).toHaveTextContent(/Paracetamol in Dolo 650 and Crocin Advance 500.*same active ingredient/);
     // The ingredient line only when it adds to the name; the reason only when it adds to the heading.
     expect(within(page).getByText('paracetamol 650 mg')).toBeInTheDocument();
     expect(within(page).queryByText('amlodipine 10 mg')).toBeNull();

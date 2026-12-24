@@ -67,6 +67,12 @@ const passportSchema = z.object({
   procedures: z.array(z.string()),
   recentChanges: z.array(z.object({ kind: z.enum(['started', 'changed', 'stopped', 'not_started']), text: z.string(), on: isoDate, prescribedOn: isoDate.nullish() })),
   flags: z.array(z.string()),
+  // Absent on links made before findings were recorded: the shared page then shows the flags.
+  findings: z.array(z.object({
+    kind: z.enum(['allergy', 'duplicate', 'caution', 'not_checked', 'flag']),
+    title: z.string(), body: z.string(),
+    source: z.object({ name: z.string(), url: z.string() }).optional(),
+  })).optional(),
   documents: z.array(snapshotDocument),
   questions: z.array(z.string()),
 });

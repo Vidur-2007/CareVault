@@ -42,7 +42,7 @@ beforeEach(async () => {
   await services.routine.add(IDS.ramesh, {
     productName: 'Sulfamethoxazole 800 mg', ingredients: [{ name: 'sulfamethoxazole', strength: 800, unit: 'mg' }],
     form: 'tablet', dosesPerDay: 2, instruction: '1 tablet, twice a day',
-  }, { status: 'taking', source: 'user_reported', documentId: null });
+  }, { status: 'taking', source: 'caregiver_reported', documentId: null });
 });
 
 afterEach(async () => {
@@ -78,7 +78,8 @@ describe('safety findings through the real services', () => {
 
   it('an old link, frozen before findings were recorded, still opens and shows its flags', async () => {
     const snap = await services.passport.snapshot(IDS.ramesh, 'share');
-    const { findings: _dropped, ...old } = snap.passport;
+    const old = { ...snap.passport };
+    delete old.findings;
     const { key, ...sealed } = await encryptJson({ v: 2, snapshot: { ...snap, passport: old } });
     stored.set('00000000-0000-4000-8000-0000000000aa', sealed);
     const opened = await services.sharing.open('00000000-0000-4000-8000-0000000000aa', key);

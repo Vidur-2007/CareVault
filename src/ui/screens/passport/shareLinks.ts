@@ -1,6 +1,7 @@
 // Share links and the QR (UI spec 4.11, overview 9.7). The QR printed or shown for a passport is
 // always the QR of a link to that exact snapshot. A link is never picked from a list by expiry (the
 // v1 privacy bug): it is chosen by id, or among the links of that snapshot by when it was made.
+import { passportFindings } from '../../../contract/safetyFindings';
 import { asNeededOnly, onGrid } from '../../../contract/schedule';
 import type { PassportSnapshot, ShareLink } from '../../../contract/types';
 import { formatDate } from '../../lib/format';
@@ -39,7 +40,9 @@ export function sharedContents(p: PassportSnapshot['passport'], reports: number 
   add('Current use not confirmed', p.unconfirmed.map((u) => u.productName));
   add('Conditions', p.conditions);
   add('Procedures', p.procedures);
-  add('Flags', p.flags.length ? [`${p.flags.length} possible duplicate ${p.flags.length === 1 ? 'ingredient' : 'ingredients'}`] : []);
+  // Every safety finding, allergy conflicts first: the same list the shared page shows.
+  const findings = passportFindings(p);
+  if (findings.length) out.push({ label: 'Safety findings', value: findings.map((f) => (f.kind === 'not_checked' ? `${f.title}: not checked` : f.title)).join('; ') });
   add('Recent changes', p.recentChanges.length ? [`${p.recentChanges.length} in the last 90 days`] : []);
   add('Questions for the doctor', p.questions);
   if (reports === null) {

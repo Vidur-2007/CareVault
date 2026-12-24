@@ -15,7 +15,9 @@ import type {
   RoutineEvent,
   RoutineMedicine,
   Visit,
+  LabResult,
 } from '../../../contract/types';
+import { safetyFindings, toPassportFindings } from '../../../contract/safetyFindings';
 import { COMPOSITION_UNKNOWN, overlapUncheckedFlag, unresolvedLines } from '../../../contract/review';
 import { localDay } from '../../../contract/today';
 import { linesIdentical } from '../../rules/diff';
@@ -46,6 +48,8 @@ export interface PassportInput {
   proposals?: readonly StoredProposal[];
   /** The next visit, if any. */
   visit: Visit | null;
+  /** For the kidney cautions among the safety findings. */
+  labs?: readonly LabResult[];
 }
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -161,10 +165,16 @@ export function buildPassport(input: PassportInput): Passport {
   const unchecked = input.routine.filter((m) => isActive(m) && compositionUnknown(m)).sort(byName);
 
   const caregiver = profile.caregiverName.trim();
+  const patientAge = profile.birthYear === null ? null : Number(input.today.slice(0, 4)) - profile.birthYear;
+  // The same findings Home and Possible conflicts show, frozen with the passport.
+  const findings = toPassportFindings(
+    safetyFindings({ routine: input.routine, health: input.health, age: patientAge, labs: input.labs ?? [], duplicates: duplicateIngredientGroups(input.routine) }),
+    unchecked.map((m) => m.productName),
+  );
   return {
     profileId: profile.id,
     patientName: profile.name,
-    patientAge: profile.birthYear === null ? null : Number(input.today.slice(0, 4)) - profile.birthYear,
+    patientAge,
     emergencyContact: profile.emergencyContact,
     preparedBy: caregiver ? [caregiver, profile.caregiverRelation.trim()].filter(Boolean).join(', ') : profile.name,
     preparedOn: input.today,
@@ -200,6 +210,7 @@ export function buildPassport(input: PassportInput): Passport {
       ...duplicateIngredientGroups(input.routine).map((g) => `${duplicateTitle(g)}. ${DUPLICATE_WORDING}`),
       ...unchecked.map((m) => overlapUncheckedFlag(m.productName)),
     ],
+    findings,
     documents: shared.map((d) => ({ documentId: d.id, title: d.title, kind: d.kind, clinicalDate: d.clinicalDate, sha256: d.sha256, removedAt: null })),
     questions: visit?.questions.map((q) => q.text) ?? [],
   };
