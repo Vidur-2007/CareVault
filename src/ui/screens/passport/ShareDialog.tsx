@@ -18,11 +18,15 @@ import { toServiceError } from '../../hooks/toServiceError';
 import { useCloudNotice, useProfile, useServices, useToast } from '../../hooks/useContexts';
 import { useServiceAction } from '../../hooks/useServiceAction';
 import { useServiceQuery } from '../../hooks/useServiceQuery';
+import { cx } from '../../lib/cx';
 import { formatLocalDateTime } from '../../lib/format';
 import {
   copyText, linksOfSnapshot, openedText, REVOKE_LIMIT, sharedContents, SHARE_EXPLANATION, SHARE_UPLOAD_MESSAGE, snapshotTitle,
 } from './shareLinks';
 import { ReportPicker } from './ReportPicker';
+
+/** Two columns on a short screen (at most 600 px tall) when the dialog is at least 28rem wide. */
+const SIDE_BY_SIDE_WHEN_SHORT = '[@media(max-height:37.5rem)]:@md:grid-cols-2 [@media(max-height:37.5rem)]:@md:items-start';
 
 export interface ShareDialogProps {
   open: boolean;
@@ -101,8 +105,24 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
     onClose();
   };
 
+  // Only the title row and the Create link action stay fixed; the explanation scrolls with the
+  // choices, so a small screen with larger text still has room to make them.
+  const footer = shown ? undefined : (
+    <div className="flex w-full flex-col gap-3">
+      {uploading && <CloudNotice message={SHARE_UPLOAD_MESSAGE} className="rounded-panel" />}
+      {error && (
+        <p role="alert" className="rounded-panel bg-red-tint px-4 py-3 text-red-ink">
+          The link could not be created. {error}
+        </p>
+      )}
+      <Button icon={<Link2 aria-hidden className="size-5" />} onClick={() => void create()} loading={uploading} disabled={!snapshot || picked === null || tooLarge || minutes === null} className="w-full sm:w-auto sm:self-end">
+        Create link
+      </Button>
+    </div>
+  );
+
   return (
-    <Dialog open={open} onClose={uploading ? () => {} : close} title="Share with a QR code" description={SHARE_EXPLANATION} size="md">
+    <Dialog open={open} onClose={uploading ? () => {} : close} title="Share with a QR code" description={SHARE_EXPLANATION} size="md" footer={footer} scrollDescription>
       <div className="flex flex-col gap-6 pb-1">
         <p className="font-semibold text-ink">{snapshot ? snapshotTitle(snapshot) : 'Preparing the passport…'}</p>
 
@@ -111,7 +131,7 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
             {snapshot && (
               <section aria-labelledby="share-contents-title">
                 <h3 id="share-contents-title" className="text-[length:calc(17px*var(--text-scale))]">What the link shows</h3>
-                <dl className="mt-2 max-h-72 overflow-y-auto rounded-panel border border-line px-4 py-2" tabIndex={0} aria-labelledby="share-contents-title">
+                <dl className="mt-2 max-h-[min(18rem,45dvh)] overflow-y-auto rounded-panel border border-line px-4 py-2" tabIndex={0} aria-labelledby="share-contents-title">
                   {sharedContents(snapshot.passport, ids.length).map((c) => (
                     <div key={c.label} className="border-b border-line py-2 last:border-0 sm:grid sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-3">
                       <dt className="text-secondary font-semibold text-ink-3">{c.label}</dt>
@@ -125,33 +145,29 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
             {snapshot && picked !== null && (
               <ReportPicker reports={reports} chosen={picked} onChange={setChosen} visitAt={visit.data && reportsForVisit(documents.data ?? [], visit.data).length > 0 ? visit.data.at : null} size={size.loading ? null : size.data ?? null} />
             )}
-            <div>
-              <p className="mb-2 font-semibold text-ink">The link expires after</p>
-              <SegmentedControl
-                label="The link expires after"
-                value={minutes}
-                onChange={setMinutes}
-                options={SHARE_DURATIONS.map((d) => ({ value: `${d.minutes}`, label: d.label }))}
-              />
-              {minutes === null && <p className="mt-2 text-secondary text-ink-3">Choose how long the link can be opened.</p>}
+            {/* On a short screen, as a phone in landscape, expiry and open-once sit side by side when the dialog is wide enough. */}
+            <div className="@container">
+              <div data-share-expiry className={cx('grid gap-6', onceAvailable && SIDE_BY_SIDE_WHEN_SHORT)}>
+                <div>
+                  <p className="mb-2 font-semibold text-ink">The link expires after</p>
+                  <SegmentedControl
+                    label="The link expires after"
+                    value={minutes}
+                    onChange={setMinutes}
+                    options={SHARE_DURATIONS.map((d) => ({ value: `${d.minutes}`, label: d.label }))}
+                  />
+                  {minutes === null && <p className="mt-2 text-secondary text-ink-3">Choose how long the link can be opened.</p>}
+                </div>
+                {onceAvailable && (
+                  <Checkbox
+                    label="Can be opened only once"
+                    description="The first person to press View passport on the link's page sees the passport. After that the link no longer opens, even before it expires. A preview of the link in a chat app does not use it up."
+                    checked={once}
+                    onChange={(e) => setOnce(e.target.checked)}
+                  />
+                )}
+              </div>
             </div>
-            {onceAvailable && (
-              <Checkbox
-                label="Can be opened only once"
-                description="The first person to press View passport on the link's page sees the passport. After that the link no longer opens, even before it expires. A preview of the link in a chat app does not use it up."
-                checked={once}
-                onChange={(e) => setOnce(e.target.checked)}
-              />
-            )}
-            {uploading && <CloudNotice message={SHARE_UPLOAD_MESSAGE} className="rounded-panel" />}
-            {error && (
-              <p role="alert" className="rounded-panel bg-red-tint px-4 py-3 text-red-ink">
-                The link could not be created. {error}
-              </p>
-            )}
-            <Button icon={<Link2 aria-hidden className="size-5" />} onClick={() => void create()} loading={uploading} disabled={!snapshot || picked === null || tooLarge || minutes === null} className="self-start">
-              Create link
-            </Button>
           </>
         ) : shown.revoked ? (
           <p role="status" className="rounded-panel bg-grey-tint px-4 py-3 text-ink-2">
