@@ -51,6 +51,11 @@ export interface RouteInput {
   deviceOnly?: boolean;
   /** The bundled library has cards for this general question. */
   library: boolean;
+  /**
+   * The search on this device has the whole answer: the questions saved for the visit. A list the
+   * family wrote needs no model, and a model's safety flag must not hide it.
+   */
+  savedQuestions?: boolean;
 }
 
 export interface RouteDecision {
@@ -179,6 +184,9 @@ const same = (d: Omit<RouteDecision, 'plan'>): RouteDecision => ({ ...d, plan: d
 export function decideRoute(input: RouteInput): RouteDecision {
   const canAsk = input.allowed && !input.server.signInNeeded && !input.deviceOnly;
   if (input.kind === 'record') {
+    if (input.savedQuestions) {
+      return same({ kind: 'record', route: 'device-search', sends: 'nothing', offer: null, reason: `${RECORDS}: the questions saved for the visit are on this device, so ${NOTHING}.` });
+    }
     // Turned on and ready, or turned on with its files already here: it loads in seconds, and
     // the question waits for it with the progress shown.
     const loads = input.onDevice.downloaded === true && (input.onDevice.state === 'off' || input.onDevice.state === 'downloading');

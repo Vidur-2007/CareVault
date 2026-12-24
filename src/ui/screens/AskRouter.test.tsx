@@ -104,6 +104,21 @@ describe('Ask: record questions', () => {
     expect(trace.at(-1)).toMatch(/Nothing\. The model ran in this browser\./);
   });
 
+  it('lists the saved visit questions from this device even with AI on: no model, no preview, no doctor flag', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    const ask = vi.spyOn(s.records, 'askAssistant');
+    const preview = vi.spyOn(s.records, 'previewAssistant');
+    await renderAt(s);
+    await askHere('What questions did I save?');
+    expect(await screen.findByText('Does Rosuvastatin replace Atorvastatin, or should he take both?')).toBeInTheDocument();
+    expect(screen.getByText('Can he use Dolo 650 and Crocin Advance on the same day? Both contain paracetamol.')).toBeInTheDocument();
+    expect(ask).not.toHaveBeenCalled();
+    expect(preview).not.toHaveBeenCalled();
+    expect(screen.queryByRole('region', { name: 'What the cloud sees' })).toBeNull();
+    expect(screen.queryByText(/This is a question for the doctor/)).toBeNull();
+  });
+
   it('uses the on-device model when it is turned on and downloaded but not loaded yet', async () => {
     engine.enabled = true;
     engine.downloaded = true;

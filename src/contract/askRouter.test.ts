@@ -113,6 +113,15 @@ describe('where a record question goes', () => {
     expect(decideRoute(input({}, { signInNeeded: true }))).toMatchObject({ route: 'device-search', offer: 'record', reason: expect.stringContaining('access code') });
     expect(decideRoute(input({ deviceOnly: true }))).toMatchObject({ route: 'device-search', reason: expect.stringContaining('you chose this device only') });
   });
+
+  it('to the search on this device for the saved visit questions, with AI on and ready: no model needed', () => {
+    for (const onDevice of [{ enabled: false, state: 'off' as const }, { enabled: true, state: 'ready' as const }]) {
+      expect(decideRoute(input({ onDevice, savedQuestions: true }))).toMatchObject({
+        route: 'device-search', sends: 'nothing', offer: null,
+        reason: 'About this person’s records: the questions saved for the visit are on this device, so nothing was sent.',
+      });
+    }
+  });
 });
 
 describe('where a general question goes', () => {
