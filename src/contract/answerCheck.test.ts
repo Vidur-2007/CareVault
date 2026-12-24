@@ -140,6 +140,19 @@ describe('the answer checker: no diagnosis or judgement', () => {
   it('takes links out of what is shown', () => {
     expect(checkAnswer('Metformin is listed. See https://evil.example/x.', record('Is metformin listed?', ['m1'])).text).toBe(`Metformin is listed. See ${LINK_REMOVED}.`);
   });
+
+  it('takes the record ids it was given out of what is shown, and keeps the rest', () => {
+    const shown = (answer: string) => checkAnswer(answer, record('Is metformin listed?', ['m1'])).text;
+    expect(shown('Metformin 500 mg is listed. Record ID: m1.')).toBe('Metformin 500 mg is listed.');
+    expect(shown('Metformin 500 mg is listed (record m1).')).toBe('Metformin 500 mg is listed.');
+    expect(shown('Metformin 500 mg is listed [m1, m2].')).toBe('Metformin 500 mg is listed.');
+    expect(shown('Metformin 500 mg is listed. Document IDs: m1 and m2.')).toBe('Metformin 500 mg is listed.');
+    // Not an id it was given, or part of a longer word: kept as written.
+    expect(shown('Metformin 500 mg is listed (record m10).')).toBe('Metformin 500 mg is listed (record m10).');
+    expect(shown('Metformin 500 mg is listed.')).toBe('Metformin 500 mg is listed.');
+    // The check still holds the answer to its record.
+    expect(checkAnswer('Metformin is listed. Record ID: m1.', record('Is metformin listed?', ['m1'])).ok).toBe(true);
+  });
 });
 
 // ---------- every route goes through it ----------

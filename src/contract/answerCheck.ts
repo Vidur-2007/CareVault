@@ -85,6 +85,25 @@ export const LINK_REMOVED = '[link removed]';
 /** The model's words with any web address taken out. */
 export const withoutLinks = (text: string) => text.replace(LINK, (m) => `${LINK_REMOVED}${m.match(/[.,;:!?]+$/)?.[0] ?? ''}`);
 
+// The ids of the records sent are for usedRecordIds only; a family has no use for "Record ID: d1"
+// in the answer, and the record cards below it already say which records it used.
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** The model's words with the given record ids taken out, with a label such as "Record ID:" or in brackets. */
+export function withoutRecordIds(text: string, ids: readonly (string | null | undefined)[]): string {
+  const known = [...new Set(ids.filter((id): id is string => !!id && id.trim().length > 0))].sort((a, b) => b.length - a.length).map(escapeRe);
+  if (known.length === 0) return text;
+  const one = `(?:${known.join('|')})(?![\\w-])`;
+  const list = `${one}(?:\\s*(?:,|and|&)\\s*${one})*`;
+  const label = `(?:record|document|doc|source)s?(?:\\s*ids?)?|ids?`;
+  const out = text
+    // "(Record ID: d1)", "[d1, d2]", "(ID d1)"
+    .replace(new RegExp(`\\s*[([]\\s*(?:(?:${label})\\s*:?\\s*)?${list}\\s*[)\\]]`, 'gi'), '')
+    // "Record ID: d1." or "Document IDs d1 and d2" in the text
+    .replace(new RegExp(`\\s*\\b(?:${label})\\s*:?\\s*${list}\\s*[.;]?`, 'gi'), '');
+  if (out === text) return text;
+  return out.replace(/\s+([.,;:!?])/g, '$1').replace(/([.,;:!?])[.,;:]+/g, '$1').replace(/[ \t]{2,}/g, ' ').trim();
+}
+
 // ---------- the question's key words (shared with the on-device model's record choice) ----------
 
 const STOP = new Set(['the', 'and', 'for', 'what', 'which', 'when', 'does', 'did', 'his', 'her', 'their', 'with', 'about', 'are', 'was', 'is', 'how', 'many', 'much', 'take', 'taking', 'taken', 'any', 'can', 'should', 'this', 'that', 'from', 'have', 'has', 'him', 'she', 'they', 'there', 'why', 'who', 'my', 'me', 'on', 'in', 'of', 'to', 'it', 'do', 'be', 'a', 'an', 'or', 'mum', 'dad', 'mother', 'father']);
@@ -271,7 +290,8 @@ const order = (reasons: Iterable<CheckReason>) => PRIORITY.filter((r) => [...rea
  * the words as they may be shown ('' when held back), why not, and what the answer rests on.
  */
 export function checkAnswer(answer: string, ctx: AnswerContext): AnswerCheck {
-  const text = withoutLinks(answer.trim());
+  const linkless = withoutLinks(answer.trim());
+  const text = ctx.kind === 'record' ? withoutRecordIds(linkless, ctx.given.flatMap((c) => [c.id, c.documentId, c.medicineId])) : linkless;
   // Checked with plain apostrophes ("it’s" as "it's"); shown as written.
   const plain = text.replace(/[’‘]/g, "'");
   const reasons = new Set<CheckReason>();
