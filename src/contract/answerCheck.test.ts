@@ -103,6 +103,19 @@ describe('the answer checker: every answer cites its record or source', () => {
     expect(checkAnswer('Metformin is listed.', record('Is metformin on the list?', ['d99', 'zz1']))).toMatchObject({ ok: false, withheld: 'not_cited' });
   });
 
+  it('an answer that cites nothing counts the given records that state its values, and only those', () => {
+    const q = 'What was the last HbA1c?';
+    const found = checkAnswer('The HbA1c on 20 October 2026 was 7.2 %.', record(q, []));
+    expect(found.ok).toBe(true);
+    expect(found.cites.map((c) => (c.kind === 'record' ? c.id : ''))).toEqual(['l1']);
+    // A value no record gives, or no value at all: still not cited.
+    expect(checkAnswer('The HbA1c was 8.1 %.', record(q, [])).reasons).toContain('not_cited');
+    expect(checkAnswer('The HbA1c was 7.2 % and the LDL was 112 mg/dL.', record(q, [])).reasons).toContain('not_cited');
+    expect(checkAnswer('The HbA1c was checked in October.', record(q, [])).reasons).toContain('not_cited');
+    // Ids the model did give are used as given.
+    expect(checkAnswer('The HbA1c was 7.2 %.', record(q, ['m1'])).reasons).toContain('not_in_records');
+  });
+
   it('the cited record must mention the question, and every value the answer states', () => {
     expect(checkAnswer('Metformin is listed.', record('Is metformin on the list?', ['a1']))).toMatchObject({ ok: false, withheld: 'not_in_records' });
     expect(checkAnswer('The HbA1c was 8.1 %.', record('What was the HbA1c?', ['l1']))).toMatchObject({ ok: false, withheld: 'not_in_records' });
@@ -179,6 +192,15 @@ describe('every route passes the same check', () => {
   it('the private model on Modal, primary or backup: shown when safe and cited', () => {
     const a = server('Amlodipine 10 mg: 1 tablet, morning.', amlo);
     expect(a).toMatchObject({ text: 'Amlodipine 10 mg: 1 tablet, morning.', withheld: false, checked: { ok: true, reason: null, cites: 1 } });
+  });
+
+  it('the private model on Modal: a value from the records with no ids given is shown, with the record it came from', () => {
+    // Seen live: Qwen answered the LDL question correctly and left usedRecordIds empty.
+    const q = 'what was the LDL in the last lipid profile?';
+    const ldlSent = pickChunks(q, buildChunks(data));
+    const a = assembleAnswer({ question: q, reply: { answer: 'The LDL cholesterol in the last lipid profile on 12 November 2026 was 112 mg/dL.', usedRecordIds: [] }, sent: ldlSent, data, duplicates: [] });
+    expect(a).toMatchObject({ text: 'The LDL cholesterol in the last lipid profile on 12 November 2026 was 112 mg/dL.', checked: { ok: true } });
+    expect(a.documents.map((d) => d.title)).toContain('Lipid profile');
   });
 
   it('the private model on Modal: advice, a record not given, or a record without the question is held back', () => {

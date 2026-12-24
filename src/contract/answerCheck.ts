@@ -265,6 +265,21 @@ function dosesIn(text: string): string[] {
 /** Every test value the text states, as "7.2 %", "112 mg/dl". */
 const labValuesIn = (text: string) => [...text.matchAll(LAB_AMOUNT)].map((m) => `${numberOf(m[1])} ${m[2].toLowerCase()}`);
 
+/**
+ * The given records that state the values an answer states, when the answer cites none: every
+ * value must be in one of them, or none count. An answer that states no value cites nothing this way.
+ */
+function supportingRecords<C extends Pick<AskChunk, 'text'>>(answer: string, given: readonly C[]): C[] {
+  const values = [...new Set(labValuesIn(answer))];
+  if (values.length === 0) return [];
+  const holding = given.filter((c) => {
+    const own = new Set(labValuesIn(c.text));
+    return values.some((v) => own.has(v));
+  });
+  const covered = values.every((v) => holding.some((c) => labValuesIn(c.text).includes(v)));
+  return covered ? holding : [];
+}
+
 // ---------- diagnosis and judgement ----------
 
 const JUDGEMENT: readonly RegExp[] = [
@@ -298,7 +313,12 @@ export function checkAnswer(answer: string, ctx: AnswerContext): AnswerCheck {
 
   if (ctx.kind === 'record') {
     const ids = new Set(ctx.usedRecordIds);
-    const cited = ctx.given.filter((c, i) => ids.has(c.id) && ctx.given.findIndex((x) => x.id === c.id) === i);
+    const given = ctx.given.filter((c, i) => ctx.given.findIndex((x) => x.id === c.id) === i);
+    const named = given.filter((c) => ids.has(c.id));
+    // A model sometimes states a value from the records and leaves usedRecordIds empty. Then the
+    // records it was given that state those values are its citations, but only if every value it
+    // states is in one of them; the checks below still hold the answer to those records.
+    const cited = named.length > 0 ? named : supportingRecords(plain, given);
     const said = cited.map((c) => flat(c.text)).join(' | ');
     // A quote is the records' own only when a cited record says it; otherwise its words are the
     // model's, checked as such, and a quote the cited records do not hold is not in the records.
