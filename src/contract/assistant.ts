@@ -185,7 +185,12 @@ export function assembleAnswer(input: {
   duplicates: readonly { ingredient: string; medicines: readonly RoutineMedicine[] }[];
 }): AssistantAnswer {
   const { data } = input;
-  const used = input.sent.filter((c) => input.reply.usedRecordIds.includes(c.id));
+  // The one answer check (contract/answerCheck.ts): no advice, no dose a cited record does not
+  // give, no judgement, and at least one record it was given, about the question, cited. The records
+  // used are the ones it cites: the model's ids, or the records that state the values it gave.
+  const check = checkAnswer(input.reply.answer, { kind: 'record', question: input.question, given: input.sent, usedRecordIds: input.reply.usedRecordIds });
+  const citedIds = new Set(check.cites.flatMap((c) => (c.kind === 'record' ? [c.id] : [])));
+  const used = input.sent.filter((c) => citedIds.has(c.id));
   const docs = new Map(data.documents.map((d) => [d.id, d]));
   const doctor = (id: ID | null) => data.prescribers.find((p) => p.id === id)?.name ?? null;
 
@@ -211,9 +216,6 @@ export function assembleAnswer(input: {
   });
 
   const documentIds = [...new Set([...used.map((c) => c.documentId), ...quotes.map((q) => q.documentId)].filter((id): id is ID => id !== null && docs.has(id)))];
-  // The one answer check (contract/answerCheck.ts): no advice, no dose a cited record does not
-  // give, no judgement, and at least one record it was given, about the question, cited.
-  const check = checkAnswer(input.reply.answer, { kind: 'record', question: input.question, given: input.sent, usedRecordIds: input.reply.usedRecordIds });
   const { stop, ...triage } = triageOf(input.reply.triage);
   return {
     question: input.question.trim(),

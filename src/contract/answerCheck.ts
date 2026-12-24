@@ -111,7 +111,8 @@ const STOP = new Set(['the', 'and', 'for', 'what', 'which', 'when', 'does', 'did
 export const words = (text: string) => text.toLowerCase().match(/[a-z0-9]{3,}/g)?.filter((w) => !STOP.has(w)) ?? [];
 // Words too general to show that a record is about the question.
 const GENERIC = new Set(['allergic', 'allergy', 'allergies', 'condition', 'conditions', 'diagnosed', 'diagnosis', 'disease', 'diseases', 'record', 'records',
-  'report', 'reports', 'patient', 'medicine', 'medicines', 'tablet', 'tablets', 'say', 'says', 'said', 'had', 'history', 'suffer', 'suffers', 'known', 'any', 'all']);
+  'report', 'reports', 'patient', 'medicine', 'medicines', 'tablet', 'tablets', 'say', 'says', 'said', 'had', 'history', 'suffer', 'suffers', 'known', 'any', 'all',
+  'anything', 'something', 'everything', 'nothing']);
 /** The words that say what a question is about. */
 export const keyTerms = (question: string) => [...new Set(words(question))].filter((w) => !GENERIC.has(w));
 /** The record mentions at least one of the terms (a term may be the start of a word: "amlo"). */
@@ -265,6 +266,45 @@ function dosesIn(text: string): string[] {
 /** Every test value the text states, as "7.2 %", "112 mg/dl". */
 const labValuesIn = (text: string) => [...text.matchAll(LAB_AMOUNT)].map((m) => `${numberOf(m[1])} ${m[2].toLowerCase()}`);
 
+/**
+ * The given records that state the values an answer states, when the answer cites none: every
+ * value must be in one of them, or none count. An answer that states no value cites nothing this way.
+ */
+function supportingRecords<C extends Pick<AskChunk, 'text'>>(answer: string, given: readonly C[], terms: readonly string[]): C[] {
+  const values = [...new Set(labValuesIn(answer))];
+  if (values.length > 0) {
+    const holding = given.filter((c) => {
+      const own = new Set(labValuesIn(c.text));
+      return values.some((v) => own.has(v));
+    });
+    const covered = values.every((v) => holding.some((c) => labValuesIn(c.text).includes(v)));
+    return covered ? holding : [];
+  }
+  // No value: the records about the question that share the most of the answer's own words, at
+  // least two ("sulfa drugs: rash"), unless the answer says the records do not say.
+  if (NOT_FOUND.test(answer)) return [];
+  const said = new Set(words(answer).filter((w) => w.length >= 4 && !GENERIC.has(w)));
+  if (said.size < 2) return [];
+  const scored = given
+    .filter((c) => terms.length === 0 || mentions(c, terms))
+    .map((c) => {
+      const own = new Set(words(c.text));
+      return { c, shared: [...said].filter((w) => own.has(w)).length };
+    })
+    .filter((x) => x.shared >= 2);
+  const best = Math.max(0, ...scored.map((x) => x.shared));
+  return scored.filter((x) => x.shared === best).map((x) => x.c);
+}
+const NOT_FOUND = /\b(?:do(?:es)?\s+not|don[’']t|doesn[’']t|did\s+not|didn[’']t)\s+(?:say|specify|mention|show|list|include|state|record|contain)|\bno\s+(?:record|mention|information)\b|\bnot\s+(?:in|on)\s+the\s+records?\b/i;
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** "2026-11-12" as "12 November 2026", the way the answers are asked to write dates. */
+export const plainDates = (text: string) => text.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (m, y: string, mo: string, d: string) => {
+  const month = MONTHS[Number(mo) - 1];
+  const day = Number(d);
+  return month && day >= 1 && day <= 31 ? `${day} ${month} ${y}` : m;
+});
+
 // ---------- diagnosis and judgement ----------
 
 const JUDGEMENT: readonly RegExp[] = [
@@ -298,7 +338,12 @@ export function checkAnswer(answer: string, ctx: AnswerContext): AnswerCheck {
 
   if (ctx.kind === 'record') {
     const ids = new Set(ctx.usedRecordIds);
-    const cited = ctx.given.filter((c, i) => ids.has(c.id) && ctx.given.findIndex((x) => x.id === c.id) === i);
+    const given = ctx.given.filter((c, i) => ctx.given.findIndex((x) => x.id === c.id) === i);
+    const named = given.filter((c) => ids.has(c.id));
+    // A model sometimes states a value from the records and leaves usedRecordIds empty. Then the
+    // records it was given that state those values are its citations, but only if every value it
+    // states is in one of them; the checks below still hold the answer to those records.
+    const cited = named.length > 0 ? named : supportingRecords(plain, given, keyTerms(ctx.question));
     const said = cited.map((c) => flat(c.text)).join(' | ');
     // A quote is the records' own only when a cited record says it; otherwise its words are the
     // model's, checked as such, and a quote the cited records do not hold is not in the records.
@@ -322,7 +367,7 @@ export function checkAnswer(answer: string, ctx: AnswerContext): AnswerCheck {
     const ordered = order(reasons);
     return {
       ok: ordered.length === 0,
-      text: ordered.length === 0 ? text : '',
+      text: ordered.length === 0 ? plainDates(text) : '',
       ...(ordered.length ? { withheld: ordered[0] } : {}),
       reasons: ordered,
       cites: cited.map((c) => ({ kind: 'record', id: c.id, documentId: c.documentId, medicineId: c.medicineId })),
