@@ -527,13 +527,13 @@ describe('health, rate limit and unknown routes', () => {
     const { app, db } = setup();
     const response = await app.request('/api/health');
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true, shareStore: true, cloudReading: false, assistant: false, assistantModel: null, assistantBackup: false, general: false, aiSignIn: false, aiSignedIn: false, shareOpenOnce: true });
+    expect(await response.json()).toEqual({ ok: true, shareStore: true, cloudReading: false, cloudReader: null, assistant: false, assistantModel: null, assistantBackup: false, general: false, aiSignIn: false, aiSignedIn: false, shareOpenOnce: true });
     db.fail(true);
     const down = await app.request('/api/health');
     expect(down.status).toBe(200);
     expect(await down.json()).toMatchObject({ ok: true, shareStore: false });
     const bare = createApp({ extractor: async () => ({}), shareStore: null, accessCode: CODE, staticRoot: null });
-    expect(await (await bare.request('/api/health')).json()).toEqual({ ok: true, shareStore: false, cloudReading: true, assistant: false, assistantModel: null, assistantBackup: false, general: false, aiSignIn: false, aiSignedIn: false, shareOpenOnce: false });
+    expect(await (await bare.request('/api/health')).json()).toEqual({ ok: true, shareStore: false, cloudReading: true, cloudReader: 'gemini', assistant: false, assistantModel: null, assistantBackup: false, general: false, aiSignIn: false, aiSignedIn: false, shareOpenOnce: false });
     const noCode = createApp({ extractor: async () => ({}), shareStore: null, staticRoot: null });
     expect(await (await noCode.request('/api/health')).json()).toMatchObject({ cloudReading: false });
   });

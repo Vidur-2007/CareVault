@@ -2,6 +2,7 @@
 # Deploys CareVault to Modal with your own Modal account (see DEPLOY.md).
 #   deploy/modal/deploy.sh web    the app and its server (CPU, scales to zero)
 #   deploy/modal/deploy.sh qwen   the open model for Ask (GPU, scales to zero)
+#   deploy/modal/deploy.sh read   the open vision model that reads handwritten prescriptions
 #   deploy/modal/deploy.sh warm   wakes the model a few minutes before a demo
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -38,6 +39,23 @@ case "${1:-}" in
     echo "  ASK_MODEL_NAME=carevault-ask"
     echo "Leave ASK_PROVIDER unset until scripts/ask-compare.ts passes (DEPLOY.md)."
     ;;
+  read)
+    if ! has_secret carevault-read-key; then
+      key="$(openssl rand -hex 32)"
+      modal secret create carevault-read-key VLLM_API_KEY="$key" >/dev/null
+      # The key goes into the git-ignored .env, never onto the screen or into the repository.
+      touch .env
+      grep -v '^READ_MODEL_KEY=' .env > .env.tmp || true
+      echo "READ_MODEL_KEY=$key" >> .env.tmp && mv .env.tmp .env && chmod 600 .env
+      echo "Created the Modal secret carevault-read-key and wrote READ_MODEL_KEY to .env."
+    fi
+    modal deploy deploy/modal/read_vision.py
+    echo
+    echo "Next, in .env (and on Render), with the address printed above:"
+    echo "  READ_MODEL_URL=<the address, ending in modal.run>/v1"
+    echo "  READ_MODEL_NAME=carevault-read"
+    echo "  CLOUD_READING=modal      (turns handwriting reading on; CLOUD_READING=off turns it off)"
+    ;;
   warm)
     # Only these two lines of .env are read: the rest of the file is not run as shell.
     env_value() { [ -f .env ] && grep -m1 "^$1=" .env | cut -d= -f2- | sed -e 's/^["'"'"']//' -e 's/["'"'"']$//'; }
@@ -48,7 +66,7 @@ case "${1:-}" in
     curl -sf -m 900 -H "Authorization: Bearer $ASK_MODEL_KEY" "$ASK_MODEL_URL/models" >/dev/null && echo "The model is awake."
     ;;
   *)
-    echo "Usage: $0 web|qwen|warm"
+    echo "Usage: $0 web|qwen|read|warm"
     exit 2
     ;;
 esac

@@ -23,11 +23,19 @@ import { AI_SESSION_COOKIE, AI_SESSION_HOURS, aiAvailable, createAiSignIn, sameS
 import { askEndpoints, askRoutes, generalAnswererFromEnv, type Answerer, type AskEndpoint, type GeneralModel } from './ask.ts';
 import { answererFromEnv, type AskProvider } from './askModel.ts';
 import { extractRoutes, geminiExtractorFromEnv, MIN_ACCESS_CODE, type Extractor } from './extract.ts';
+import { modalReaderFromEnv } from './readHandwriting.ts';
 import { createLocalShareStore, DEFAULT_LOCAL_SHARE_PATH } from './localShareStore.ts';
 import { shareRoutes, supabaseShareStoreFromEnv, tracksOpening, type ShareStore } from './share.ts';
 
+/** The cloud reader behind /api/extract. */
+export type CloudReader = 'gemini' | 'modal';
+
 export interface AppOptions {
   extractor: Extractor | null;
+  /** Which reader the extractor is: Gemini, or the open handwriting reader on Modal. */
+  cloudReader?: CloudReader;
+  /** Wakes the Modal reader while the person prepares a photo. */
+  warmReader?: (() => void) | null;
   /**
    * Answers questions from records sent by the device: one model, or several tried in turn (the
    * open model, then its backup). Absent or null: the assistant is off.
@@ -232,6 +240,8 @@ export function createApp(options: AppOptions): Hono {
     return c.json({
       ok: true, shareStore,
       cloudReading: options.extractor !== null && aiAvailable(c, access),
+      // Which reader it is, so the device names it and prepares the photo for it.
+      cloudReader: options.extractor !== null && aiAvailable(c, access) ? options.cloudReader ?? 'gemini' : null,
       assistant: Boolean(options.answerer) && aiAvailable(c, access),
       assistantModel: options.answerer ? options.askProvider ?? null : null,
       // A second copy of the open model answers when the first fails.
@@ -268,6 +278,7 @@ export function createApp(options: AppOptions): Hono {
 
   app.route('/api/extract', extractRoutes({
     extractor: options.extractor,
+    warm: options.warmReader ?? null,
     ...access,
     timeoutMs: options.extractTimeoutMs,
     // One caller is stopped first, so they cannot use up the day for everyone.
@@ -344,16 +355,23 @@ export function limitsFromEnv(env: NodeJS.ProcessEnv): Pick<AppOptions, 'accessC
 }
 
 /**
- * Cloud reading (POST /api/extract) sends a photo of a record to Gemini, so it needs its own yes:
- * CLOUD_READING=gemini turns it on, CLOUD_READING=off keeps it off. Unset, it follows the record
- * assistant: on when Gemini already answers record questions (ASK_PROVIDER unset or gemini, as in
- * local development), off with ASK_PROVIDER=qwen, where GEMINI_* is meant for general questions only.
+ * Cloud reading (POST /api/extract) sends a photo of a record off the device, so it needs its own
+ * yes: CLOUD_READING=modal turns on the open handwriting reader on our Modal account
+ * (READ_MODEL_*), CLOUD_READING=gemini turns on Gemini, CLOUD_READING=off keeps it off. Unset, it
+ * follows the record assistant: Gemini when Gemini already answers record questions (ASK_PROVIDER
+ * unset or gemini, as in local development), off with ASK_PROVIDER=qwen, where GEMINI_* is meant
+ * for general questions only.
  */
-export function cloudReadingFromEnv(env: NodeJS.ProcessEnv): boolean {
+export function cloudReaderFromEnv(env: NodeJS.ProcessEnv): CloudReader | null {
   const set = env.CLOUD_READING?.trim().toLowerCase();
-  if (set) return set === 'gemini';
+  if (set) return set === 'gemini' || set === 'modal' ? set : null;
   const provider = env.ASK_PROVIDER?.trim().toLowerCase();
-  return !provider || provider === 'gemini';
+  return !provider || provider === 'gemini' ? 'gemini' : null;
+}
+
+/** Whether CLOUD_READING turns on Gemini (kept for callers that only ask about Gemini). */
+export function cloudReadingFromEnv(env: NodeJS.ProcessEnv): boolean {
+  return cloudReaderFromEnv(env) === 'gemini';
 }
 
 /** Supabase when it is set up; otherwise the local file store if SHARE_STORE=local; otherwise none. */
@@ -365,20 +383,29 @@ export function shareStoreFromEnv(env: NodeJS.ProcessEnv): { store: ShareStore |
 }
 
 function start() {
-  const cloudReading = cloudReadingFromEnv(process.env);
-  const extractor = cloudReading ? geminiExtractorFromEnv(process.env) : null;
+  const cloudReader = cloudReaderFromEnv(process.env);
+  const modal = cloudReader === 'modal' ? modalReaderFromEnv(process.env) : null;
+  const extractor = cloudReader === 'gemini' ? geminiExtractorFromEnv(process.env) : modal?.extractor ?? null;
   const { answerer, provider, timeoutMs: askTimeoutMs, warm: warmAsk, backup, backupIgnored } = answererFromEnv(process.env);
   const general = generalAnswererFromEnv(process.env);
   const { store: shareStore, kind } = shareStoreFromEnv(process.env);
   const limits = limitsFromEnv(process.env);
-  const app = createApp({ extractor, answerer, askProvider: provider, warmAsk, general, shareStore, ...limits, askTimeoutMs, staticRoot: './dist' });
+  const app = createApp({
+    extractor, cloudReader: cloudReader ?? undefined, warmReader: modal?.warm ?? null, extractTimeoutMs: modal?.timeoutMs,
+    answerer, askProvider: provider, warmAsk, general, shareStore, ...limits, askTimeoutMs, staticRoot: './dist',
+  });
   const port = Number(process.env.PORT ?? 8787);
   serve({ fetch: app.fetch, port }, (info) => {
     console.log(`CareVault server listening on http://localhost:${info.port}`);
     if (provider === 'qwen') console.log(backup ? 'The assistant uses the open model at ASK_MODEL_URL, and ASK_MODEL_BACKUP_URL when it fails.' : 'The assistant uses the open model at ASK_MODEL_URL.');
     if (backupIgnored) console.log('The backup model is off: ASK_MODEL_BACKUP_URL needs ASK_MODEL_BACKUP_KEY and an https address.');
     if (!answerer) console.log(provider === null && process.env.ASK_PROVIDER?.trim() ? 'The assistant is off: ASK_PROVIDER needs ASK_MODEL_URL, ASK_MODEL_KEY and ASK_MODEL_NAME.' : 'The assistant is off: set GEMINI_API_KEY and GEMINI_MODEL, or ASK_PROVIDER=qwen with ASK_MODEL_*.');
-    if (!extractor) console.log(cloudReading ? 'Cloud reading is off: set GEMINI_API_KEY and GEMINI_MODEL.' : 'Cloud reading is off (set CLOUD_READING=gemini to send hard-to-read pages to Gemini).');
+    if (modal) console.log('Cloud reading uses the open handwriting reader at READ_MODEL_URL.');
+    if (!extractor) {
+      console.log(cloudReader === 'gemini' ? 'Cloud reading is off: set GEMINI_API_KEY and GEMINI_MODEL.'
+        : cloudReader === 'modal' ? 'Cloud reading is off: CLOUD_READING=modal needs READ_MODEL_URL (https) and READ_MODEL_KEY.'
+          : 'Cloud reading is off (set CLOUD_READING=modal for the handwriting reader on Modal).');
+    }
     console.log(general ? 'General questions go to Gemini, with no records.' : 'General questions are off: set GEMINI_API_KEY and GEMINI_MODEL.');
     if (extractor || answerer || general) {
       if (limits.aiPublic) console.log('AI is on for every visitor (AI_PUBLIC=true). The limits below bound its cost.');
