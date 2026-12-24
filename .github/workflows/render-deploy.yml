@@ -31,5 +31,12 @@ jobs:
             echo "RENDER_DEPLOY_HOOK is not set; skipping."
             exit 0
           fi
+          # Two merges close together finish CI in either order. Only the commit still at the tip of
+          # main is deployed, so an older commit's run can never replace a newer deploy.
+          TIP=$(git ls-remote "https://github.com/${{ github.repository }}" refs/heads/main | cut -f1)
+          if [ -n "$TIP" ] && [ "$TIP" != "$SHA" ]; then
+            echo "main is now at $TIP, newer than $SHA; its own run deploys it. Skipping."
+            exit 0
+          fi
           curl -fsS -X POST "$HOOK&ref=$SHA" -o /dev/null
           echo "Render deploy requested for $SHA."
