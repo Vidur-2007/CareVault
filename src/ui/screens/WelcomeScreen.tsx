@@ -11,6 +11,7 @@ import { Logo } from '../components/Logo';
 import { useProfile, useToast } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceAction } from '../hooks/useServiceAction';
+import { restoreAsked } from '../lib/appLock';
 import { RestoreForm } from './settings/RestoreForm';
 import { CreateProfileForm } from './welcome/CreateProfileForm';
 
@@ -27,7 +28,8 @@ export function WelcomeScreen() {
   const { profiles, setProfileId, sessionOpen } = useProfile();
   const [params] = useSearchParams();
   const [creating, setCreating] = useState(params.get('new') === 'profile');
-  const [restoring, setRestoring] = useState(false);
+  // Sent here from the lock screen after erasing, to restore a backup.
+  const [restoring, setRestoring] = useState(restoreAsked);
   const [restored, setRestored] = useState(false);
   // Once the people in the backup are loaded, one of them is chosen.
   useEffect(() => {

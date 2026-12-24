@@ -3,12 +3,15 @@
 // person: it only says that a dose is due and when, so nothing private shows on a lock screen.
 //
 // There is no push server: a reminder is shown only while CareVault is open in a browser tab or as
-// an installed app.
+// an installed app. While the app is locked the records cannot be read, so the reminder goes by the
+// meal times alone (LOCKED_PLAN_KEY): which times had a medicine, and which were still waiting when
+// last checked. No medicine, person or record is kept for it.
 import { MEAL_SLOTS, SLOT_LABEL } from '../../contract/schedule';
 import type { ISODate, MealSlot } from '../../contract/types';
 
 export const REMINDER_KEY = 'cv.doseReminders';
 export const FIRED_KEY = 'cv.doseRemindersFired';
+export const LOCKED_PLAN_KEY = 'cv.doseRemindersPlan';
 
 export const DEFAULT_TIMES: Record<MealSlot, string> = {
   before_breakfast: '07:30', after_breakfast: '08:30', before_lunch: '12:30', after_lunch: '13:30',
@@ -104,4 +107,28 @@ export async function showReminder(slot: MealSlot): Promise<void> {
     // Falls back to a page notification.
   }
   if (typeof Notification !== 'undefined') new Notification(title, options);
+}
+
+const isSlot = (s: unknown): s is MealSlot => (MEAL_SLOTS as readonly string[]).includes(s as string);
+
+/** For reminders while locked: the meal times with a medicine, and those not logged yet on `day`. */
+export function saveLockedPlan(day: ISODate, slots: readonly MealSlot[], waiting: readonly MealSlot[]): void {
+  try {
+    const text = JSON.stringify({ day, slots, waiting });
+    if (localStorage.getItem(LOCKED_PLAN_KEY) !== text) localStorage.setItem(LOCKED_PLAN_KEY, text);
+  } catch {
+    // No reminder while locked; the app reminds again once unlocked.
+  }
+}
+
+/** The meal times to remind while locked on `day`: those still waiting when last checked that day, else every time with a medicine. */
+export function lockedWaiting(day: ISODate): MealSlot[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LOCKED_PLAN_KEY) ?? 'null') as { day?: unknown; slots?: unknown; waiting?: unknown } | null;
+    if (!raw) return [];
+    const list = raw.day === day ? raw.waiting : raw.slots;
+    return Array.isArray(list) ? list.filter(isSlot) : [];
+  } catch {
+    return [];
+  }
 }

@@ -16,17 +16,15 @@ export interface AppProps {
   services?: CareVaultServices;
   /** Injected in tests (e.g. createMemoryRouter(routes)); defaults to a browser router. */
   router?: AppRouter;
-  /** PBKDF2 rounds for a new app-lock passphrase; lowered in tests only. */
-  lockIterations?: number;
 }
 
-export function App({ services, router, lockIterations }: AppProps) {
+export function App({ services, router }: AppProps) {
   const [appRouter] = useState<AppRouter>(() => router ?? createBrowserRouter(routes));
   return (
     <MotionConfig reducedMotion="user">
       <ServicesProvider services={services}>
         {/* Outside the toasts, so that no toast is shown while the app is locked. */}
-        <AppLockProvider iterations={lockIterations}>
+        <AppLockProvider>
           <ToastProvider>
             <ProfileProvider>
               <CloudNoticeProvider>

@@ -15,6 +15,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceQuery } from '../hooks/useServiceQuery';
 import type { AttentionItem, IngredientTotal, RoutineMedicine } from '../../contract/types';
 import { formatNumber } from '../lib/format';
+import * as store from '../lib/localStore';
 import { DUPLICATE_SENTENCE } from './passport/passportText';
 import { INTERACTIONS_NOT_CHECKED } from '../../contract/medicineSafety';
 import { orderFindings } from '../../contract/safetyFindings';
@@ -22,7 +23,7 @@ import { CHECKED_RULES, findConflicts, NOT_CHECKED, seenKey, type Conflict } fro
 
 function loadSeen(profileId: string): string[] {
   try {
-    const raw = localStorage.getItem(seenKey(profileId));
+    const raw = store.getItem(seenKey(profileId));
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
   } catch {
@@ -32,7 +33,7 @@ function loadSeen(profileId: string): string[] {
 
 function saveSeen(profileId: string, ids: string[]) {
   try {
-    localStorage.setItem(seenKey(profileId), JSON.stringify(ids));
+    store.setItem(seenKey(profileId), JSON.stringify(ids));
   } catch {
     // Remembered for this visit only.
   }

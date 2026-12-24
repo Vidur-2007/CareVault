@@ -21,11 +21,11 @@ export const PRIVACY_SECTIONS: readonly PrivacySection[] = [
     title: 'What stays on this device',
     facts: [
       { text: 'Every person, record, photo, medicine and test result is kept in this browser’s own storage on this device. CareVault has no account. The only copies are the ones you make: a backup file, and the encrypted passport of a share link.', from: ['src/core/v2/db/schema.ts', 'src/core/v2/backup/backup.ts', 'src/core/v2/share/client.ts'] },
-      { text: 'Home readings and handover notes are kept in this browser too, and are part of a backup.', from: ['src/ui/features/readings/readings.ts', 'src/ui/features/handoff/notes.ts', 'src/core/v2/backup/backup.ts'] },
+      { text: 'Home readings and handover notes are kept in this browser too, and are part of a backup. When the records are encrypted, these are sealed with them.', from: ['src/ui/features/readings/readings.ts', 'src/ui/features/handoff/notes.ts', 'src/core/v2/backup/backup.ts', 'src/ui/lib/localStore.ts'] },
       { text: 'Reading a photo on this device, the default, sends nothing anywhere.', from: ['src/ui/lib/readerText.ts'] },
       { text: 'A backup is a file made on this device and encrypted with your passphrase. It goes only where you save it.', from: ['src/core/v2/backup/backup.ts'] },
       { text: 'The privacy activity list, kept on this device, records each time something left it: when, whose records and how many, never a value, a question or a key.', from: ['src/contract/activity.ts'] },
-      { text: 'The app lock hides the screen. It does not encrypt the records.', from: ['src/ui/lib/appLock.ts'] },
+      { text: 'Lock and encrypt, when you turn it on, encrypts every record, photo and medicine on this device (AES-GCM) under a key that only your passphrase or your recovery code opens. While the app is locked the key is not in memory. Without it, anyone who can use this browser, or copy its files, can read the records.', from: ['src/core/v2/vault/keys.ts', 'src/core/v2/vault/sealing.ts', 'src/ui/lib/appLock.ts'] },
     ],
   },
   {

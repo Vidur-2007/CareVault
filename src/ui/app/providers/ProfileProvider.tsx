@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ProfileContext } from '../contexts';
 import type { ProfileContextValue } from '../contexts';
 import { useServiceQuery } from '../../hooks/useServiceQuery';
+import * as store from '../../lib/localStore';
 import { todayForProfile } from '../../lib/today';
 
 const STORAGE_KEY = 'cv.profileId';
@@ -30,7 +31,7 @@ function storeSession() {
 
 function readStoredId(): string | null {
   try {
-    return globalThis.localStorage?.getItem(STORAGE_KEY) ?? null;
+    return store.getItem(STORAGE_KEY);
   } catch {
     return null;
   }
@@ -38,7 +39,7 @@ function readStoredId(): string | null {
 
 function storeId(id: string) {
   try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, id);
+    store.setItem(STORAGE_KEY, id);
   } catch {
     // storage unavailable (private window): the choice lasts for this session only
   }
@@ -47,6 +48,8 @@ function storeId(id: string) {
 export function ProfileProvider({ children }: { children: ReactNode }) {
   const [selectedId, setSelectedId] = useState<string | null>(readStoredId);
   const [sessionOpen, setSessionOpen] = useState(readSession);
+  // When the records are encrypted the last profile chosen is sealed too: it is read once unlocked.
+  useEffect(() => store.onStoreChange(() => setSelectedId((current) => current ?? readStoredId())), []);
   const profilesQuery = useServiceQuery((s) => s.profiles.list(), []);
   const profiles = useMemo(() => profilesQuery.data ?? [], [profilesQuery.data]);
   const profile = profiles.find((p) => p.id === selectedId) ?? profiles[0] ?? null;

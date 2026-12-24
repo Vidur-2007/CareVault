@@ -1,8 +1,8 @@
 // React contexts shared by the UI. Providers live in src/ui/app/providers, hooks in src/ui/hooks.
 import { createContext } from 'react';
 import type { CareVaultServices } from '../../contract/services';
-import type { ISODate, Prescriber, Profile } from '../../contract/types';
-import type { LockConfig, LockOptions } from '../lib/appLock';
+import type { ISODate, Prescriber, Profile, VaultStatus } from '../../contract/types';
+import type { LockOptions } from '../lib/appLock';
 
 export const ServicesContext = createContext<CareVaultServices | null>(null);
 
@@ -45,22 +45,47 @@ export interface CloudNoticeContextValue {
 }
 export const CloudNoticeContext = createContext<CloudNoticeContextValue | null>(null);
 
+export interface LockConversion {
+  direction: 'encrypt' | 'decrypt';
+  done: number;
+  total: number;
+}
+
 export interface AppLockContextValue {
-  /** The lock as set on this device, or null when there is none. */
-  config: LockConfig | null;
+  /** False until the state of the vault was read; nothing behind the lock is shown before. */
+  ready: boolean;
+  /** 'off': no encryption; 'encrypting' or 'decrypting': a conversion has not finished. */
+  state: VaultStatus['state'];
+  /** Whether the records are encrypted (or being encrypted or decrypted): a passphrase opens them. */
+  encrypted: boolean;
+  /** An app lock of an earlier version (it hid the screen only), until its owner chooses. */
+  legacy: boolean;
   locked: boolean;
-  /** When the lock was last reset, ISO time, or null. */
-  resetAt: string | null;
+  options: LockOptions;
+  /** The conversion running in this tab, if any. */
+  conversion: LockConversion | null;
+  conversionError: string | null;
+  /** Locks this tab, and every other tab of this browser. */
   lock: () => void;
-  /** 'wait': too many wrong tries; seconds says how long until the next one. */
+  /** seconds > 0: too many wrong tries; seconds says how long until the next one. */
   unlock: (passphrase: string) => Promise<{ ok: true } | { ok: false; seconds: number }>;
+  /** With the recovery code: unlocks and sets a new passphrase. False when the code is wrong. */
+  recover: (code: string, newPassphrase: string) => Promise<boolean>;
   secondsToWait: () => number;
-  enable: (passphrase: string, options: LockOptions) => Promise<void>;
+  /** Starts encrypting and returns the recovery code, shown once; convert() then seals the records. */
+  turnOn: (passphrase: string, options: LockOptions) => Promise<string>;
+  /** Runs, or carries on, the conversion that was started. */
+  convert: () => Promise<void>;
+  /** Decrypts every record and turns the lock off. */
+  turnOff: (passphrase: string) => Promise<void>;
+  changePassphrase: (current: string, next: string) => Promise<void>;
+  newRecoveryCode: (passphrase: string) => Promise<string>;
   update: (options: Partial<LockOptions>) => void;
-  /** Turning the lock off or changing it needs the passphrase. */
-  disable: (passphrase: string) => Promise<boolean>;
-  change: (current: string, next: string) => Promise<boolean>;
-  /** "Forgot the passphrase?": removes the lock, keeps every record, and remembers when. */
-  reset: () => void;
+  /** The passphrase of the old lock, typed at this unlock, when it is long enough to reuse. Memory only. */
+  legacyPassphrase: () => string | null;
+  /** Removes the lock of an earlier version: no lock. */
+  dropLegacy: () => void;
+  /** Deletes everything on this device, locked or not; see services.device.eraseAll. The app then opens on Welcome. */
+  erase: (opts?: { leaveLinks?: boolean }) => Promise<void>;
 }
 export const AppLockContext = createContext<AppLockContextValue | null>(null);

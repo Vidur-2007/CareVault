@@ -43,7 +43,7 @@ describe('the privacy page', () => {
     expect(within(unconfirmed).getAllByRole('listitem')).toHaveLength(NOT_CONFIRMED.length);
     expect(screen.queryByText('This page does not exist')).not.toBeInTheDocument();
     // Outside the lock and the navigation: no profile is needed to read it.
-    expect(screen.getByText(/does not encrypt the records/)).toBeInTheDocument();
+    expect(screen.getByText(/Without it, anyone who can use this browser, or copy its files, can read the records/)).toBeInTheDocument();
   });
 
   it('is linked from Welcome, Settings and a shared passport', async () => {

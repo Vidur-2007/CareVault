@@ -83,7 +83,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     title: 'What left the device, and a backup',
     notice: 'Every send is listed with its time and counts, never a medical value.',
-    body: 'Privacy activity lists each time something left this device (Ask, cloud reading, share links) with counts and times, never a medical value. Backup saves everything in one file locked with your passphrase.',
+    body: 'Privacy activity lists each time something left this device (Ask, cloud reading, share links) with counts and times, never a medical value. Backup saves everything in one file locked with your passphrase, and Lock and encrypt (Settings) keeps the records on this device encrypted.',
     go: { to: '/settings/activity', label: 'Open Privacy activity' },
     more: { to: '/settings#backup', label: 'Open Backup' },
   },

@@ -1,8 +1,10 @@
 // Home readings: blood pressure, blood sugar, weight and temperature taken at home, kept in this
-// browser only (localStorage), one list per profile. Not in the records, backups or share links yet.
+// browser only (localStorage), one list per profile. Not in the records or share links; saved in
+// backups (features/backupExtras.ts).
 // Pure: checks what was typed, keeps it, and makes the CSV, JSON and text for the doctor. It never
 // says whether a number is high or low; it only notices a number in a clearly dangerous range, so
-// the screen can show the emergency numbers.
+// the screen can show the emergency numbers. Sealed when the records are encrypted (lib/localStore.ts).
+import * as store from '../../lib/localStore';
 
 export type SugarContext = 'fasting' | 'before_meal' | 'after_meal' | 'random' | 'bedtime';
 export type TempUnit = 'F' | 'C';
@@ -226,7 +228,7 @@ export const byTime = (a: Reading, b: Reading) => Date.parse(a.at) - Date.parse(
 
 export function loadReadings(profileId: string): Reading[] {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(readingsKey(profileId)) ?? '[]');
+    const value: unknown = JSON.parse(store.getItem(readingsKey(profileId)) ?? '[]');
     if (!Array.isArray(value)) return [];
     return value.map(parseReading).filter((r): r is Reading => r !== null).sort(byTime);
   } catch {
@@ -237,8 +239,8 @@ export function loadReadings(profileId: string): Reading[] {
 /** Returns false when the browser would not keep them. */
 export function saveReadings(profileId: string, readings: readonly Reading[]): boolean {
   try {
-    if (readings.length === 0) localStorage.removeItem(readingsKey(profileId));
-    else localStorage.setItem(readingsKey(profileId), JSON.stringify([...readings].sort(byTime)));
+    if (readings.length === 0) store.removeItem(readingsKey(profileId));
+    else store.setItem(readingsKey(profileId), JSON.stringify([...readings].sort(byTime)));
     return true;
   } catch {
     return false;
@@ -249,11 +251,10 @@ export function saveReadings(profileId: string, readings: readonly Reading[]): b
 export function forgetReadings(profileId: string | null) {
   try {
     if (profileId) {
-      localStorage.removeItem(readingsKey(profileId));
+      store.removeItem(readingsKey(profileId));
       return;
     }
-    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((k): k is string => !!k?.startsWith(PREFIX));
-    keys.forEach((k) => localStorage.removeItem(k));
+    store.keysWith(PREFIX).forEach((k) => store.removeItem(k));
   } catch {
     // Storage not available: nothing was kept.
   }
