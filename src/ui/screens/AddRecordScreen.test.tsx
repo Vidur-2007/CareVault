@@ -81,18 +81,19 @@ describe('add a record: saved first, duplicates', () => {
 });
 
 describe('add a record: reading', () => {
-  it('shows the consent panel, and reads with the cloud only after "Send this page"', async () => {
+  // A photo is prepared before it is sent: AddHandwritten.test.tsx. A PDF page is sent as it is.
+  it('shows the consent panel for a PDF, and reads with the cloud only after "Send this page"', async () => {
     const services = createMockServicesV2({ delayMs: 0, fail: () => 'cloud_consent' });
     const read = vi.spyOn(services.reading, 'read');
     renderAdd({ services });
-    await choose(photo('pack.jpg'));
+    await choose(pdf('scan.pdf'));
     expect(await screen.findByRole('heading', { name: 'This page is hard to read on the device. Send this one page to the cloud reader?' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Retake the photo' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retake the photo' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Enter by hand' })).toBeInTheDocument();
     expect(read.mock.calls.map((c) => c[1])).toEqual([{ allowCloud: false }]);
     await userEvent.click(screen.getByRole('button', { name: 'Send this page' }));
     expect(await h1('The details')).toBeInTheDocument();
-    expect(read.mock.calls.map((c) => c[1])).toEqual([{ allowCloud: false }, { allowCloud: true }]);
+    expect(read.mock.calls.map((c) => c[1])).toEqual([{ allowCloud: false }, { allowCloud: true, cloudImage: undefined }]);
     expect(screen.queryByRole('note', { name: /printed English only/ })).toBeNull();
   });
 

@@ -1,7 +1,8 @@
 // Add a record, UI spec 4.4: one flow for the camera and a chosen file. The original is saved first
 // (documents.add), so leaving at any later step keeps it as "Not added yet".
-//   capture → saved (duplicate?) → reading (consent? locked?) → details → check the values →
-//   prescription: save prescription | pack photo: add to the routine? | other: file it → done
+//   capture → saved (duplicate?) → reading (consent: prepare the photo? locked? reader down?) →
+//   details → check the values (or type them beside the photo) → prescription: safety check, save
+//   prescription | pack photo: add to the routine? | other: file it → done
 import { ArrowLeft, CircleCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -11,12 +12,14 @@ import type {
 } from '../../contract/types';
 import { ALLERGY_ADVICE, allergyMatches, allergyWarning, recordedAllergies } from '../../contract/allergy';
 import { holdsMedicines } from '../../contract/documentKinds';
+import { toPassportFindings } from '../../contract/safetyFindings';
 import { describeSchedule, proposeSchedule } from '../../contract/schedule';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { CloudConsentPanel } from '../components/CloudConsentPanel';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Field } from '../components/Field';
+import { FindingsList } from '../components/FindingsList';
 import { Pill } from '../components/Pill';
 import { ScheduleEditor } from '../components/ScheduleEditor';
 import { draftError, draftFrom, EMPTY_DRAFT, scheduleFrom, type ScheduleDraft } from '../components/scheduleDraft';
@@ -38,6 +41,7 @@ import { CheckCounts, CheckValues } from './records/CheckValues';
 import { CaptureStep } from './records/add/CaptureStep';
 import { DetailsStep } from './records/add/DetailsStep';
 import type { DetailsNotice } from './records/add/DetailsStep';
+import { TypeBesidePhoto } from './records/add/TypeBesidePhoto';
 
 type Added = { record: DocumentRecord; duplicate: DuplicateInfo | null };
 type After = 'prescription' | 'pack' | 'file';
@@ -49,6 +53,10 @@ type Step =
   | { name: 'reading'; record: DocumentRecord; cloud: boolean }
   | { name: 'consent'; record: DocumentRecord }
   | { name: 'readError'; record: DocumentRecord; message: string }
+  /** The cloud reader is asleep, out of its allowance, offline or answered wrongly. */
+  | { name: 'readerDown'; record: DocumentRecord; message: string; image?: Blob }
+  /** Typing the medicines beside the photo, after the details. */
+  | { name: 'type'; record: DocumentRecord }
   | { name: 'details'; record: DocumentRecord; notice: DetailsNotice }
   | { name: 'check'; record: DocumentRecord; after: After }
   | { name: 'prescription'; record: DocumentRecord; lines: ExtractedLine[]; checks: ReadonlyMap<number, LineCheck> }
@@ -83,7 +91,23 @@ export function AddRecordScreen() {
   const [retake, setRetake] = useState<DocumentRecord | null>(null);
   const [queue, setQueue] = useState<Added[]>([]);
   const [busy, setBusy] = useState(false);
+  /** Entered by hand: a prescription's medicines are then typed beside the photo. */
+  const [typing, setTyping] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+
+  // A photo to prepare before the cloud reader sees it (the consent step), and the safety check on
+  // a prescription's lines before they are saved (the shared rules, nothing stored).
+  const consentPhotoId = step.name === 'consent' && step.record.mimeType.startsWith('image/') ? step.record.id : null;
+  const consentPhoto = useServiceQuery((s) => s.documents.file(consentPhotoId!), [consentPhotoId], { enabled: !!consentPhotoId });
+  const checkLines = step.name === 'prescription' ? step.lines : null;
+  const safety = useServiceQuery((s) => s.attention.check(pid, checkLines ?? []), [pid, checkLines], { enabled: !!checkLines });
+  const cloudOn = settings.data?.cloudReadingAvailable !== false;
+
+  // Opening the consent step wakes a reader that sleeps when unused, so it is ready by the time the
+  // photo is prepared. Nothing is sent with it.
+  useEffect(() => {
+    if (step.name === 'consent' && cloudOn) void services.reading.warm().catch(() => {});
+  }, [step.name, cloudOn, services]);
 
   // "Retake the photo" from Check the values arrives with ?retake=<earlier record id>.
   const retakeId = params.get('retake');
@@ -130,12 +154,13 @@ export function AddRecordScreen() {
 
   // ---------- steps 2 and 3: saved, then read ----------
 
-  async function read(record: DocumentRecord, allowCloud = false) {
+  async function read(record: DocumentRecord, allowCloud = false, extra: { cloudImage?: Blob; deviceOnly?: boolean } = {}) {
     setStep({ name: 'reading', record, cloud: allowCloud });
+    setTyping(false);
     try {
-      const run = () => services.reading.read(record.id, { allowCloud });
+      const run = () => services.reading.read(record.id, { allowCloud, ...extra });
       let found = allowCloud ? await cloud.run(CLOUD_MESSAGE, run) : await run();
-      if (found.needsCloud && !allowCloud) {
+      if (found.needsCloud && !allowCloud && !extra.deviceOnly) {
         setStep({ name: 'consent', record });
         return;
       }
@@ -152,7 +177,8 @@ export function AddRecordScreen() {
       else if (e.code === 'locked_pdf') {
         setCandidate(null);
         setStep({ name: 'details', record, notice: 'locked' });
-      } else setStep({ name: 'readError', record, message: e.message });
+      } else if (allowCloud || e.readerProblem) setStep({ name: 'readerDown', record, message: e.message, image: extra.cloudImage });
+      else setStep({ name: 'readError', record, message: e.message });
     }
   }
 
@@ -174,6 +200,7 @@ export function AddRecordScreen() {
 
   function startNext(rest: Added[]) {
     setCandidate(null);
+    setTyping(false);
     setQueue(rest.slice(1));
     if (rest.length) afterSaved(rest[0]);
     else setStep({ name: 'capture' });
@@ -211,7 +238,8 @@ export function AddRecordScreen() {
     try {
       const fields = await services.documents.fields(record.id);
       const after = afterFor(record);
-      if (needsCheck(fields)) setStep({ name: 'check', record, after });
+      if (typing && holdsMedicines(record.kind) && !(candidate?.lines.length)) setStep({ name: 'type', record });
+      else if (needsCheck(fields)) setStep({ name: 'check', record, after });
       else goAfter(record, after, fields);
     } catch (err) {
       fail(err);
@@ -275,25 +303,76 @@ export function AddRecordScreen() {
           <ReadingProgress
             what={step.record.mimeType.startsWith('image/') ? 'photo' : 'document'}
             fileName={step.record.title}
-            onManual={() => setStep({ name: 'details', record: step.record, notice: 'manual' })}
+            onManual={() => {
+              setTyping(true);
+              setStep({ name: 'details', record: step.record, notice: 'manual' });
+            }}
           />
         </div>
       );
       break;
-    case 'consent':
+    case 'consent': {
+      const isPhoto = step.record.mimeType.startsWith('image/');
+      const manual = () => {
+        setCandidate(null);
+        setTyping(true);
+        setStep({ name: 'details', record: step.record, notice: 'manual' });
+      };
+      // A photo is never sent as it is: until it is open on this device to be prepared, there is
+      // nothing to send.
+      if (isPhoto && cloudOn && !consentPhoto.data) {
+        body = consentPhoto.error ? (
+          <div className="flex flex-col gap-4">
+            <ErrorPanel title="Could not open the photo" message={consentPhoto.error.message} onRetry={consentPhoto.reload} />
+            <Button variant="secondary" className="self-start" onClick={manual}>Type the values beside the photo</Button>
+          </div>
+        ) : <p role="status" className="text-ink-2">Opening the photo…</p>;
+        break;
+      }
       body = (
         <CloudConsentPanel
           sending={false}
           sendingMessage={CLOUD_MESSAGE}
-          onSend={settings.data?.cloudReadingAvailable === false ? undefined : () => void read(step.record, true)}
-          onRetake={step.record.mimeType.startsWith('image/') ? () => {
+          photo={isPhoto ? consentPhoto.data?.blob : null}
+          onSend={cloudOn ? (image) => void read(step.record, true, { cloudImage: image }) : undefined}
+          onRetake={isPhoto ? () => {
             setRetake(step.record);
             setStep({ name: 'capture' });
           } : undefined}
-          onManual={() => {
-            setCandidate(null);
-            setStep({ name: 'details', record: step.record, notice: 'manual' });
-          }}
+          manualLabel={isPhoto ? 'Type the values beside the photo' : undefined}
+          onManual={manual}
+        />
+      );
+      break;
+    }
+    case 'readerDown': {
+      const manual = () => {
+        setCandidate(null);
+        setTyping(true);
+        setStep({ name: 'details', record: step.record, notice: 'manual' });
+      };
+      title = 'The cloud reader could not read it';
+      body = (
+        <section aria-labelledby="reader-down-title" className="flex max-w-2xl flex-col gap-4">
+          <h2 id="reader-down-title" className="font-sans text-card-sm font-semibold">Nothing was read by the cloud reader</h2>
+          <p role="alert" className="text-ink">{step.message}</p>
+          <p className="text-ink-2">The photo is saved on this device. {ENGLISH_READER.reading}</p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            {step.image && <Button onClick={() => void read(step.record, true, { cloudImage: step.image })}>Send the same image again</Button>}
+            <Button variant="secondary" onClick={() => void read(step.record, false, { deviceOnly: true })}>Use what this device read</Button>
+            <Button variant="secondary" onClick={manual}>Type the values beside the photo</Button>
+          </div>
+        </section>
+      );
+      break;
+    }
+    case 'type':
+      title = 'Type the medicines';
+      body = (
+        <TypeBesidePhoto
+          record={step.record}
+          onDone={(lines) => setStep({ name: 'prescription', record: step.record, lines, checks: new Map() })}
+          onNone={() => setStep({ name: 'file', record: step.record })}
         />
       );
       break;
@@ -301,7 +380,10 @@ export function AddRecordScreen() {
       body = (
         <div className="flex flex-col gap-4">
           <ErrorPanel title="It is saved, but it could not be read" message={step.message} onRetry={() => void read(step.record)} />
-          <Button variant="secondary" className="self-start" onClick={() => setStep({ name: 'details', record: step.record, notice: 'manual' })}>
+          <Button variant="secondary" className="self-start" onClick={() => {
+            setTyping(true);
+            setStep({ name: 'details', record: step.record, notice: 'manual' });
+          }}>
             Enter by hand
           </Button>
         </div>
@@ -374,24 +456,37 @@ export function AddRecordScreen() {
       body = history.error ? (
         <ErrorPanel title="Could not check previous prescriptions" message={history.error.message} onRetry={history.reload} />
       ) : (
-        <PrescriptionEnding
-          discharge={step.record.kind === 'discharge_summary'}
-          lines={step.lines}
-          checks={step.checks}
-          visit={visit}
-          busy={busy || history.loading}
-          onSave={async (lines, current) => {
-            setBusy(true);
-            try {
-              const result = await savePrescription(services, step.record, lines, current, visit);
-              setStep({ name: 'done', ...result, checks: step.checks });
-            } catch (err) {
-              fail(err);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        />
+        <div className="flex flex-col gap-6">
+          <section aria-labelledby="safety-title" className="max-w-2xl">
+            <h2 id="safety-title" className="font-sans text-card-sm font-semibold">Safety check on these medicines</h2>
+            <p className="mt-1 text-secondary text-ink-2">
+              Fixed rules, with their source, checked against {self ? 'your' : `${they.possessive}`} recorded allergies and the medicine list. Nothing is saved yet.
+            </p>
+            {safety.error ? (
+              <ErrorPanel className="mt-3" title="Could not run the safety check" message={safety.error.message} onRetry={safety.reload} />
+            ) : safety.data ? (
+              <FindingsList className="mt-3" findings={toPassportFindings(safety.data)} label="Safety check on these medicines" />
+            ) : <p role="status" className="mt-3 text-ink-2">Checking…</p>}
+          </section>
+          <PrescriptionEnding
+            discharge={step.record.kind === 'discharge_summary'}
+            lines={step.lines}
+            checks={step.checks}
+            visit={visit}
+            busy={busy || history.loading}
+            onSave={async (lines, current) => {
+              setBusy(true);
+              try {
+                const result = await savePrescription(services, step.record, lines, current, visit);
+                setStep({ name: 'done', ...result, checks: step.checks });
+              } catch (err) {
+                fail(err);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+        </div>
       );
       break;
     }

@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HANDWRITING_REASONS as H, needsOwnAnswer } from '../../../contract/review';
 import { ServiceError } from '../../../contract/types';
-import { candidateFromCloud } from '../../reading/cloud';
+import { candidateFromCloud, type CloudCandidate } from '../../reading/cloud';
 import { buildEvidence, toExtractedLines } from '../rules/verify';
 import { closeMatches, exactStrength, inMedicineList, parsedFromHandwriting } from './handwriting';
 import { parsedFromCloud, readFile, type ReadingDepsV2 } from './read';
@@ -26,7 +26,7 @@ let n = 0;
 const ctx = { now: '2026-11-14T10:00:00+05:30', newId: () => `ev-${(n += 1)}` };
 function evidenceFor(lines: unknown[]) {
   const parsed = parsedFromCloud(candidateFromCloud(answer(lines)));
-  const fields = buildEvidence({ profileId: 'p', documentId: 'd', source: 'cloud', parsed, ocrLines: [] }, ctx);
+  const fields = buildEvidence({ profileId: 'p', documentId: 'd', source: 'cloud', parsed, ocrLines: [], patientNameRead: null, patientMatch: 'not_found' }, ctx);
   return { parsed, fields, lines: toExtractedLines(parsed), of: (lineIndex: number, field: string) => fields.find((e) => e.lineIndex === lineIndex && e.field === field)! };
 }
 
@@ -122,7 +122,7 @@ describe('a handwritten prescription', () => {
 describe('reading a photo for the handwriting reader', () => {
   const photo = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2])], { type: 'image/jpeg' });
   const prepared = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 9, 9])], { type: 'image/jpeg' });
-  const deps = (cloud = vi.fn(async () => candidateFromCloud(answer([line()])))): ReadingDepsV2 & { cloud: typeof cloud } => ({
+  const deps = (cloud = vi.fn<(image: Blob, page?: number) => Promise<CloudCandidate>>(async () => candidateFromCloud(answer([line()])))): ReadingDepsV2 & { cloud: typeof cloud } => ({
     pdfPages: async () => ({ pageCount: 1, pages: [''] }),
     renderPdfPage: async () => photo,
     // The device reads nothing of handwriting.
