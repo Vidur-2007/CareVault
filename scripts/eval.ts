@@ -39,7 +39,8 @@ const dirty = git('status --porcelain -- src scripts').length > 0;
 const date = new Date().toLocaleDateString('en-CA');
 
 const f = (x: Rate) => `${x.pct ?? '-'}% (${x.n}/${x.of})`;
-const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+// A Markdown table cell: backslashes first, so a "\|" in the text cannot end the cell.
+const cell = (s: string) => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\n/g, ' ');
 
 if (setArg === 'documents') {
   const t0 = performance.now();

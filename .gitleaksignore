@@ -1,0 +1,3 @@
+# Findings that are not secrets, by gitleaks fingerprint (commit:file:rule:line). Each says why.
+# RFC 8291 section 5's published example authentication secret, in the test that checks the Web Push encryption against it.
+ed754d1f3fe2ce18680e2a9452abf31a91ad9c80:server/push.test.ts:generic-api-key:47
