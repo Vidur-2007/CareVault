@@ -9,7 +9,9 @@ import { AgentMap } from './AgentMap';
 import type { AgentId } from './agents';
 import { Measured } from './Measured';
 import { TryIt } from './TryIt';
-import { runDemo, type DemoStatus, type Setup } from './demo';
+import { runDemo, serverInput, type DemoStatus, type Setup } from './demo';
+import { ServerNow } from './ServerNow';
+import { useServerFeatures } from '../../lib/serverFeatures';
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -23,8 +25,14 @@ function Section({ id, title, children }: { id: string; title: string; children:
 export function AgentsScreen() {
   useDocumentTitle('How CareVault works');
   const [asked, setAsked] = useState<string | null>(null);
-  const [setup, setSetup] = useState<Setup>('ai-on');
-  const run = useMemo(() => (asked ? runDemo(asked, setup) : null), [asked, setup]);
+  const server = useServerFeatures();
+  const features = server.kind === 'up' ? server.features : null;
+  const live = useMemo(() => (features ? serverInput(features) : null), [features]);
+  const [picked, setPicked] = useState<Setup | null>(null);
+  // Until a setup is picked, the demo follows this server's real answer, once it has one.
+  const setup: Setup = picked ?? (live ? 'this-server' : 'ai-on');
+  const choose = (s: Setup) => setPicked(s);
+  const run = useMemo(() => (asked ? runDemo(asked, setup, live) : null), [asked, setup, live]);
   const status = useMemo(() => (run ? Object.fromEntries(run.steps.map((s) => [s.agent, s.status])) as Partial<Record<AgentId, DemoStatus>> : undefined), [run]);
 
   return (
@@ -42,6 +50,7 @@ export function AgentsScreen() {
           </p>
           <nav aria-label="On this page">
             <ul className="flex flex-wrap gap-x-5 gap-y-1">
+              <li><a href="#server" className="inline-flex min-h-11 items-center font-semibold text-teal underline underline-offset-4">This server now</a></li>
               <li><a href="#map" className="inline-flex min-h-11 items-center font-semibold text-teal underline underline-offset-4">The map</a></li>
               <li><a href="#try" className="inline-flex min-h-11 items-center font-semibold text-teal underline underline-offset-4">Try it</a></li>
               <li><a href="#measured" className="inline-flex min-h-11 items-center font-semibold text-teal underline underline-offset-4">Measured</a></li>
@@ -49,13 +58,19 @@ export function AgentsScreen() {
           </nav>
         </header>
 
+        <Section id="server" title="This server now">
+          <div className="rounded-card-sm border border-line bg-surface px-4 py-5 shadow-card md:rounded-card md:px-6">
+            <ServerNow state={server} />
+          </div>
+        </Section>
+
         <Section id="map" title="The map">
           <AgentMap status={status} />
         </Section>
 
         <Section id="try" title="Try it">
           <div className="rounded-card-sm border border-line bg-surface px-4 py-5 shadow-card md:rounded-card md:px-6">
-            <TryIt run={run} setup={setup} onSetup={setSetup} onRun={(q) => setAsked(q.trim())} />
+            <TryIt run={run} setup={setup} onSetup={choose} hasLive={live !== null} onRun={(q) => setAsked(q.trim())} />
           </div>
           {run && <p className="mt-3 text-secondary text-ink-3">The steps of “Asking a question” on the map above now show how far this question went.</p>}
         </Section>

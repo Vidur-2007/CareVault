@@ -20,3 +20,24 @@ URL.revokeObjectURL = () => {};
 beforeEach(() => {
   sessionStorage.setItem('cv.session', 'open');
 });
+
+// One clock: every screen uses the device's date, and the sample's dates are moved to the day it
+// is loaded. UI tests run on the sample's own calendar: each test starts at 10:00 on the device on
+// 14 Nov 2026, so what they expect never depends on the day they run. The clock still runs at real
+// speed from there (an offset, not a frozen time), so timers, waits and measured times are as before.
+export const TEST_NOW = new Date(2026, 10, 14, 10, 0, 0);
+const RealDate = Date;
+let offset = 0;
+class TestDate extends RealDate {
+  constructor(...args: unknown[]) {
+    if (args.length === 0) super(RealDate.now() + offset);
+    else super(...(args as [string | number | Date]));
+  }
+  static now() {
+    return RealDate.now() + offset;
+  }
+}
+globalThis.Date = TestDate as DateConstructor;
+beforeEach(() => {
+  offset = TEST_NOW.getTime() - RealDate.now();
+});

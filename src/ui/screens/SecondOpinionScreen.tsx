@@ -22,6 +22,8 @@ import { KIND_LABEL } from '../lib/labels';
 import { owned, uncheckedNote } from '../lib/records';
 import { howTaken } from './passport/passportText';
 import { buildSeries, changeText, formatResult } from './results/resultsText';
+import { FindingsList } from '../components/FindingsList';
+import { allergiesText, passportFindings } from '../../contract/safetyFindings';
 
 function Block({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -156,7 +158,7 @@ export function SecondOpinionScreen() {
         <Block id="so-essentials" title="Essentials">
           <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-[10rem_minmax(0,1fr)]">
             <dt className="font-semibold text-ink">Allergies</dt>
-            <dd>{passport.allergies.state === 'listed' ? passport.allergies.items.join('; ') : passport.allergies.state === 'none_known' ? 'No known allergies' : 'Not recorded'}</dd>
+            <dd>{allergiesText(passport.allergies)}</dd>
             <dt className="font-semibold text-ink">Conditions</dt>
             <dd>{passport.conditions.length ? passport.conditions.join(', ') : 'None recorded'}</dd>
             <dt className="font-semibold text-ink">Procedures</dt>
@@ -164,6 +166,10 @@ export function SecondOpinionScreen() {
             <dt className="font-semibold text-ink">Blood group</dt>
             <dd>{p.bloodGroup || 'Not recorded'}</dd>
           </dl>
+        </Block>
+
+        <Block id="so-findings" title="Safety findings">
+          <FindingsList findings={passportFindings(passport)} />
         </Block>
 
         <Block id="so-medicines" title="Medicines now">

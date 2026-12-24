@@ -52,7 +52,7 @@ an old hashed file from the previous deploy, gets a 404, never the app page; onl
 (`/`, `/passport`, `/share/<id>`, which have no file extension) get `index.html`.
 
 On the free plan the site sleeps when nobody uses it, and the first visit after that takes about a
-minute, unless the keep-alive below is on.
+minute. Nothing keeps it awake (see "The site sleeps" below).
 
 ### Share links that last
 
@@ -84,9 +84,12 @@ ten minutes, without a restart.
 The server stores only the encrypted passport, its expiry, a hash of the revoke token, whether it
 opens once and when it was first opened (the time only, never who or from where); the
 key stays in the link, after the `#`, on the phone. A free Supabase project is paused after a
-week with no requests: open the site, or restore the project from Supabase's dashboard.
+week with no requests. The reminder sender (part 6) queries it every minute, which keeps it active;
+without the sender, open the site now and then, or restore the project from Supabase's dashboard.
 
-Expired links are deleted by the server itself: when a link is made, and every ten minutes or so with share requests and the keep-alive health check. Nothing needs scheduling in Supabase. Optional, for a quicker delete on a large table: `create index if not exists shares_expires_at_idx on shares (expires_at);`
+Expired links no longer open. They are deleted every minute by the reminder sender (part 6), and
+otherwise by the server itself when a link is made and every ten minutes or so with share requests.
+Nothing needs scheduling in Supabase. Optional, for a quicker delete on a large table: `create index if not exists shares_expires_at_idx on shares (expires_at);`
 
 These work without any settings: reading photos and PDFs on the device, Ask with its rules and
 library, the passport, visits and sharing. Cloud reading and the AI assistant are off until they
@@ -100,8 +103,10 @@ secret, typed in the service's **Environment** tab: `ASK_MODEL_KEY`, the key fro
 after deploying the model (part 2 below). Then `/api/health` shows `"assistant":true`.
 
 - **Cost:** every question can wake the model on Modal. It scales to zero 5 minutes after the last
-  question and runs at most one GPU. Each visitor may ask 30 questions an hour, and everyone
-  together 300 a day (`EXTRACT_PER_HOUR`, `EXTRACT_PER_DAY`). Only the site's own pages may ask.
+  question and runs at most one GPU. Each visitor may ask 30 questions an hour and 100 a day,
+  each browser 20 an hour and 60 a day, and everyone together 300 a day (`AI_PER_DAY`). Only the
+  site's own pages may ask. Run the `usage_counts` part of `server/schema.sql` in Supabase once,
+  so these counts survive Render restarting; until then they start again after each restart.
 - **Waiting:** the first question after the model has been idle takes about 20 seconds (a few minutes right after a deploy) while its
   GPU starts. Opening Ask with AI on wakes it while the question is typed, and after 8 seconds the
   answer says "The AI assistant is starting up". The next answers take a few seconds.
@@ -112,14 +117,13 @@ after deploying the model (part 2 below). Then `/api/health` shows `"assistant":
   offer then asks for the code once, and the server keeps that browser signed in for 12 hours. A
   gateway that signs visitors in and adds `EXTRACT_ACCESS_CODE` works too (see the README).
 
-### Keeping the site awake
+### The site sleeps
 
-The free plan sleeps after 15 minutes without visitors. `.github/workflows/keepalive.yml` visits
-`/api/health` every 10 minutes, at the address in the repository variable `CAREVAULT_URL`
-(GitHub → the repository → Settings → Secrets and variables → Actions → Variables). That is free on
-a public repository, and one always-awake service fits within Render's 750 free hours a month.
-GitHub sometimes starts scheduled runs late; if the site did fall asleep, the app shows "The server
-is starting up. Please wait a minute or two" until it answers.
+The free plan sleeps after 15 minutes without visitors, and nothing pings it to keep it awake (the
+old keep-alive workflow is gone). The first visit after that waits about a minute, and the app shows
+"The server is starting up. Please wait a minute or two" until it answers. Dose reminders do not
+need it awake: they are sent from Modal (part 6). The repository variable `CAREVAULT_URL` that the
+keep-alive used can be deleted.
 
 ## 2. The open model for Ask, on Modal
 
@@ -269,11 +273,141 @@ improve Google's products. So with `ASK_PROVIDER=qwen`, Gemini gets only general
 names, ids and numbers masked, and no records:
 
 - Questions about records stay on the open model (`ASK_PROVIDER=qwen`).
-- **Cloud reading** (`POST /api/extract`, sending a photo of a hard-to-read page) also uses
-  `GEMINI_*`, but stays off unless `CLOUD_READING=gemini` is set; `render.yaml` sets
-  `CLOUD_READING=off`. Turn it on only with a paid Gemini key, whose content is not used that way.
+- **Cloud reading** (`POST /api/extract`, sending a photo of a hard-to-read page) can use
+  `GEMINI_*` with `CLOUD_READING=gemini`, but not on the free tier, whose terms say not to send
+  personal information. Use the open handwriting reader on Modal instead (section 5);
+  `render.yaml` sets `CLOUD_READING=off` until it is deployed.
 - Without `ASK_PROVIDER` (local development with only `GEMINI_*`), Gemini answers record
   questions too and cloud reading is on, as before; `CLOUD_READING=off` turns reading off there.
+
+## 5. Handwriting reader, on Modal
+
+A handwritten prescription is read by **Qwen3-VL-8B-Instruct** (Apache-2.0), served with vLLM on
+one L4 GPU by `deploy/modal/read_vision.py`. The device's own reader reads printed English only.
+
+**What the family sees.** When a photo is hard to read, the app asks first. The person crops the
+photo to the medicines and covers the name, phone number and address with black boxes. They then
+see the exact image that will be sent and tick that they agree. Only that copy is sent: cropped,
+covered, at most 1600 px, and saved again as a JPEG with no camera details. A PDF page is sent as
+it is, so photograph a handwritten prescription instead.
+
+**What comes back.** Each line comes back as strict JSON: raw text, name, strength, form, dose
+pattern and duration, each with an "unsure" mark. vLLM is held to the schema while it writes, and
+the server checks the reply again; a reply that does not match is refused whole. On the device:
+
+- Every value must be checked against the photo.
+- A value the reader could not read shows as a blank, "Could not read".
+- Similar names, decimal points, and mg against mcg are always asked about.
+- Close matches from the device's medicine list are offered but never applied.
+
+Text in the photo is only transcribed: an instruction written on the paper has no effect, because
+nothing the reader says can confirm a value. After the lines are checked, the shared safety rules
+run on them (allergies first), and then the usual review step.
+
+**When the reader is down.** If the reader is asleep (it scales to zero), out of credit, offline or
+answers wrongly, the app says so. It then offers the same image again, what the device read, or
+typing the medicines beside the photo.
+
+**Privacy on the server.**
+- CareVault's server forwards the image once and keeps nothing.
+- vLLM runs with request logging, the uvicorn access log and its multimodal cache all off, and
+  with prefix caching off.
+- Neither the server nor the reader logs the image or the text.
+- A secret key (`VLLM_API_KEY`) is required on every path.
+- The server allows 6 MB a request, 150 seconds a read, 2400 tokens of output and 20 lines.
+
+### Deploying it
+
+With Modal set up as in section 2:
+
+```sh
+deploy/modal/deploy.sh read
+```
+
+This creates the Modal secret `carevault-read-key` (`VLLM_API_KEY`, a random key), writes the
+same key to `.env` as `READ_MODEL_KEY` without printing it, and deploys the app `carevault-read`.
+The first start downloads about 17 GB of weights into the volume `carevault-read-weights`, which
+takes several minutes. Wake it before the first real use:
+`curl -H "Authorization: Bearer $READ_MODEL_KEY" https://<workspace>--carevault-read-serve.modal.run/v1/models`.
+
+Settings (in `.env` locally; in Render's **Environment** tab for the site):
+
+| Key | Value |
+| --- | --- |
+| `CLOUD_READING` | `modal` |
+| `READ_MODEL_URL` | `https://<workspace>--carevault-read-serve.modal.run/v1` (printed by the deploy) |
+| `READ_MODEL_KEY` | the key in `.env` (secret on Render) |
+| `READ_MODEL_NAME` | `carevault-read` (already in `render.yaml`) |
+| `READ_MODEL_TIMEOUT_MS` | optional, default `150000` |
+
+The AI access settings in section 1 (`AI_PUBLIC` or `AI_ACCESS_CODE`, and `EXTRACT_PER_HOUR`,
+`EXTRACT_PER_DAY`) apply to reading too. `/api/health` then shows `"cloudReading":true,
+"cloudReader":"modal"`.
+
+**Turning it off:** set `CLOUD_READING=off` (the app then offers typing beside the photo). To stop
+the GPU as well, run `modal app stop carevault-read`.
+
+### Cost
+
+An L4 on Modal costs $0.000206 a second (about $0.74 an hour). A page takes roughly 15–40
+seconds of GPU time, so about $0.003–0.008 a page. On top of that:
+
+- A cold start costs about $0.02.
+- After each use the container stays up for 5 minutes (`scaledown_window=300`), about $0.06.
+
+So one family session costs about $0.08–0.10. These are estimates from the price list; no real
+page has been timed yet. Check Modal's pricing page for the current monthly free credit. To bound
+the spend, there is one container at most (`max_containers=1`), and the per-caller and daily
+limits apply.
+
+### Measuring it
+
+`npx tsx --env-file=.env scripts/eval-handwriting.ts <folder>` reads a folder of labelled photos.
+It reports medicine-name accuracy, strength accuracy, and how many wrong values were not marked
+unsure. The label format is in `scripts/eval-handwriting.example.json`. Use invented
+prescriptions only, or photos with the patient's details already covered, because the photos are
+sent to the reader. No accuracy has been measured yet, and neither model card claims
+handwriting: measure it before relying on it.
+
+## 6. Dose reminders by push, on Modal
+
+Reminders come while CareVault is closed only when this is set up; until then the app reminds while
+it is open, as before. Render sleeps, so the sender runs on Modal: `deploy/modal/push_cron.py` runs
+`server/pushRun.ts` once a minute. It reads the devices from Supabase, sends each reminder that is
+due once, deletes ended subscriptions, old days and expired share links, and prints counts only.
+
+**What is stored** (Supabase, `push_devices` and `push_marks`): a hash of a random device id, the
+push subscription (the browser push service's address and two keys), the time zone, the reminder
+times (meal time, clock time, weekdays) and, per day, the times sent or logged. Never a name, a
+medicine or a record. Every reminder says "A dose is due. Open CareVault to see which."
+
+1. In Supabase's **SQL Editor**, run the push part of `server/schema.sql` (the three `push_` tables).
+2. Make the keys, in the project folder: `npx tsx scripts/push-keys.ts mailto:you@example.org`
+   (or an `https://` address of the site). It writes `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and
+   `VAPID_SUBJECT` to `.env` and prints only the public key. Run it once: new keys end every
+   subscription, and each device then has to turn reminders on again.
+3. Deploy the sender, with `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` also in `.env`:
+   `deploy/modal/deploy.sh push`. It makes the Modal secret `carevault-push` from those five lines
+   of `.env`, without printing them, and deploys the schedule. Check in Modal's dashboard
+   (**Apps → carevault-push**) that a run starts every minute and logs `Devices 0, sent 0, ended 0, failed 0.`
+4. On Render, set `VAPID_PUBLIC_KEY` to the printed public key. The private key never goes to
+   Render. Then `/api/health` shows `"push":true` and Settings offers reminders while closed.
+   It says `true` only while the sender has run in the last ten minutes (`push_sender`).
+5. Do the phone checks in `docs/push-manual-checks.md`.
+
+**Cost.** Each run is a CPU container of 0.125 core and 256 MiB that lives a few seconds and does
+not wait idle between runs (`scaledown_window=2`). At Modal's function prices ($0.0000131 per
+core-second and $0.00000222 per GiB-second, checked December 2026), 43,200 runs a month of about 5
+seconds each come to about $0.40 of the $30 monthly free credit. Check the month's usage in Modal's
+dashboard after a few days; to stop it, `modal app stop carevault-push`.
+
+**Limits.** A reminder can come late or not at all: phones hold back messages to save battery,
+a push service or Supabase can be down, and Modal may start a scheduled run late. A reminder more
+than 30 minutes late is not sent, and a failed send is not tried again, so a time is never sent
+twice. When the sender stops (Modal's credit used up, a failed deploy), the server stops offering
+push within ten minutes, and devices that have it on remind by themselves again while CareVault is
+open. Before each such reminder the app claims the time on the server, so a sender that starts
+again does not send it a second time.
 
 ## What protects the records
 

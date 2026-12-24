@@ -34,6 +34,19 @@ export const COMPARE_REASONS = {
 } as const;
 
 /**
+ * Reasons on a value read from handwriting (the handwriting reader, CLOUD_READING=modal). The last
+ * three are always given on a handwritten name, strength and unit, so each is asked on its own.
+ */
+export const HANDWRITING_REASONS = {
+  couldNotRead: 'Could not read.',
+  unsure: 'The reader was not sure of this. Compare it with the photo letter by letter.',
+  notInList: 'This name is not in this device’s medicine list. Check it with the pharmacist or the prescriber.',
+  similarNames: 'Handwritten medicine names can look alike. Check every letter against the photo.',
+  decimal: 'Check the decimal point: 0.5 and 5, or 2.5 and 25, are easy to mix up in handwriting.',
+  mgMcg: 'Check mg against mcg: one is a thousand times the other.',
+} as const;
+
+/**
  * The value needs an answer of its own: nothing could be read, or something about it is doubtful.
  * The others are answered together, by comparing the whole line with the paper.
  */

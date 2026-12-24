@@ -10,9 +10,9 @@ import { useServices, useToast } from '../../hooks/useContexts';
 import { useServiceQuery } from '../../hooks/useServiceQuery';
 import { downloadBlob } from '../../lib/download';
 import { formatLocalDateTime } from '../../lib/format';
+import { BACKUP_PASSPHRASE_MIN as MIN, BACKUP_PASSPHRASE_TOO_SHORT } from '../../../contract/types';
+import { collectExtras } from '../../features/backupExtras';
 import { RestoreForm } from './RestoreForm';
-
-const MIN = 8;
 
 export function BackupSection({ today }: { today: string }) {
   const services = useServices();
@@ -28,7 +28,7 @@ export function BackupSection({ today }: { today: string }) {
   const doExport = async (e: FormEvent) => {
     e.preventDefault();
     const errors: typeof exportErrors = {};
-    if (pass.length < MIN) errors.pass = `Please use at least ${MIN} characters. A short sentence is easy to remember.`;
+    if (pass.length < MIN) errors.pass = BACKUP_PASSPHRASE_TOO_SHORT;
     else if (pass !== again) errors.again = 'The two passphrases do not match.';
     setExportErrors(errors);
     if (errors.pass || errors.again) {
@@ -37,7 +37,8 @@ export function BackupSection({ today }: { today: string }) {
     }
     setExporting(true);
     try {
-      const blob = await services.backup.export(pass);
+      // The home readings and handover notes kept in this browser go in the same encrypted file.
+      const blob = await services.backup.export(pass, collectExtras());
       downloadBlob(blob, `carevault-backup-${today}.cvbackup`);
       toast.show({ message: 'Backup saved. Keep the passphrase somewhere safe: without it the backup cannot be opened.', tone: 'success', durationMs: 8000 });
       setPass('');
@@ -54,7 +55,7 @@ export function BackupSection({ today }: { today: string }) {
       <h2 id="backup-title" className="font-sans text-card-sm font-semibold md:text-card">
         Backup
       </h2>
-      <p className="mt-2 text-ink-2">One encrypted file to keep elsewhere, opened only with its passphrase.</p>
+      <p className="mt-2 text-ink-2">One encrypted file to keep elsewhere, opened only with its passphrase. It holds every person&rsquo;s records and photos, and the home readings and handover notes kept in this browser.</p>
       {settings.data && (
         <p className="mt-2 font-semibold text-ink">
           {settings.data.lastBackupAt ? `Last backup: ${formatLocalDateTime(settings.data.lastBackupAt)}` : 'No backup yet.'}
@@ -71,7 +72,7 @@ export function BackupSection({ today }: { today: string }) {
             label="Passphrase"
             type="password"
             autoComplete="new-password"
-            hint={`At least ${MIN} characters.`}
+            hint={`At least ${MIN} characters. A backup made earlier with a shorter one still opens.`}
             value={pass}
             onChange={(e) => setPass(e.target.value)}
             error={exportErrors.pass}

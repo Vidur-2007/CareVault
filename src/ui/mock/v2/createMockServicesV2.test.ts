@@ -1,5 +1,7 @@
+// The device clock starts on the sample's own calendar (14 Nov 2026), as in the UI tests.
+import '../../test/configureTesting';
 import v1MockBackup from './fixtures/v1-mock-backup.json';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { expected, IDS, SAMPLE_TODAY } from '../../../contract/fixtures/sampleCase';
 import type { CareVaultServices } from '../../../contract/services';
 import type * as T from '../../../contract/types';
@@ -459,7 +461,7 @@ describe('mock services v2: documents, snapshots and sharing', () => {
     expect(await s.sharing.preview(plain.id, plain.url.split('#')[1])).toMatchObject({ kind: 'passport', shared: { id: a.id } });
   });
 
-  it('todayFor: sample profiles stay on the sample date, others use the device date', async () => {
+  it('todayFor: every profile uses the device date, the sample profiles too', async () => {
     const s = make();
     const created = await s.profiles.create({
       name: 'Meera Nair', relation: 'Myself', birthYear: 1990, caregiverName: '', caregiverRelation: '', emergencyContact: null,
@@ -468,7 +470,8 @@ describe('mock services v2: documents, snapshots and sharing', () => {
     expect(p.preparedOn).toBe(deviceToday());
     expect(p.preparedBy).toBe('Meera Nair');
     expect(p.allergies.state).toBe('not_recorded');
-    expect((await s.passport.live(IDS.ramesh)).preparedOn).toBe(SAMPLE_TODAY);
+    expect((await s.passport.live(IDS.ramesh)).preparedOn).toBe(deviceToday());
+    expect(deviceToday()).toBe(SAMPLE_TODAY);
     expect(await s.visits.next(created.id)).toBeNull();
   });
 });
@@ -537,6 +540,23 @@ describe('mock services v2: Gmail and backup', () => {
     expect(history.filter((e) => e.type === 'migrated')).toHaveLength(routine.length);
     if (routine.some((m) => m.legacyReviewPending)) {
       expect((await s.attention.list(profile.id)).map((a) => a.kind)).toContain('legacy_routine_review');
+    }
+  });
+});
+
+describe('mock services v2: one clock', () => {
+  it('seeds the sample on the device’s day, with the dates printed on its papers kept', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 24, 10, 0, 0));
+    try {
+      const s = make();
+      expect((await s.visits.next(IDS.ramesh))!.at).toBe('2026-12-28T10:30:00+05:30');
+      expect((await s.passport.live(IDS.ramesh)).preparedOn).toBe('2026-12-24');
+      const lipid = (await s.documents.list(IDS.ramesh)).find((d) => d.id === IDS.documents.lipidProfile)!;
+      expect(lipid.clinicalDate).toBe('2026-11-12');
+      expect(lipid.addedAt).toBe('2026-12-22T18:20:00+05:30');
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

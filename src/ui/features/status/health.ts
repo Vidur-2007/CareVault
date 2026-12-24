@@ -3,23 +3,9 @@
 // model's family name are read from the reply; anything else in it is dropped, so nothing secret
 // can reach the screen. The last few checks are kept in memory for this tab only.
 
-export interface ServerFeatures {
-  /** Share links can be stored. */
-  shareStore: boolean;
-  /** Links that open only once. */
-  shareOpenOnce: boolean;
-  /** A photo can be read by a cloud model, when the family turns it on. */
-  cloudReading: boolean;
-  /** Record questions can go to the private model. */
-  assistant: boolean;
-  assistantModel: 'qwen' | 'gemini' | null;
-  /** A second copy of the private model answers when the first fails or times out. */
-  assistantBackup: boolean;
-  /** General questions, with no records, go to Gemini. */
-  general: boolean;
-  /** The site asks for its AI access code, and this browser has not given it yet. */
-  aiSignInNeeded: boolean;
-}
+import { readFeatures, type ServerFeatures } from '../../lib/serverFeatures';
+
+export { readFeatures, type ServerFeatures };
 
 export type ServerCheck =
   /** The server answered with what it can do. */
@@ -43,25 +29,6 @@ export const clock = {
   elapsed: (): number => performance.now(),
   wall: (): number => Date.now(),
 };
-
-const bool = (v: unknown) => v === true;
-
-/** Reads only the known yes-or-no fields. */
-export function readFeatures(body: unknown): ServerFeatures | null {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
-  const b = body as Record<string, unknown>;
-  if (b.ok !== true) return null;
-  return {
-    shareStore: bool(b.shareStore),
-    shareOpenOnce: bool(b.shareOpenOnce),
-    cloudReading: bool(b.cloudReading),
-    assistant: bool(b.assistant),
-    assistantModel: b.assistantModel === 'qwen' || b.assistantModel === 'gemini' ? b.assistantModel : null,
-    assistantBackup: bool(b.assistantBackup),
-    general: bool(b.general),
-    aiSignInNeeded: bool(b.aiSignIn) && !bool(b.aiSignedIn),
-  };
-}
 
 const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 

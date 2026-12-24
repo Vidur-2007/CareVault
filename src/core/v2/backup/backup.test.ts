@@ -2,14 +2,14 @@
 // Node's Blob survives IndexedDB's structured clone; jsdom's does not.
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { IDS, sampleCase } from '../../../contract/fixtures/sampleCase';
+import { IDS, SAMPLE_TODAY, sampleCase } from '../../../contract/fixtures/sampleCase';
 import { IDS as V1_IDS, sampleDocuments as v1Documents, sampleMedicines as v1Medicines } from '../db/v1SampleCase';
 import type { ServiceError } from '../../../contract/types';
 import { createChangeNotifier } from '../../db/events';
 import { createReposV2, type ReposV2 } from '../db/repos';
 import { CareVaultDbV2, TABLE_NAMES_V2 } from '../db/schema';
 import { loadSampleProfiles } from '../db/seed';
-import { BACKUP_MIME_TYPE, exportBackupV2, importBackupV2, MAX_PBKDF2_ITERATIONS, payloadToV2, PBKDF2_ITERATIONS } from './backup';
+import { BACKUP_MIME_TYPE, exportBackupV2, importBackupV2, MAX_PBKDF2_ITERATIONS, payloadToV2, PBKDF2_ITERATIONS, sealBackupV2 } from './backup';
 import { findBrokenReference } from './shape';
 
 const FAST = { iterations: 1000 };
@@ -32,9 +32,11 @@ afterEach(async () => {
 /** Every table and file, for comparing two databases. */
 async function dump(repos: ReposV2) {
   const tables: Record<string, unknown[]> = {};
-  for (const table of repos.db.tables) {
-    if (table.name === 'files') continue;
-    tables[table.name] = (await table.toArray()).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  // As put: sealed rows differ on every write (a fresh IV), so they are opened first.
+  const all = await repos.snapshot();
+  for (const name of TABLE_NAMES_V2) {
+    if (name === 'files') continue;
+    tables[name] = all[name].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
   }
   const files = await Promise.all(
     (await repos.files.all()).map(async (f) => [f.id, f.blob.type, await f.blob.text()]),
@@ -44,7 +46,7 @@ async function dump(repos: ReposV2) {
 
 async function populated(): Promise<ReposV2> {
   const repos = freshV2();
-  await loadSampleProfiles(repos);
+  await loadSampleProfiles(repos, SAMPLE_TODAY);
   await repos.files.put(IDS.documents.ecg, new Blob(['%PDF-1.4 ecg'], { type: 'application/pdf' }));
   await repos.fieldEvidence.put({
     id: 'f1', profileId: IDS.ramesh, documentId: IDS.documents.lipidProfile, field: 'document_date', lineIndex: null,
@@ -90,10 +92,10 @@ describe('backup v2', () => {
     await source.files.put(IDS.documents.hba1c, new Blob(['<script>steal()</script>'], { type: 'text/html' }));
     await source.files.put(IDS.documents.lipidProfile, new Blob(['<svg onload="steal()"/>'], { type: 'image/svg+xml' }));
     await source.files.put(IDS.documents.ecg, new Blob(['%PDF-1.4 ecg'], { type: 'text/html' }));
-    const backup = await exportBackupV2(source, 'pw', FAST);
+    const backup = await exportBackupV2(source, 'a long passphrase', FAST);
 
     const target = freshV2();
-    await importBackupV2(target, backup, 'pw', FAST);
+    await importBackupV2(target, backup, 'a long passphrase', FAST);
     expect((await target.files.get(IDS.documents.hba1c))!.type).toBe('application/octet-stream');
     expect((await target.files.get(IDS.documents.lipidProfile))!.type).toBe('application/octet-stream');
     expect((await target.files.get(IDS.documents.ecg))!.type).toBe('application/pdf');
@@ -106,7 +108,7 @@ describe('backup v2', () => {
   });
 
   it('a header asking for other rounds is refused before any key is derived: a crafted file cannot freeze the tab', async () => {
-    const backup = await exportBackupV2(await populated(), 'pw', FAST);
+    const backup = await exportBackupV2(await populated(), 'a long passphrase', FAST);
     const bytes = new Uint8Array(await backup.arrayBuffer());
     const newline = bytes.indexOf(0x0a);
     const header = JSON.parse(new TextDecoder().decode(bytes.subarray(0, newline)));
@@ -115,7 +117,7 @@ describe('backup v2', () => {
     const derive = vi.spyOn(crypto.subtle, 'deriveKey');
     try {
       for (const rounds of [10_000_000, MAX_PBKDF2_ITERATIONS + 1, 1000, 1, PBKDF2_ITERATIONS - 1]) {
-        expect(await codeOf(importBackupV2(freshV2(), asking(rounds), 'pw'))).toBe('unsupported_file');
+        expect(await codeOf(importBackupV2(freshV2(), asking(rounds), 'a long passphrase'))).toBe('unsupported_file');
       }
       expect(derive).not.toHaveBeenCalled();
     } finally {
@@ -123,11 +125,11 @@ describe('backup v2', () => {
     }
     // The rounds every version of the app has written, and a later raise up to twice them, are tried.
     expect(MAX_PBKDF2_ITERATIONS).toBe(1_200_000);
-    expect(await codeOf(importBackupV2(freshV2(), asking(PBKDF2_ITERATIONS), 'pw'))).toBe('bad_passphrase');
+    expect(await codeOf(importBackupV2(freshV2(), asking(PBKDF2_ITERATIONS), 'a long passphrase'))).toBe('bad_passphrase');
   });
 
   it('the header is bound to the ciphertext: a backup whose header was changed does not open', async () => {
-    const backup = await exportBackupV2(await populated(), 'pw', FAST);
+    const backup = await exportBackupV2(await populated(), 'a long passphrase', FAST);
     const bytes = new Uint8Array(await backup.arrayBuffer());
     const newline = bytes.indexOf(0x0a);
     const header = JSON.parse(new TextDecoder().decode(bytes.subarray(0, newline)));
@@ -136,13 +138,37 @@ describe('backup v2', () => {
     // The same fields, written differently; and the version lowered to one that was not bound.
     const respaced = new Blob([JSON.stringify(header, null, 1).replace(/\n/g, ''), '\n', body]);
     const lowered = new Blob([JSON.stringify({ ...header, version: 2 }), '\n', body]);
-    expect(await codeOf(importBackupV2(freshV2(), respaced, 'pw', FAST))).toBe('bad_passphrase');
-    expect(await codeOf(importBackupV2(freshV2(), lowered, 'pw', FAST))).toBe('bad_passphrase');
-    expect(await codeOf(importBackupV2(freshV2(), new Blob([bytes]), 'pw', FAST))).toBe('resolved');
+    expect(await codeOf(importBackupV2(freshV2(), respaced, 'a long passphrase', FAST))).toBe('bad_passphrase');
+    expect(await codeOf(importBackupV2(freshV2(), lowered, 'a long passphrase', FAST))).toBe('bad_passphrase');
+    expect(await codeOf(importBackupV2(freshV2(), new Blob([bytes]), 'a long passphrase', FAST))).toBe('resolved');
   });
 
   it('rejects an empty passphrase on export', async () => {
     expect(await codeOf(exportBackupV2(freshV2(), ''))).toBe('unknown');
+  });
+
+  it('a new backup needs a passphrase of 12 characters; one made before with a shorter one still opens', async () => {
+    const source = await populated();
+    expect(await codeOf(exportBackupV2(source, 'elevenchars', FAST))).toBe('bad_passphrase');
+    expect(await codeOf(exportBackupV2(source, 'twelve chars', FAST))).toBe('resolved');
+    // As the app wrote it when 8 characters were enough.
+    const older = await sealBackupV2(source, 'eight ch', FAST);
+    const target = freshV2();
+    await importBackupV2(target, older, 'eight ch', FAST);
+    await target.settings.delete('lastBackupAt');
+    expect(await dump(target)).toEqual(await dump(source));
+  });
+
+  it('keeps the features’ own data (readings, handover notes) and gives it back; an older backup has none', async () => {
+    const source = await populated();
+    const extras = { readings: { 'carevault.readings.v1.p1': '[{"kind":"bp"}]' }, handoff: { 'carevault.handoff.notes.v1.p1': 'Keys with the neighbour' } };
+    const backup = await exportBackupV2(source, 'a long passphrase', { ...FAST, extras });
+    // Encrypted with the records: not readable in the file.
+    expect(await backup.text()).not.toContain('neighbour');
+    expect(await importBackupV2(freshV2(), backup, 'a long passphrase', FAST)).toEqual({ extras });
+    expect(await importBackupV2(freshV2(), await exportBackupV2(source, 'a long passphrase', FAST), 'a long passphrase', FAST)).toEqual({ extras: {} });
+    const { extras: none } = payloadToV2(2, { exportedAt: '2026-11-14T00:00:00Z', tables: Object.fromEntries(TABLE_NAMES_V2.filter((t) => t !== 'files').map((t) => [t, []])), files: [] });
+    expect(none).toBeNull();
   });
 });
 
@@ -204,31 +230,31 @@ describe('refusals leave the device untouched', () => {
   }
 
   it('wrong passphrase → bad_passphrase', async () => {
-    const backup = await exportBackupV2(await populated(), 'right one', FAST);
+    const backup = await exportBackupV2(await populated(), 'the right passphrase', FAST);
     const { repos, before } = await deviceWithData();
     await repos.profiles.put({ ...sampleCase.profiles[0], id: 'extra', name: 'Extra' });
     const withExtra = await dump(repos);
-    expect(await codeOf(importBackupV2(repos, backup, 'wrong one', FAST))).toBe('bad_passphrase');
+    expect(await codeOf(importBackupV2(repos, backup, 'the wrong passphrase', FAST))).toBe('bad_passphrase');
     expect(await codeOf(importBackupV2(repos, backup, '', FAST))).toBe('bad_passphrase');
     expect(await dump(repos)).toEqual(withExtra);
     expect(withExtra).not.toEqual(before);
   });
 
   it('a damaged file → bad_passphrase (AES-GCM cannot tell the two apart)', async () => {
-    const backup = await exportBackupV2(await populated(), 'pw', FAST);
+    const backup = await exportBackupV2(await populated(), 'a long passphrase', FAST);
     const bytes = new Uint8Array(await backup.arrayBuffer());
     bytes[bytes.length - 5] ^= 1;
     const { repos, before } = await deviceWithData();
-    expect(await codeOf(importBackupV2(repos, new Blob([bytes]), 'pw', FAST))).toBe('bad_passphrase');
+    expect(await codeOf(importBackupV2(repos, new Blob([bytes]), 'a long passphrase', FAST))).toBe('bad_passphrase');
     expect(await dump(repos)).toEqual(before);
   });
 
   it('not a backup, or an unknown version → unsupported_file', async () => {
     const { repos, before } = await deviceWithData();
-    expect(await codeOf(importBackupV2(repos, new Blob(['%PDF-1.4 not a backup']), 'pw'))).toBe('unsupported_file');
-    expect(await codeOf(importBackupV2(repos, new Blob([]), 'pw'))).toBe('unsupported_file');
+    expect(await codeOf(importBackupV2(repos, new Blob(['%PDF-1.4 not a backup']), 'a long passphrase'))).toBe('unsupported_file');
+    expect(await codeOf(importBackupV2(repos, new Blob([]), 'a long passphrase'))).toBe('unsupported_file');
     const future = JSON.stringify({ format: 'carevault-backup', version: 4, kdf: 'PBKDF2-HMAC-SHA256', iterations: 1000, salt: 'a'.repeat(22), iv: 'b'.repeat(16) });
-    expect(await codeOf(importBackupV2(repos, new Blob([future, '\n', 'xyz']), 'pw', FAST))).toBe('unsupported_file');
+    expect(await codeOf(importBackupV2(repos, new Blob([future, '\n', 'xyz']), 'a long passphrase', FAST))).toBe('unsupported_file');
     expect(await dump(repos)).toEqual(before);
   });
 
@@ -236,7 +262,7 @@ describe('refusals leave the device untouched', () => {
     const { repos, before } = await deviceWithData();
     let read = false;
     const huge = { size: 2 * 1024 ** 3 + 1, slice: () => { read = true; return new Blob([]); }, arrayBuffer: async () => { read = true; return new ArrayBuffer(0); } } as unknown as Blob;
-    const error = await importBackupV2(repos, huge, 'pw').catch((e: ServiceError) => e);
+    const error = await importBackupV2(repos, huge, 'a long passphrase').catch((e: ServiceError) => e);
     expect(error).toMatchObject({ code: 'unsupported_file', message: expect.stringContaining('over 2 GB') });
     expect(read).toBe(false);
     expect(await dump(repos)).toEqual(before);
@@ -246,9 +272,9 @@ describe('refusals leave the device untouched', () => {
     const source = await populated();
     // A prescription line pointing at a document that is not there, written past the repos.
     await source.db.prescriptionLines.put({ ...sampleCase.prescriptionLines[0], id: 'orphan', documentId: 'gone' });
-    const backup = await exportBackupV2(source, 'pw', FAST);
+    const backup = await exportBackupV2(source, 'a long passphrase', FAST);
     const { repos, before } = await deviceWithData();
-    const error = await importBackupV2(repos, backup, 'pw', FAST).catch((e: ServiceError) => e);
+    const error = await importBackupV2(repos, backup, 'a long passphrase', FAST).catch((e: ServiceError) => e);
     expect(error).toMatchObject({ code: 'unsupported_file', message: 'This backup could not be read: a prescription line has no document.' });
     expect(await dump(repos)).toEqual(before);
   });

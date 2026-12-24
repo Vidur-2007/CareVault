@@ -1,5 +1,7 @@
-// The share store: encrypted passports, kept until they expire (a day at most), are revoked, or an
-// open-once link is opened, then deleted.
+// The share store: encrypted passports, kept until they expire (a day at most) or are revoked. A
+// revoked link is deleted at once. An open-once link loses its passport when it is opened; the
+// empty row (expiry, hashed revoke token, when it was opened) stays until it expires, so the phone
+// that made it can see it was opened. Expired rows are deleted every few minutes.
 // The server sees ciphertext only and cannot read a passport.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -34,7 +36,7 @@ export type MarkOpened = 'marked' | 'already_opened' | 'unsupported';
 export interface ShareStore {
   create(row: Omit<ShareRow, 'id' | 'revoked' | 'opened_at'>): Promise<string>;
   get(id: string): Promise<ShareRow | null>;
-  /** Turns the link off and deletes its passport (the ciphertext): only the row saying it was revoked is kept. */
+  /** Deletes the link: its passport and its row. */
   revoke(id: string): Promise<void>;
   /** Whether the table has the once and opened_at columns (server/schema.sql). Absent: it has not. */
   openTracking?(): Promise<boolean>;
@@ -47,8 +49,8 @@ export interface ShareStore {
   /** Deletes the rows that expired before this time. */
   prune?(before: string): Promise<void>;
   /**
-   * One cheap query, so the free Supabase project is not paused for inactivity. The keep-alive job
-   * calls it every ten minutes (through /api/health), so it also deletes expired rows now and then.
+   * One cheap query, for /api/health. It also deletes expired rows, at most every ten minutes. (The
+   * reminder sender, server/pushRun.ts, deletes them every minute and keeps Supabase active.)
    */
   ping(): Promise<boolean>;
 }
@@ -106,7 +108,7 @@ export function createSupabaseShareStore(client: SupabaseLike, clock: () => numb
       return (data as unknown[] | null)?.length ? 'marked' : 'already_opened';
     },
     async revoke(id) {
-      const { error } = await client.from('shares').update({ revoked: true, ...FORGOTTEN }).eq('id', id);
+      const { error } = await client.from('shares').delete().eq('id', id);
       if (error) throw new Error('The share could not be revoked.');
     },
     prune,
@@ -127,15 +129,28 @@ export function envSetting(value: string | undefined): string {
   return (value ?? '').trim().replace(/^(["'])(.*)\1$/, '$2').trim();
 }
 
-export function supabaseShareStoreFromEnv(env: NodeJS.ProcessEnv): ShareStore | null {
+/** How long one request to Supabase may take before it fails (and the route answers an error). */
+export const SUPABASE_TIMEOUT_MS = 8000;
+
+/** The server's Supabase client, or null when it is not set up. Every request has a time limit. */
+export function supabaseClientFromEnv(env: NodeJS.ProcessEnv, timeoutMs = SUPABASE_TIMEOUT_MS): SupabaseClient | null {
   const url = envSetting(env.SUPABASE_URL);
   const key = envSetting(env.SUPABASE_SERVICE_ROLE_KEY);
   if (!url || !key) return null;
-  return createSupabaseShareStore(
-    createClient(url, key, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    }),
-  );
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: (input, init) => {
+        const limit = AbortSignal.timeout(timeoutMs);
+        return fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, limit]) : limit });
+      },
+    },
+  });
+}
+
+export function supabaseShareStoreFromEnv(env: NodeJS.ProcessEnv): ShareStore | null {
+  const client = supabaseClientFromEnv(env);
+  return client ? createSupabaseShareStore(client) : null;
 }
 
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -160,34 +175,13 @@ const uuid = z.uuid();
 export interface ShareRouteOptions {
   store: ShareStore | null;
   now?: () => Date;
-  /** False when too many links were made lately, by everyone together. */
-  allowCreate?: () => boolean;
   /**
-   * Who is asking, for the limit on links one caller may make (the client address the server
-   * trusts, as for the other limits). Absent: no limit per caller, only the one for everyone.
+   * Null when this caller may make one more link; else whether this caller's day ('caller') or
+   * everyone's ('all') is used up, and the seconds until it lifts. Absent: no limit.
    */
-  callerKey?: (c: Context) => string;
-  /** Links one caller may make per day. */
-  perCallerPerDay?: number;
-}
-
-/** A fixed window per key, in memory. Returns null when one more is allowed, else the seconds to wait. */
-function dailyLimit(limit: number, now: () => Date) {
-  const windows = new Map<string, { start: number; count: number }>();
-  return (key: string): number | null => {
-    const time = now().getTime();
-    if (windows.size > 10_000) {
-      for (const [k, w] of windows) if (time - w.start >= DAY_MS) windows.delete(k);
-    }
-    let current = windows.get(key);
-    if (!current || time - current.start >= DAY_MS) {
-      current = { start: time, count: 0 };
-      windows.set(key, current);
-    }
-    if (current.count >= limit) return Math.max(1, Math.ceil((current.start + DAY_MS - time) / 1000));
-    current.count += 1;
-    return null;
-  };
+  createBudget?: (c: Context) => Promise<{ reason: 'caller' | 'all'; retryAfter: number } | null>;
+  /** Null when this caller may open (or check) one more link; else the seconds to wait. Absent: no limit. */
+  openBudget?: (c: Context) => Promise<number | null>;
 }
 
 /** Deletes expired rows: when forced, else at most every SWEEP_EVERY_MS. Never throws. */
@@ -213,10 +207,9 @@ function waitText(seconds: number): string {
 export const tracksOpening = async (store: ShareStore) => Boolean(store.openTracking && store.markOpened && (await store.openTracking().catch(() => false)));
 
 export function shareRoutes({
-  store, now = () => new Date(), allowCreate = () => true, callerKey, perCallerPerDay = SHARES_PER_CALLER_PER_DAY,
+  store, now = () => new Date(), createBudget = async () => null, openBudget = async () => null,
 }: ShareRouteOptions): Hono {
   const app = new Hono();
-  const callerShares = dailyLimit(perCallerPerDay, now);
   const sweep = sweeper(store, now);
 
   app.use('*', async (c, next) => {
@@ -252,12 +245,13 @@ export function shareRoutes({
       const expires = new Date(Math.min(requested, current + MAX_SHARE_MS));
 
       // One caller is stopped first, so they cannot use up the day for everyone.
-      const wait = callerKey ? callerShares(callerKey(c)) : null;
-      if (wait !== null) {
-        c.header('retry-after', String(wait));
-        return c.json({ error: `You have made a lot of links today. You can make more ${waitText(wait)}. Links you already made still work.`, reason: 'caller_limit' }, 429);
+      const limited = await createBudget(c);
+      if (limited) {
+        c.header('retry-after', String(limited.retryAfter));
+        return limited.reason === 'caller'
+          ? c.json({ error: `You have made a lot of links today. You can make more ${waitText(limited.retryAfter)}. Links you already made still work.`, reason: 'caller_limit' }, 429)
+          : c.json({ error: 'Too many links were made today. Please try again tomorrow.' }, 429);
       }
-      if (!allowCreate()) return c.json({ error: 'Too many links were made today. Please try again tomorrow.' }, 429);
       const revokeToken = randomBytes(32).toString('base64url');
       const id = await store!.create({
         ciphertext,
@@ -275,8 +269,13 @@ export function shareRoutes({
   /** The row behind a link that can still be opened, or the answer saying why it cannot. */
   const openable = async (c: Context): Promise<{ id: string; row: ShareRow } | Response> => {
     const id = c.req.param('id') ?? '';
-    // Expired rows are deleted, so an expired link is usually not found at all.
-    const missing = () => c.json({ error: 'This link does not exist, or it has expired.' }, 404);
+    const wait = await openBudget(c);
+    if (wait !== null) {
+      c.header('retry-after', String(wait));
+      return c.json({ error: 'Too many links were opened from here just now. Please try again later.' }, 429);
+    }
+    // Expired and revoked rows are deleted, so such a link is usually not found at all.
+    const missing = () => c.json({ error: 'This link does not exist, was revoked, or has expired.' }, 404);
     if (!uuid.safeParse(id).success) return missing();
     const row = await store!.get(id);
     if (!row) return missing();
@@ -324,7 +323,17 @@ export function shareRoutes({
   });
 
   // For the phone that made the link (it holds the revoke token): whether and when it was opened.
+  /** The same limit as opening, for the routes that check a revoke token: guessing one is limited too. */
+  const limitedTokenCheck = async (c: Context) => {
+    const wait = await openBudget(c);
+    if (wait === null) return null;
+    c.header('retry-after', String(wait));
+    return c.json({ error: 'Too many requests for links from here just now. Please try again later.' }, 429);
+  };
+
   app.get('/:id/status', async (c) => {
+    const limited = await limitedTokenCheck(c);
+    if (limited) return limited;
     const id = c.req.param('id');
     if (!uuid.safeParse(id).success) return c.json({ error: 'This link does not exist.' }, 404);
     const row = await store!.get(id);
@@ -336,6 +345,8 @@ export function shareRoutes({
   });
 
   app.delete('/:id', async (c) => {
+    const limited = await limitedTokenCheck(c);
+    if (limited) return limited;
     const id = c.req.param('id');
     if (!uuid.safeParse(id).success) return c.json({ error: 'This link does not exist.' }, 404);
     const row = await store!.get(id);

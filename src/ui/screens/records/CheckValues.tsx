@@ -6,7 +6,7 @@
 import { ArrowDown, Camera, Check, CircleCheck, CircleDashed, CircleQuestionMark, Eye } from 'lucide-react';
 import { Fragment, useEffect, useId, useState } from 'react';
 import type { FieldDecision, FieldEvidence } from '../../../contract/types';
-import { isOwnerQuestion, needsOwnAnswer } from '../../../contract/review';
+import { HANDWRITING_REASONS, isOwnerQuestion, needsOwnAnswer } from '../../../contract/review';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { ErrorPanel } from '../../components/ErrorPanel';
@@ -264,7 +264,14 @@ function RowCheck({ row, decisions, onDecide, photo }: { row: CheckRow; decision
   const unreadable = own.some((e) => e.value === null && !(e.field === 'frequency' && e.raw));
   const region = row.fields.find((e) => own.includes(e) && e.region)?.region ?? null;
   const printed = rowPrinted(row);
-  const reasons = [...new Set(own.flatMap((e) => e.reasons))];
+  // A handwritten value the reader could not read is shown as a blank, never guessed.
+  const blank = (e: FieldEvidence) => e.value === null && e.reasons.includes(HANDWRITING_REASONS.couldNotRead);
+  const blanks = own.filter(blank);
+  const allBlank = blanks.length > 0 && row.fields.every((e) => blanks.includes(e) || e.value === null);
+  const reasons = [...new Set(own.flatMap((e) => e.reasons))].filter((r) => r !== HANDWRITING_REASONS.couldNotRead);
+  // Close matches from this device's medicine list: offered, never applied. Choosing one only
+  // fills the box; the person still presses "Use this".
+  const suggested = own.filter((e) => e.suggestions?.length);
   const name = row.label.toLowerCase();
 
   // The first box of the form takes the focus, so typing can start at once.
@@ -274,10 +281,25 @@ function RowCheck({ row, decisions, onDecide, photo }: { row: CheckRow; decision
     if (editing) document.getElementById(formId)?.querySelector<HTMLElement>('input, select')?.focus();
   }, [editing, formId]);
 
+  const base = () => Object.fromEntries(row.fields.map((e) => [e.id, (decisions[e.id]?.value ?? e.value) ?? (e.field === 'unit' ? 'mg' : '')]));
   const start = () => {
     setError(null);
-    setDraft(Object.fromEntries(row.fields.map((e) => [e.id, (decisions[e.id]?.value ?? e.value) ?? (e.field === 'unit' ? 'mg' : '')])));
+    setDraft(base());
   };
+  const fill = (id: string, value: string) => {
+    setError(null);
+    setDraft({ ...(draft ?? base()), [id]: value });
+  };
+  const matches = suggested.length > 0 && (
+    <div className="mt-2">
+      <p className="text-secondary font-semibold text-ink-2">Close matches in this device’s medicine list (not checked against the paper):</p>
+      <div className="mt-1 flex flex-wrap gap-2">
+        {suggested.flatMap((e) => e.suggestions!.map((m) => (
+          <Button key={`${e.id}-${m}`} size="sm" variant="secondary" aria-label={`Put ${m} in the box to check`} onClick={() => fill(e.id, m)}>{m}</Button>
+        )))}
+      </div>
+    </div>
+  );
   const use = () => {
     const result = editRow(row, draft!, today);
     if ('error' in result) {
@@ -293,7 +315,7 @@ function RowCheck({ row, decisions, onDecide, photo }: { row: CheckRow; decision
       <dt className="text-secondary font-semibold text-ink-3">{row.label}</dt>
       <dd className="mt-0.5">
         <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <span className="min-w-0 font-semibold text-ink [overflow-wrap:anywhere]">{rowText(row, decisions)}</span>
+          {allBlank ? <BlankValue /> : <span className="min-w-0 font-semibold text-ink [overflow-wrap:anywhere]">{rowText(row, decisions)}</span>}
           {own.length === 0 && draft === null && (
             <button type="button" onClick={start} aria-label={`Edit: ${name}`} className="min-h-11 px-1 font-semibold text-teal underline underline-offset-4 hover:text-teal-ink">Edit</button>
           )}
@@ -305,6 +327,9 @@ function RowCheck({ row, decisions, onDecide, photo }: { row: CheckRow; decision
         )}
         {own.length > 0 && (
           <>
+            {!allBlank && blanks.map((e) => (
+              <span key={e.id} className="mt-1 flex items-center gap-2 text-secondary text-ink-2">{FIELD_LABEL[e.field]}: <BlankValue /></span>
+            ))}
             {photo && region && <RegionCrop file={photo} region={region} label={`The photo where the ${name} was read`} />}
             {reasons.length > 0 && <ul className="mt-1 text-secondary text-amber-ink">{reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
           </>
@@ -328,12 +353,15 @@ function RowCheck({ row, decisions, onDecide, photo }: { row: CheckRow; decision
                 />
               )))}
             </div>
+            {matches}
             <div className="flex flex-wrap gap-2">
               <Button size="sm" onClick={use}>Use this</Button>
               <Button size="sm" variant="secondary" onClick={() => { setDraft(null); setError(null); }}>Cancel</Button>
             </div>
           </div>
         ) : own.length > 0 && (
+          <>
+          {matches}
           <div className="mt-3 flex flex-wrap gap-2">
             <Button size="sm" variant={unreadable ? 'primary' : 'secondary'} onClick={start}>Edit the value</Button>
             {!unreadable && (
@@ -344,9 +372,19 @@ function RowCheck({ row, decisions, onDecide, photo }: { row: CheckRow; decision
               {row.kind === 'ingredient' ? 'Kept as unknown, the medicine keeps its printed name and overlap cannot be checked.' : 'Kept as unknown, this medicine stays on the passport as unclear and cannot be added to the list until someone reads it.'}
             </p>
           </div>
+          </>
         )}
       </dd>
     </div>
+  );
+}
+
+/** An empty box: the reader could not read this, so there is nothing to compare yet. */
+function BlankValue() {
+  return (
+    <span className="inline-flex min-h-9 min-w-36 items-center rounded-button border-[1.5px] border-dashed border-line-strong px-3 font-semibold text-ink-3">
+      Could not read
+    </span>
   );
 }
 

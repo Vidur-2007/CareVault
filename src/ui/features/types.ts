@@ -33,4 +33,9 @@ export interface FeatureModule {
    * device is erased.
    */
   forget?: (profileId: string | null) => void;
+  /**
+   * The prefix of the localStorage keys where the module keeps its own data, so a backup saves
+   * them with the records and a restore puts them back (backupExtras.ts).
+   */
+  stored?: string;
 }

@@ -10,24 +10,41 @@
 //   GET    /api/health       liveness, one cheap share-store query, and what AI this server offers
 //   POST   /api/ask/warm     start the open model if it is asleep (sends no records)
 //   POST   /api/ai-session   sign in with the AI access code (AI_ACCESS_CODE); DELETE signs out
+//   /api/push/*              dose reminders by Web Push: a device's subscription, time zone and times (push.ts)
 //   everything else          the built app from dist/; a page address gets index.html, a missing file 404
+import { randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context } from 'hono';
+import { z } from 'zod';
 import { bodyLimit } from 'hono/body-limit';
-import { deleteCookie, setCookie } from 'hono/cookie';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { AI_SESSION_COOKIE, AI_SESSION_HOURS, aiAvailable, createAiSignIn, sameSiteJson, signedIn } from './aiAccess.ts';
 import { askEndpoints, askRoutes, generalAnswererFromEnv, type Answerer, type AskEndpoint, type GeneralModel } from './ask.ts';
 import { answererFromEnv, type AskProvider } from './askModel.ts';
 import { extractRoutes, geminiExtractorFromEnv, MIN_ACCESS_CODE, type Extractor } from './extract.ts';
+import { modalReaderFromEnv } from './readHandwriting.ts';
 import { createLocalShareStore, DEFAULT_LOCAL_SHARE_PATH } from './localShareStore.ts';
-import { shareRoutes, supabaseShareStoreFromEnv, tracksOpening, type ShareStore } from './share.ts';
+import { pushRoutes, senderRunning, type PushStore } from './push.ts';
+import { pushStoreFromEnv } from './pushRun.ts';
+import { validPublicKey } from './pushSend.ts';
+import { createSupabaseShareStore, envSetting, SHARES_PER_CALLER_PER_DAY, shareRoutes, supabaseClientFromEnv, tracksOpening, type ShareStore } from './share.ts';
+import {
+  createMemoryUsageStore, createSupabaseUsageStore, createUsage, DAY, HOUR, MINUTE, usageSecretFromEnv, type AiBudget, type Usage,
+} from './usage.ts';
+
+/** The cloud reader behind /api/extract. */
+export type CloudReader = 'gemini' | 'modal';
 
 export interface AppOptions {
   extractor: Extractor | null;
+  /** Which reader the extractor is: Gemini, or the open handwriting reader on Modal. */
+  cloudReader?: CloudReader;
+  /** Wakes the Modal reader while the person prepares a photo. */
+  warmReader?: (() => void) | null;
   /**
    * Answers questions from records sent by the device: one model, or several tried in turn (the
    * open model, then its backup). Absent or null: the assistant is off.
@@ -44,6 +61,12 @@ export interface AppOptions {
   /** AI for every visitor (AI_PUBLIC=true), with no code: the owner accepts the model's cost. */
   aiPublic?: boolean;
   shareStore: ShareStore | null;
+  /** Dose reminders by push: where devices are kept, and the VAPID public key. Either null: off. */
+  pushStore?: PushStore | null;
+  pushPublicKey?: string | null;
+  /** New reminder devices one caller may add per day, and everyone together. */
+  pushDevicesPerCallerPerDay?: number;
+  pushDevicesPerDay?: number;
   /** Shared secret provided by the authenticated gateway for hosted AI requests. */
   accessCode?: string | null;
   /** A code visitors type to use AI, for a site with no gateway in front. */
@@ -57,11 +80,26 @@ export interface AppOptions {
   now?: () => Date;
   /** Requests per client per minute on /api. */
   rateLimit?: number;
-  /** Pages one client may send to the cloud reader per hour, and everyone together per day. Questions to the assistant count too. */
+  /**
+   * AI calls (pages to the cloud reader, record and general questions): per caller per hour, and
+   * for the whole server per day (AI_PER_DAY, or EXTRACT_PER_DAY as before).
+   */
   extractPerHour?: number;
   extractPerDay?: number;
-  /** Share links everyone together may make per day. */
+  /** AI calls one caller may make per day. */
+  aiPerCallerPerDay?: number;
+  /** AI calls one browser session may make per hour and per day. */
+  aiPerSessionPerHour?: number;
+  aiPerSessionPerDay?: number;
+  /** Times one caller may wake a model per hour (each may start a GPU). */
+  warmPerHour?: number;
+  /** Share links everyone together may make per day, and one caller. */
   sharesPerDay?: number;
+  sharesPerCallerPerDay?: number;
+  /** Links one caller may open or check per hour. */
+  shareOpensPerHour?: number;
+  /** Where the counts are kept. Default: in memory (they start again after a restart). */
+  usage?: Usage;
   extractTimeoutMs?: number;
   /** How long a question may wait for the model. Longer for an open model that scales to zero. */
   askTimeoutMs?: number;
@@ -69,14 +107,14 @@ export interface AppOptions {
   staticRoot?: string | null;
 }
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
 /**
  * The most any API route reads, above a share (200 KB), except two with their own limits: a page
  * sent to the cloud reader (extract.ts) and a question with its records (MAX_ASK_BODY in ask.ts).
  */
 export const MAX_API_BODY = 256 * 1024;
+/** The cookie that counts one browser session's AI calls (a random id, nothing else). */
+export const AI_LIMIT_COOKIE = 'cv_ai_limit';
+const signInBody = z.object({ code: z.string().max(200) }).strict();
 
 /**
  * Who a limit counts: an IPv4 address, or an IPv6 network's first 64 bits. One home, phone or
@@ -180,9 +218,19 @@ export function createApp(options: AppOptions): Hono {
   const now = options.now ?? (() => new Date());
   const address = (c: Context) => clientAddress(c, options.trustedProxies ?? 0);
   const allow = rateLimiter(options.rateLimit ?? 60, now);
-  const callerPages = rateLimiter(options.extractPerHour ?? 30, now, HOUR);
-  const allPages = rateLimiter(options.extractPerDay ?? 300, now, DAY);
-  const allShares = rateLimiter(options.sharesPerDay ?? 2000, now, DAY);
+  // The limits that cost money or fill storage, kept where they survive a restart when they can.
+  const usage = options.usage ?? createUsage(createMemoryUsageStore(), { now });
+  const aiCallerHour = usage.limiter('ai-caller-hour', options.extractPerHour ?? 30, HOUR);
+  const aiCallerDay = usage.limiter('ai-caller-day', options.aiPerCallerPerDay ?? 100, DAY);
+  const aiSessionHour = usage.limiter('ai-session-hour', options.aiPerSessionPerHour ?? 20, HOUR);
+  const aiSessionDay = usage.limiter('ai-session-day', options.aiPerSessionPerDay ?? 60, DAY);
+  const aiDay = usage.limiter('ai-day', options.extractPerDay ?? 300, DAY);
+  const warmHour = usage.limiter('warm-caller-hour', options.warmPerHour ?? 20, HOUR);
+  const sharesCaller = usage.limiter('share-caller-day', options.sharesPerCallerPerDay ?? SHARES_PER_CALLER_PER_DAY, DAY);
+  const sharesAll = usage.limiter('share-day', options.sharesPerDay ?? 2000, DAY);
+  const shareOpens = usage.limiter('share-open-hour', options.shareOpensPerHour ?? 120, HOUR);
+  const pushCaller = usage.limiter('push-caller-day', options.pushDevicesPerCallerPerDay ?? 10, DAY);
+  const pushAll = usage.limiter('push-day', options.pushDevicesPerDay ?? 1000, DAY);
   const access = {
     accessCode: options.accessCode ?? null,
     localAi: options.localAi === true && !options.trustedProxies,
@@ -232,6 +280,8 @@ export function createApp(options: AppOptions): Hono {
     return c.json({
       ok: true, shareStore,
       cloudReading: options.extractor !== null && aiAvailable(c, access),
+      // Which reader it is, so the device names it and prepares the photo for it.
+      cloudReader: options.extractor !== null && aiAvailable(c, access) ? options.cloudReader ?? 'gemini' : null,
       assistant: Boolean(options.answerer) && aiAvailable(c, access),
       assistantModel: options.answerer ? options.askProvider ?? null : null,
       // A second copy of the open model answers when the first fails.
@@ -243,8 +293,36 @@ export function createApp(options: AppOptions): Hono {
       aiSignedIn: signedIn(c, access),
       // Links that open only once, and the time a link was opened (server/schema.sql).
       shareOpenOnce: options.shareStore ? await tracksOpening(options.shareStore) : false,
+      // Dose reminders by push, while the app is closed (/api/push).
+      // Offered only while the sender on Modal is running: without it nothing would be sent.
+      push: Boolean(options.pushStore && options.pushPublicKey) && await senderRunning(options.pushStore!, now()),
     });
   });
+
+  // A browser session for the AI limits: a random id in an HttpOnly cookie, nothing else. Clearing
+  // it starts a new session, but the limits per address and for the whole server still apply.
+  const sessionOf = (c: Context): string => {
+    const known = getCookie(c, AI_LIMIT_COOKIE);
+    if (known && /^[A-Za-z0-9_-]{22}$/.test(known)) return known;
+    const id = randomBytes(16).toString('base64url');
+    setCookie(c, AI_LIMIT_COOKIE, id, { httpOnly: true, secure: https(c), sameSite: 'Strict', path: '/api', maxAge: 2 * 24 * 3600 });
+    return id;
+  };
+  // One caller is stopped first, then one browser, so neither can use up the day for everyone.
+  const aiBudget: AiBudget = async (c) => {
+    const caller = address(c);
+    const session = sessionOf(c);
+    for (const [counter, key, reason] of [
+      [aiCallerHour, caller, 'ai_caller'], [aiCallerDay, caller, 'ai_caller'],
+      [aiSessionHour, session, 'ai_session'], [aiSessionDay, session, 'ai_session'],
+      [aiDay, 'all', 'ai_day'],
+    ] as const) {
+      const result = await counter.take(key);
+      if (!result.ok) return { reason, retryAfter: result.retryAfter };
+    }
+    return null;
+  };
+  const warmBudget = async (c: Context) => (await warmHour.take(address(c))).ok;
 
   app.post('/api/ai-session', bodyLimit({ maxSize: 1024, onError: tooLarge }), async (c) => {
     if (!access.signIn) return c.json({ error: 'This server has no AI access code.' }, 404);
@@ -253,8 +331,9 @@ export function createApp(options: AppOptions): Hono {
       c.header('retry-after', '900');
       return c.json({ error: 'Too many tries. Please wait 15 minutes and try again.' }, 429);
     }
-    const body = (await c.req.json().catch(() => null)) as { code?: unknown } | null;
-    const code = typeof body?.code === 'string' ? body.code.trim().slice(0, 200) : '';
+    const body = signInBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: 'Send only the access code.' }, 400);
+    const code = body.data.code.trim();
     if (!code || !access.signIn.check(code)) return c.json({ error: 'That access code is not right.' }, 401);
     setCookie(c, AI_SESSION_COOKIE, access.signIn.issue(now()), {
       httpOnly: true, secure: https(c), sameSite: 'Strict', path: '/api', maxAge: AI_SESSION_HOURS * 3600,
@@ -268,10 +347,11 @@ export function createApp(options: AppOptions): Hono {
 
   app.route('/api/extract', extractRoutes({
     extractor: options.extractor,
+    warm: options.warmReader ?? null,
     ...access,
     timeoutMs: options.extractTimeoutMs,
-    // One caller is stopped first, so they cannot use up the day for everyone.
-    budget: (c) => (!callerPages(address(c)) ? HOUR / 1000 : !allPages('all') ? DAY / 1000 : null),
+    budget: aiBudget,
+    warmBudget,
   }));
   app.route('/api/ask', askRoutes({
     answerer: options.answerer ?? null,
@@ -282,9 +362,34 @@ export function createApp(options: AppOptions): Hono {
     ...access,
     timeoutMs: options.askTimeoutMs,
     // The same budget as cloud reading, for record and general questions: they all cost money.
-    budget: (c) => (!callerPages(address(c)) ? HOUR / 1000 : !allPages('all') ? DAY / 1000 : null),
+    budget: aiBudget,
+    warmBudget,
   }));
-  app.route('/api/share', shareRoutes({ store: options.shareStore, now, allowCreate: () => allShares('all'), callerKey: address }));
+  app.route('/api/share', shareRoutes({
+    store: options.shareStore,
+    now,
+    createBudget: async (c) => {
+      const caller = await sharesCaller.take(address(c));
+      if (!caller.ok) return { reason: 'caller', retryAfter: caller.retryAfter };
+      const all = await sharesAll.take('all');
+      return all.ok ? null : { reason: 'all', retryAfter: all.retryAfter };
+    },
+    openBudget: async (c) => {
+      const result = await shareOpens.take(address(c));
+      return result.ok ? null : result.retryAfter;
+    },
+  }));
+  app.route('/api/push', pushRoutes({
+    store: options.pushStore ?? null,
+    publicKey: options.pushPublicKey ?? null,
+    now,
+    newDeviceBudget: async (c) => {
+      const caller = await pushCaller.take(address(c));
+      if (!caller.ok) return caller.retryAfter;
+      const all = await pushAll.take('all');
+      return all.ok ? null : all.retryAfter;
+    },
+  }));
   app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
 
   if (options.staticRoot) {
@@ -329,7 +434,7 @@ export function staticCacheControl(pathname: string): string {
 const wholeNumber = (value: string | undefined) => (value && /^\d+$/.test(value.trim()) ? Number(value) : undefined);
 
 /** The access code and limits from the environment. A code that is too short counts as none. */
-export function limitsFromEnv(env: NodeJS.ProcessEnv): Pick<AppOptions, 'accessCode' | 'aiSignInCode' | 'aiPublic' | 'localAi' | 'trustedProxies' | 'extractPerHour' | 'extractPerDay'> {
+export function limitsFromEnv(env: NodeJS.ProcessEnv): Pick<AppOptions, 'accessCode' | 'aiSignInCode' | 'aiPublic' | 'localAi' | 'trustedProxies' | 'extractPerHour' | 'extractPerDay' | 'aiPerCallerPerDay' | 'aiPerSessionPerHour' | 'aiPerSessionPerDay'> {
   const code = env.EXTRACT_ACCESS_CODE?.trim() ?? '';
   const signInCode = env.AI_ACCESS_CODE?.trim() ?? '';
   return {
@@ -339,46 +444,71 @@ export function limitsFromEnv(env: NodeJS.ProcessEnv): Pick<AppOptions, 'accessC
     localAi: !code && !signInCode && (!env.TRUSTED_PROXIES?.trim() || wholeNumber(env.TRUSTED_PROXIES) === 0),
     trustedProxies: wholeNumber(env.TRUSTED_PROXIES) ?? 0,
     extractPerHour: wholeNumber(env.EXTRACT_PER_HOUR),
-    extractPerDay: wholeNumber(env.EXTRACT_PER_DAY),
+    extractPerDay: wholeNumber(env.AI_PER_DAY) ?? wholeNumber(env.EXTRACT_PER_DAY),
+    aiPerCallerPerDay: wholeNumber(env.AI_PER_CALLER_PER_DAY),
+    aiPerSessionPerHour: wholeNumber(env.AI_PER_SESSION_PER_HOUR),
+    aiPerSessionPerDay: wholeNumber(env.AI_PER_SESSION_PER_DAY),
   };
 }
 
 /**
- * Cloud reading (POST /api/extract) sends a photo of a record to Gemini, so it needs its own yes:
- * CLOUD_READING=gemini turns it on, CLOUD_READING=off keeps it off. Unset, it follows the record
- * assistant: on when Gemini already answers record questions (ASK_PROVIDER unset or gemini, as in
- * local development), off with ASK_PROVIDER=qwen, where GEMINI_* is meant for general questions only.
+ * Cloud reading (POST /api/extract) sends a photo of a record off the device, so it needs its own
+ * yes: CLOUD_READING=modal turns on the open handwriting reader on our Modal account
+ * (READ_MODEL_*), CLOUD_READING=gemini turns on Gemini, CLOUD_READING=off keeps it off. Unset, it
+ * follows the record assistant: Gemini when Gemini already answers record questions (ASK_PROVIDER
+ * unset or gemini, as in local development), off with ASK_PROVIDER=qwen, where GEMINI_* is meant
+ * for general questions only.
  */
-export function cloudReadingFromEnv(env: NodeJS.ProcessEnv): boolean {
+export function cloudReaderFromEnv(env: NodeJS.ProcessEnv): CloudReader | null {
   const set = env.CLOUD_READING?.trim().toLowerCase();
-  if (set) return set === 'gemini';
+  if (set) return set === 'gemini' || set === 'modal' ? set : null;
   const provider = env.ASK_PROVIDER?.trim().toLowerCase();
-  return !provider || provider === 'gemini';
+  return !provider || provider === 'gemini' ? 'gemini' : null;
+}
+
+/** Whether CLOUD_READING turns on Gemini (kept for callers that only ask about Gemini). */
+export function cloudReadingFromEnv(env: NodeJS.ProcessEnv): boolean {
+  return cloudReaderFromEnv(env) === 'gemini';
 }
 
 /** Supabase when it is set up; otherwise the local file store if SHARE_STORE=local; otherwise none. */
-export function shareStoreFromEnv(env: NodeJS.ProcessEnv): { store: ShareStore | null; kind: 'supabase' | 'local' | null } {
-  const supabase = supabaseShareStoreFromEnv(env);
-  if (supabase) return { store: supabase, kind: 'supabase' };
+export function shareStoreFromEnv(env: NodeJS.ProcessEnv, client = supabaseClientFromEnv(env)): { store: ShareStore | null; kind: 'supabase' | 'local' | null } {
+  if (client) return { store: createSupabaseShareStore(client), kind: 'supabase' };
   if (env.SHARE_STORE === 'local') return { store: createLocalShareStore(env.SHARE_STORE_PATH || DEFAULT_LOCAL_SHARE_PATH), kind: 'local' };
   return { store: null, kind: null };
 }
 
 function start() {
-  const cloudReading = cloudReadingFromEnv(process.env);
-  const extractor = cloudReading ? geminiExtractorFromEnv(process.env) : null;
+  const cloudReader = cloudReaderFromEnv(process.env);
+  const modal = cloudReader === 'modal' ? modalReaderFromEnv(process.env) : null;
+  const extractor = cloudReader === 'gemini' ? geminiExtractorFromEnv(process.env) : modal?.extractor ?? null;
   const { answerer, provider, timeoutMs: askTimeoutMs, warm: warmAsk, backup, backupIgnored } = answererFromEnv(process.env);
   const general = generalAnswererFromEnv(process.env);
-  const { store: shareStore, kind } = shareStoreFromEnv(process.env);
+  const supabase = supabaseClientFromEnv(process.env);
+  const { store: shareStore, kind } = shareStoreFromEnv(process.env, supabase);
   const limits = limitsFromEnv(process.env);
-  const app = createApp({ extractor, answerer, askProvider: provider, warmAsk, general, shareStore, ...limits, askTimeoutMs, staticRoot: './dist' });
+  // The limits' counts survive a restart in Supabase's usage_counts table (server/schema.sql).
+  const usage = createUsage(supabase ? createSupabaseUsageStore(supabase) : createMemoryUsageStore(), { secret: usageSecretFromEnv(process.env) });
+  // Only the public key: the private one is the sender's, on Modal (pushRun.ts).
+  const pushPublicKey = validPublicKey(envSetting(process.env.VAPID_PUBLIC_KEY)) ? envSetting(process.env.VAPID_PUBLIC_KEY) : null;
+  const pushStore = pushPublicKey ? pushStoreFromEnv(process.env, supabase) : null;
+  const app = createApp({
+    pushStore, pushPublicKey,
+    extractor, cloudReader: cloudReader ?? undefined, warmReader: modal?.warm ?? null, extractTimeoutMs: modal?.timeoutMs,
+    answerer, askProvider: provider, warmAsk, general, shareStore, ...limits, usage, askTimeoutMs, staticRoot: './dist',
+  });
   const port = Number(process.env.PORT ?? 8787);
   serve({ fetch: app.fetch, port }, (info) => {
     console.log(`CareVault server listening on http://localhost:${info.port}`);
     if (provider === 'qwen') console.log(backup ? 'The assistant uses the open model at ASK_MODEL_URL, and ASK_MODEL_BACKUP_URL when it fails.' : 'The assistant uses the open model at ASK_MODEL_URL.');
     if (backupIgnored) console.log('The backup model is off: ASK_MODEL_BACKUP_URL needs ASK_MODEL_BACKUP_KEY and an https address.');
     if (!answerer) console.log(provider === null && process.env.ASK_PROVIDER?.trim() ? 'The assistant is off: ASK_PROVIDER needs ASK_MODEL_URL, ASK_MODEL_KEY and ASK_MODEL_NAME.' : 'The assistant is off: set GEMINI_API_KEY and GEMINI_MODEL, or ASK_PROVIDER=qwen with ASK_MODEL_*.');
-    if (!extractor) console.log(cloudReading ? 'Cloud reading is off: set GEMINI_API_KEY and GEMINI_MODEL.' : 'Cloud reading is off (set CLOUD_READING=gemini to send hard-to-read pages to Gemini).');
+    if (modal) console.log('Cloud reading uses the open handwriting reader at READ_MODEL_URL.');
+    if (!extractor) {
+      console.log(cloudReader === 'gemini' ? 'Cloud reading is off: set GEMINI_API_KEY and GEMINI_MODEL.'
+        : cloudReader === 'modal' ? 'Cloud reading is off: CLOUD_READING=modal needs READ_MODEL_URL (https) and READ_MODEL_KEY.'
+          : 'Cloud reading is off (set CLOUD_READING=modal for the handwriting reader on Modal).');
+    }
     console.log(general ? 'General questions go to Gemini, with no records.' : 'General questions are off: set GEMINI_API_KEY and GEMINI_MODEL.');
     if (extractor || answerer || general) {
       if (limits.aiPublic) console.log('AI is on for every visitor (AI_PUBLIC=true). The limits below bound its cost.');
@@ -388,7 +518,11 @@ function start() {
     }
     if (!limits.trustedProxies) console.log('Limits count the address that connects here. Behind a proxy, set TRUSTED_PROXIES to the number of proxies (usually 1).');
     if (kind === 'local') console.log(`Sharing uses the local file store (${process.env.SHARE_STORE_PATH || DEFAULT_LOCAL_SHARE_PATH}): for this machine only.`);
+    console.log(pushStore ? 'Dose reminders by push are on; the sender runs on its own (server/pushRun.ts).' : 'Dose reminders by push are off: set VAPID_PUBLIC_KEY and Supabase (or SHARE_STORE=local).');
     if (!shareStore) console.log('Sharing is off: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY, or SHARE_STORE=local on your own machine.');
+    console.log(usage.kind === 'supabase'
+      ? 'AI and share limits are counted in Supabase (usage_counts), so they survive a restart.'
+      : 'AI and share limits are counted in memory: they start again after a restart. Set up Supabase to keep them.');
   });
 }
 

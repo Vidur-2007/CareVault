@@ -3,6 +3,8 @@
 // - 'rx-rao-2026-11-13' or 'demo-prescription': the demo prescription, Aspirin strength read as "7? mg";
 // - any image: a pack photo of Dolo 650 (OCR: strength and unit need a look; frequency not on the pack);
 //   'blurry' in the name: nothing readable on the device (needsCloud), readable by the cloud reader;
+//   'handwritten' in the name: a handwritten prescription the device cannot read, read by the
+//   handwriting reader with one unsure strength, one unreadable strength and one name not in the list;
 // - 'lipid', 'hba1c', 'thyroid', 'ecg', 'kidney', 'cbc', 'x-ray': reports, dated from the file name;
 // - 'locked': a password-protected PDF (locked_pdf);
 // - 'pages': a scanned PDF of 5 pages, 2 read;
@@ -12,7 +14,7 @@ import * as T from '../../../contract/types';
 import { SAMPLE_DOCUMENT_FILES } from '../../../contract/fixtures/sampleCase';
 import type { MockCtx } from './state';
 import { applyEvidence } from './routine';
-import { COMPARE_REASONS, matchPatient } from '../../../contract/review';
+import { COMPARE_REASONS, HANDWRITING_REASONS as H, matchPatient } from '../../../contract/review';
 
 type Draft = Omit<T.FieldEvidence, 'id' | 'profileId' | 'documentId' | 'reviewedAt' | 'region' | 'page'> & { page?: number };
 
@@ -120,13 +122,57 @@ function packPhoto(source: 'ocr' | 'cloud'): Scenario {
   };
 }
 
-function scenarioFor(ctx: MockCtx, doc: T.DocumentRecord, profileName: string, allowCloud: boolean): Scenario {
+/** A handwritten prescription as the handwriting reader reads it (as core does, src/core/v2/rules/verify.ts). */
+function handwrittenPrescription(): Scenario {
+  const cloud = 'cloud' as const;
+  const base = { ingredientIndex: null, status: 'extracted' as const, source: cloud, confidence: null };
+  const line = (lineIndex: number, productName: string, ingredients: T.Ingredient[], dosesPerDay: number | null, instruction: string): T.ExtractedLine => ({
+    lineIndex, productName, ingredients, form: 'tablet', dosesPerDay, instruction, warnings: ingredients.length ? [] : ['The active ingredient is not known, so overlap with other medicines could not be checked.'],
+  });
+  const lines = [
+    line(0, 'Amlodipin 5 mg', [], 1, '1 tablet, morning, 30 days'),
+    line(1, 'Pantoprazole 4O mg', [{ name: 'pantoprazole', strength: 0, unit: 'mg' }], 1, '1 tablet, morning, 14 days'),
+    line(2, 'Septran DS', [], 2, '1 tablet, morning and night, 5 days'),
+  ];
+  const fields: Draft[] = [
+    { ...base, lineIndex: 0, field: 'medicine_name', raw: 'Amlodipin', value: 'Amlodipin 5 mg', reasons: [H.similarNames, H.notInList], suggestions: ['Amlodipine 5 mg'] },
+    { ...base, lineIndex: 0, field: 'strength', raw: '5 mg', value: '5', reasons: [H.unsure, H.decimal] },
+    { ...base, lineIndex: 0, field: 'unit', raw: '5 mg', value: 'mg', reasons: [H.mgMcg] },
+    { ...base, lineIndex: 0, field: 'frequency', raw: '1-0-0', value: '1', reasons: [] },
+    { ...base, lineIndex: 0, field: 'instruction', raw: '1-0-0, 30 days', value: '1 tablet, morning, 30 days', reasons: [] },
+    { ...base, lineIndex: 1, field: 'medicine_name', raw: 'Pantoprazole', value: 'Pantoprazole 4O mg', reasons: [H.similarNames] },
+    { ...base, lineIndex: 1, field: 'ingredient', ingredientIndex: 0, raw: 'Pantoprazole', value: 'pantoprazole', reasons: [] },
+    { ...base, lineIndex: 1, field: 'strength', ingredientIndex: 0, raw: '4O mg', value: null, reasons: [H.couldNotRead, H.decimal] },
+    { ...base, lineIndex: 1, field: 'unit', ingredientIndex: 0, raw: '4O mg', value: null, reasons: [H.couldNotRead, H.mgMcg] },
+    { ...base, lineIndex: 1, field: 'frequency', raw: '1-0-0', value: '1', reasons: [] },
+    { ...base, lineIndex: 1, field: 'instruction', raw: '1-0-0, 14 days', value: '1 tablet, morning, 14 days', reasons: [] },
+    { ...base, lineIndex: 2, field: 'medicine_name', raw: 'Septran DS', value: 'Septran DS', reasons: [H.similarNames] },
+    { ...base, lineIndex: 2, field: 'strength', raw: null, value: null, reasons: [H.couldNotRead, H.decimal] },
+    { ...base, lineIndex: 2, field: 'unit', raw: null, value: null, reasons: [H.couldNotRead, H.mgMcg] },
+    { ...base, lineIndex: 2, field: 'frequency', raw: '1-0-1', value: '2', reasons: [] },
+    { ...base, lineIndex: 2, field: 'instruction', raw: '1-0-1, 5 days', value: '1 tablet, morning and night, 5 days', reasons: [] },
+  ];
+  return {
+    kind: 'prescription', title: 'Prescription', clinicalDate: null, prescriberName: null, facility: null, patientNameRead: null,
+    tags: [], testNames: [], lines, fields, engine: 'cloud', pageCount: 1, pagesRead: 1, needsCloud: false,
+  };
+}
+
+function scenarioFor(ctx: MockCtx, doc: T.DocumentRecord, profileName: string, allowCloud: boolean, deviceOnly = false): Scenario {
   const name = scenarioName(ctx, doc);
   const patient = name.includes('mismatch') ? OTHER_PATIENT : name.includes('surname') ? `Mr. ${profileName.split(' ').at(-1)}` : profileName;
 
   if (name.includes('rx-rao-2026-11-13') || name.includes('demo-prescription')) return demoPrescription(patient);
 
   if (doc.mimeType.startsWith('image/')) {
+    if (name.includes('handwritten')) {
+      if (allowCloud) return handwrittenPrescription();
+      // The device reads printed English only: nothing of the handwriting, so every value is typed.
+      return {
+        kind: 'prescription', title: 'Prescription', clinicalDate: null, prescriberName: null, facility: null, patientNameRead: null,
+        tags: [], testNames: [], lines: [], fields: [], engine: 'on_device', pageCount: 1, pagesRead: 1, needsCloud: !deviceOnly,
+      };
+    }
     if (name.includes('blurry') && !allowCloud) {
       return {
         kind: 'other', title: doc.title, clinicalDate: null, prescriberName: null, facility: null, patientNameRead: null,
@@ -183,10 +229,10 @@ const evidenceKey = (e: Pick<T.FieldEvidence, 'field' | 'lineIndex' | 'ingredien
  * extracted and needs_verification evidence (9.2). The record gets the facts that were read
  * (patient name and match, pages); its kind, title and date are left to the details step.
  */
-export function readDocument(ctx: MockCtx, doc: T.DocumentRecord, opts: { allowCloud: boolean; cloudForced: boolean }): T.ExtractionCandidate {
+export function readDocument(ctx: MockCtx, doc: T.DocumentRecord, opts: { allowCloud: boolean; cloudForced: boolean; deviceOnly?: boolean }): T.ExtractionCandidate {
   const { state } = ctx;
   const profileName = state.profiles.find((p) => p.id === doc.profileId)?.name ?? '';
-  const s = isSeeded(ctx, doc) ? seededScenario(ctx, doc) : scenarioFor(ctx, doc, profileName, opts.allowCloud);
+  const s = isSeeded(ctx, doc) ? seededScenario(ctx, doc) : scenarioFor(ctx, doc, profileName, opts.allowCloud, opts.deviceOnly);
   const cloud = s.engine === 'cloud' || opts.cloudForced;
   if (cloud) s.engine = 'cloud';
 

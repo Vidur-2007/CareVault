@@ -5,7 +5,7 @@
 // so a chat app that fetches the link for a preview card leaves it for the person it was sent to.
 import { Clock, Eye, FileQuestion, Link2Off, Lock, Printer, TriangleAlert } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { useLocation, useParams } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import type { ServiceError, SharedPassport } from '../../contract/types';
 import { Button } from '../components/Button';
 import { Logo } from '../components/Logo';
@@ -25,7 +25,12 @@ import { SharedReports, SharedTrends, SharedVisitBrief } from './share/VisitShar
 function Frame({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-dvh bg-ground print:bg-white">
-      <div className="mx-auto w-full max-w-[940px] px-4 py-6 md:px-5 md:py-10 print:p-0">{children}</div>
+      <div className="mx-auto w-full max-w-[940px] px-4 py-6 md:px-5 md:py-10 print:p-0">
+        {children}
+        <footer className="mt-8 border-t border-line pt-3 text-secondary text-ink-3 print:hidden">
+          <Link to="/privacy" className="inline-flex min-h-11 items-center font-semibold text-teal hover:text-teal-ink">Privacy: what CareVault keeps and sends</Link>
+        </footer>
+      </div>
     </div>
   );
 }

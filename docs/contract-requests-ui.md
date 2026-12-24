@@ -165,6 +165,47 @@ On `mismatch`, UI spec 4.4 asks "Is it for <profile name>?". For *Yes*, the UI c
 - If it is, the record page keeps showing "Name does not match", and the UI should also say "You confirmed it is <name>'s record" when the `patient_name` evidence is `user_confirmed`. The UI will do that.
 - If not, which call settles it?
 
+## v2-8. One list of safety findings for every output (done 2026-12-24) (added, optional field)
+
+**What was wrong.** Possible conflicts showed every safety finding (a medicine under a recorded allergy, the same ingredient twice, the medicine cautions), but the passport carried only `flags`, the duplicate-ingredient lines. So the visit brief, the handover note, the share preview, print, snapshots, the shared page and the Passport side panel lost the allergy conflict and the cautions.
+
+**Change.**
+- `src/contract/safetyFindings.ts`: `safetyFindings()` gathers the existing rules, unchanged (`allergyItems`, each side's duplicate check, `safetyItems`), allergy conflicts first. Core and mock `attention.list` and `passport.live` both use it.
+- `Passport.findings?: PassportFinding[]`, frozen with each snapshot and carried in share payloads. It is optional: passports frozen before it show their `flags` (`passportFindings()`), so old snapshots and old links open as before. `flags` is still filled, for older app versions reading a new link.
+- The share client's schema accepts `findings`; payload versions are unchanged.
+
+## v2-9. One clock: the sample's dates move to the day it is loaded (done 2026-12-24) (changed behaviour)
+
+**What was wrong.** `todayFor` pinned the sample profiles to 14 Nov 2026, while Home, the dose schedule and the readings used the device's date. One screen said "today" was one day and the next screen another, and the banner had to explain it.
+
+**Change.**
+- `todayFor(profileId, deviceToday)` returns the device date for every profile. Its signature is unchanged.
+- `src/contract/sampleDates.ts`: when the sample is loaded (core `loadSampleProfiles`, mock `seedSample`), every date in it moves by the days from 14 Nov 2026 to the load day, never back. Ids never move. Dates printed on the sample's papers stay as printed (`DocumentRecord.clinicalDate`, `LabResult.takenOn`): the sample PDFs are scans and cannot change, a record must match its original, and the tour's prescription (13 Nov 2026 on paper) must still follow Dr. Rao's latest stored one (28 Oct 2026).
+- Core, at start-up: a sample loaded before this change is moved once to that day (`moveLoadedSampleDates`, settings key `sampleDatesRelative`). Only rows with the sample's own ids move, and in them only the values still as the fixture wrote them, so real profiles and what the family changed or added on a sample profile are never touched.
+- Tests run on the sample's own calendar: UI tests start each test at 10:00 on 14 Nov 2026 (`src/ui/test/configureTesting.ts`), and core tests pass `now`.
+
+## v2-10. Handwritten prescriptions: a prepared image, values to check, a safety check on lines (done 2026-12-24) (added, optional fields)
+
+**What was missing.** A handwritten prescription could not be read: the device reads printed English only, and the cloud reader got the original photo, name and address included. Lines typed by hand had no way into the flow, and the safety rules ran only on the saved list.
+
+**Change.**
+- `reading.read(documentId, { allowCloud, cloudImage?, deviceOnly? })`. `cloudImage` is the image the person prepared and agreed to send (cropped, covered, re-encoded on the device); it is sent instead of the original, which never leaves the device. `deviceOnly` returns what the device read even when it is not good enough (the fallback when the cloud reader is down).
+- `reading.warm()` wakes a reader that scales to zero (`POST /api/extract/warm`); it never rejects and sends nothing.
+- `attention.check(profileId, lines)` runs the shared safety rules (`safetyFindings`) on lines that are not saved yet, beside the current list, and returns only the findings that involve a line. Nothing is stored. `src/contract/prescriptionCheck.ts` holds the shared parts.
+- `FieldEvidence.suggestions?: string[]`: close matches from the device's medicine list, offered and never applied.
+- `ServiceError.readerProblem?: ReaderProblem` (`asleep`, `budget`, `offline`, `refused`, `malformed`), from the `reason` of a failed `/api/extract`.
+- `HANDWRITING_REASONS` in `src/contract/review.ts`: the reasons a handwritten value is asked about. Each makes the value need its own answer.
+- `/api/extract` may answer `{ reader: 'handwriting', … }`, which the device reads field by field (`src/core/v2/reading/handwriting.ts`), without changing a name to the reference name.
+
+## v2-11. Backups: readings and handover notes, and a 12-character passphrase (done 2026-12-24) (changed signatures)
+
+**What was missing.** Home readings and handover notes are kept in the browser by their features, outside the records, so a backup left them out and a restore on a new phone lost them. A new backup could have an 8-character passphrase.
+
+**Change.**
+- `backup.export(passphrase, extras?: DeviceExtras)`: the features' own data (by feature id, then storage key) goes into the same encrypted payload. A passphrase shorter than `BACKUP_PASSPHRASE_MIN` (12) is refused with `bad_passphrase` and `BACKUP_PASSPHRASE_TOO_SHORT`.
+- `backup.import(file, passphrase)` now returns `BackupRestored`, `{ extras }`; `extras` is null in a backup made before. Any passphrase opens a backup, so older ones made with 8 still restore.
+- The UI collects and puts back the data with `src/ui/features/backupExtras.ts`, from each module's `stored` prefix (`FeatureModule.stored`), writing only keys under that prefix.
+
 ## Notes, not requests
 
 - **Mock and core aligned in step 4:**

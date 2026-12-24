@@ -1,6 +1,9 @@
-// POST /api/extract: one image in, structured fields out, read by the Gemini API.
+// POST /api/extract: one image in, structured fields out, read by the Gemini API or by the open
+// handwriting reader on Modal (readHandwriting.ts, CLOUD_READING=modal).
 // Nothing is stored and request bodies are never logged.
 import { requireAiAccess, type AiAccess } from './aiAccess.ts';
+import { ReaderError, type ReaderProblem } from './readHandwriting.ts';
+import { aiLimitReply, type AiBudget } from './usage.ts';
 import { GoogleGenAI } from '@google/genai';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -122,6 +125,8 @@ const requestBody = z.object({
 });
 
 const answer = z.object({
+  /** 'handwriting': lines read field by field, each with its own "unsure" mark (readHandwriting.ts). */
+  reader: z.literal('handwriting').optional(),
   documentType: z.unknown(),
   documentDate: z.unknown(),
   prescriberName: z.unknown(),
@@ -129,10 +134,23 @@ const answer = z.object({
   lines: z.array(z.unknown()),
 });
 
+/** What the person is told for each problem with the reader; `reason` lets the device offer what comes next. */
+export const PROBLEM_REPLY: Record<ReaderProblem, { status: 502 | 503; error: string }> = {
+  asleep: { status: 503, error: 'The handwriting reader is asleep or still waking up. That can take two or three minutes. Try again shortly, or use what this device read.' },
+  budget: { status: 503, error: 'The handwriting reader has used up its free allowance for now. Use what this device read, or type the values beside the photo.' },
+  offline: { status: 503, error: 'The handwriting reader is offline. Use what this device read, or type the values beside the photo.' },
+  refused: { status: 503, error: 'The handwriting reader is not set up correctly on this server. Use what this device read, or type the values beside the photo.' },
+  malformed: { status: 502, error: 'The reader’s answer was not in the expected form, so none of it was used. Try again, or type the values beside the photo.' },
+};
+
 export interface ExtractRouteOptions extends AiAccess {
   extractor: Extractor | null;
+  /** Wakes a scaled-to-zero reader (POST /api/extract/warm); absent for a reader that never sleeps. */
+  warm?: (() => void) | null;
   /** Null when this caller may read one more page, otherwise the seconds to wait. */
-  budget?: (c: Context) => number | null;
+  budget?: AiBudget;
+  /** Whether this caller may wake the reader once more (warming starts a GPU). Absent: always. */
+  warmBudget?: (c: Context) => Promise<boolean>;
   timeoutMs?: number;
 }
 
@@ -147,9 +165,18 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-export function extractRoutes({ extractor, accessCode, localAi, signIn, open, now, budget = () => null, timeoutMs = EXTRACT_TIMEOUT_MS }: ExtractRouteOptions): Hono {
+export function extractRoutes({ extractor, warm = null, accessCode, localAi, signIn, open, now, budget = async () => null, warmBudget = async () => true, timeoutMs = EXTRACT_TIMEOUT_MS }: ExtractRouteOptions): Hono {
   const app = new Hono();
   app.use('*', requireAiAccess({ accessCode, localAi, signIn, open, now }, Boolean(extractor)));
+
+  // Sent when the person opens the step that prepares a photo: nothing is sent to the reader but
+  // a request for its model list, so it can wake while they crop the page.
+  app.post('/warm', async (c) => {
+    if (!extractor) return c.json({ error: 'Cloud reading is not set up on this server.' }, 503);
+    // Over its limit, a wake-up is skipped quietly: the read itself still wakes the reader.
+    if (await warmBudget(c)) warm?.();
+    return c.body(null, 204);
+  });
 
   app.post(
     '/',
@@ -162,17 +189,22 @@ export function extractRoutes({ extractor, accessCode, localAi, signIn, open, no
       const { imageBase64, mimeType, page } = parsed.data;
       if (Math.floor((imageBase64.length * 3) / 4) > MAX_IMAGE_BYTES) return c.json({ error: 'The image is larger than 6 MB.' }, 413);
 
-      const wait = budget(c);
-      if (wait !== null) {
-        c.header('retry-after', String(wait));
-        return c.json({ error: 'The cloud reader has been used a lot. Please try again later.' }, 429);
-      }
+      const limited = await budget(c);
+      if (limited) return aiLimitReply(c, limited);
 
       let result: unknown;
       try {
         result = await within(page === undefined ? extractor(imageBase64, mimeType) : extractor(imageBase64, mimeType, page), timeoutMs);
       } catch (error) {
-        if (error instanceof TimedOut) return c.json({ error: 'The cloud reader took too long.' }, 504);
+        if (error instanceof TimedOut) {
+          return warm
+            ? c.json({ error: PROBLEM_REPLY.asleep.error, reason: 'asleep' }, 504)
+            : c.json({ error: 'The cloud reader took too long.' }, 504);
+        }
+        if (error instanceof ReaderError) {
+          const reply = PROBLEM_REPLY[error.problem];
+          return c.json({ error: reply.error, reason: error.problem }, reply.status);
+        }
         // The cause may quote the request, so it is not logged or returned.
         return c.json({ error: 'The cloud reader could not read this image.' }, 502);
       }

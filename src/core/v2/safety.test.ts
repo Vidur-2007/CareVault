@@ -12,6 +12,7 @@ import { CareVaultDbV2 } from './db/schema';
 import type { ReadingDepsV2 } from './reading/read';
 import { parsePages } from './reading/parse';
 import { matchPatient } from './rules/patient';
+import { firstRow, opened, patch } from './db/opened';
 
 const NOW = new Date('2026-12-09T12:00:00Z');
 const PASS = 'synthetic-passphrase';
@@ -254,8 +255,8 @@ describe('F3 ownership while reading and after moving', () => {
     const visit = await d.s.visits.save({ profileId: a.id, prescriberId: f.doctor.id, at: '2026-12-20T10:00:00Z', questions: [], sharedDocumentIds: [f.record.id] });
     await d.db.gmailImports.put({ profileId: a.id, messageId: 'm', attachmentId: '1', documentId: f.record.id, importedAt: NOW.toISOString() });
     await d.s.documents.assignProfile(f.record.id, b.id);
-    expect(await d.db.gmailImports.get([a.id, 'm', '1'])).toBeUndefined();
-    expect(await d.db.gmailImports.get([b.id, 'm', '1'])).toMatchObject({ documentId: f.record.id });
+    expect(await opened(d.db).gmailImports.get([a.id, 'm', '1'])).toBeUndefined();
+    expect(await opened(d.db).gmailImports.get([b.id, 'm', '1'])).toMatchObject({ documentId: f.record.id });
     expect(await d.s.routine.get(changed[0].id)).toMatchObject({ status: 'uncertain', sourceDocumentId: null });
     expect((await d.s.visits.next(a.id))).toMatchObject({ id: visit.id, sharedDocumentIds: [] });
     const backup = await d.s.backup.export(PASS);
@@ -303,7 +304,7 @@ describe('F5 undo follows the order of the changes, not the clock', () => {
 });
 
 describe('F1 and F6 recovery', () => {
-  const dump = async (db: CareVaultDbV2) => ({ routine: await db.routine.toArray(), events: await db.routineEvents.toArray(), files: await Promise.all((await db.files.toArray()).map((f) => f.blob.text())) });
+  const dump = async (db: CareVaultDbV2) => ({ routine: await opened(db).routine.toArray(), events: await opened(db).routineEvents.toArray(), files: await Promise.all((await opened(db).files.toArray()).map((f) => f.blob.text())) });
   it('restores after undoing an addition, on another device', async () => {
     const d = device();
     const p = await d.s.profiles.create(person);
@@ -317,9 +318,9 @@ describe('F1 and F6 recovery', () => {
     expect((await d.s.settings.get()).lastBackupAt).toBe(NOW.toISOString());
   });
   it.each([
-    ['evidence of another profile', async (db: CareVaultDbV2, b: string, docId: string) => db.fieldEvidence.update((await db.fieldEvidence.where('documentId').equals(docId).first())!.id, { profileId: b })],
-    ['a history entry of another profile', async (db: CareVaultDbV2, b: string) => db.routineEvents.update((await db.routineEvents.toCollection().first())!.id, { profileId: b })],
-    ['a row of the wrong shape', async (db: CareVaultDbV2) => db.routine.update((await db.routine.toCollection().first())!.id, { ingredients: 'aspirin' as never })],
+    ['evidence of another profile', async (db: CareVaultDbV2, b: string, docId: string) => patch(db, 'fieldEvidence', (await firstRow(db, 'fieldEvidence', 'documentId', docId)).id, { profileId: b })],
+    ['a history entry of another profile', async (db: CareVaultDbV2, b: string) => patch(db, 'routineEvents', (await firstRow(db, 'routineEvents')).id, { profileId: b })],
+    ['a row of the wrong shape', async (db: CareVaultDbV2) => patch(db, 'routine', (await firstRow(db, 'routine')).id, { ingredients: 'aspirin' as never })],
   ])('refuses %s and leaves the device as it was', async (_, damage) => {
     const d = device([rx('Tab. Amlodipine 5 mg 1-0-0')]);
     const a = await d.s.profiles.create(person); const b = await d.s.profiles.create({ ...person, name: 'Lakshmi Iyer' });
@@ -340,12 +341,12 @@ describe('values read by an earlier version are looked at again', () => {
     const p = await d.s.profiles.create(person);
     const f = await filed(d, p);
     await f.save();
-    const ids = Object.fromEntries((await d.db.fieldEvidence.toArray()).map((e) => [e.field, e.id]));
+    const ids = Object.fromEntries((await opened(d.db).fieldEvidence.toArray()).map((e) => [e.field, e.id]));
     // As version 1 of the reader stored "Tab Thyronorm 50 mcg 1/2-0-1/2".
-    await d.db.fieldEvidence.update(ids.medicine_name, { raw: 'Thyronorm 50 mcg', value: 'Thyronorm 50 mcg', status: 'user_confirmed' });
-    await d.db.fieldEvidence.update(ids.ingredient, { raw: 'Thyronorm', value: 'thyronorm', status: 'user_confirmed' });
-    await d.db.fieldEvidence.update(ids.frequency, { raw: '2-0-1', value: '3', status: 'user_confirmed' });
-    await d.db.fieldEvidence.update(ids.strength, { value: '-5', status: 'user_corrected' });
+    await patch(d.db, 'fieldEvidence', ids.medicine_name, { raw: 'Thyronorm 50 mcg', value: 'Thyronorm 50 mcg', status: 'user_confirmed' });
+    await patch(d.db, 'fieldEvidence', ids.ingredient, { raw: 'Thyronorm', value: 'thyronorm', status: 'user_confirmed' });
+    await patch(d.db, 'fieldEvidence', ids.frequency, { raw: '2-0-1', value: '3', status: 'user_confirmed' });
+    await patch(d.db, 'fieldEvidence', ids.strength, { value: '-5', status: 'user_corrected' });
     const older = await exportBackupV2(createReposV2(d.db, createChangeNotifier()), PASS, { iterations: 1000, readingRules: 1 });
     await d.s.backup.import(older, PASS);
     const after = Object.fromEntries((await d.s.documents.fields(f.record.id)).map((e) => [e.field, e]));

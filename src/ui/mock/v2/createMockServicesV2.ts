@@ -11,7 +11,7 @@
 //     'verification'   every routine write that takes values from a document rejects with
 //                      'verification_required';
 //     'assistant'      records.askAssistant and records.askGeneral reject with 'network'.
-// - "Today" is todayFor(profileId, device date): the sample profiles stay on 14 Nov 2026.
+// - "Today" is the device date for every profile; the sample's dates move to the day it is seeded.
 // Reading scenarios are chosen by file name: see ./reading.ts.
 import { activityEntry, addActivity, type ActivityEntry, type ActivityInput } from '../../../contract/activity';
 import { buildSharedReports, LINK_USED_MESSAGE, MAX_SHARE_CHARS, sealedChars, SHARE_HOURS_MESSAGE, sharePayload, tooLargeMessage, validShareHours } from '../../../contract/visitShare';
@@ -34,7 +34,7 @@ import * as T from '../../../contract/types';
 import { placeholderPdf } from '../placeholderPdf';
 import { migrateV1, type V1MockData } from './migrate';
 import { assertBirthYear, assertLength, decideFields, isOwnerPending, isReviewed, LIMITS } from '../../../contract/review';
-import { attentionItems, getProfile, livePassport, ownDocuments, withOwner } from './passport';
+import { attentionItems, checkLines, getProfile, livePassport, ownDocuments, withOwner } from './passport';
 import { GMAIL_ATTACHMENTS, attachmentDetails, readDocument } from './reading';
 import {
   applyEvidence, changeStatus, computeRows, createEntry, decide, evidenceOf, getMedicine, ingredientTotals,
@@ -108,7 +108,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
     now: () => new Date().toISOString(),
     today: (profileId) => todayFor(profileId, deviceToday()),
   };
-  if (options.seeded ?? true) seedSample(state);
+  if (options.seeded ?? true) seedSample(state, deviceToday());
 
   // ---------- plumbing ----------
 
@@ -148,6 +148,20 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
     notify();
     return result;
   }
+
+  // The vault, as in the core (core/v2/vault/service.ts), in memory. The mock keeps no real
+  // records, so nothing here is encrypted: sealText only marks and encodes the text.
+  const VAULT_MIN = 12;
+  let vaultState: { state: T.VaultStatus['state']; passphrase: string | null; recovery: string | null; unlocked: boolean } =
+    { state: 'off', passphrase: null, recovery: null, unlocked: true };
+  const codeText = (code: string) => code.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  const mockRecoveryCode = () => Array.from({ length: 8 }, () => Array.from({ length: 4 }, () => '0123456789ABCDEFGHJKMNPQRSTVWXYZ'[Math.floor(Math.random() * 32)]).join('')).join('-');
+  const tooShort = (p: string) => {
+    if (p.trim().length < VAULT_MIN) throw new T.ServiceError('bad_passphrase', `Use at least ${VAULT_MIN} characters.`);
+  };
+  const vaultCheck = (passphrase: string) => {
+    if (passphrase !== vaultState.passphrase) throw new T.ServiceError('bad_passphrase', 'That passphrase is not right.');
+  };
 
   let persisted: boolean | null = false;
   // The privacy activity log, as in the core (contract/activity.ts).
@@ -348,7 +362,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         state.shares = state.shares.filter((s) => s.link.profileId !== id);
         state.revisions.delete(id);
       }),
-      loadSampleProfile: () => write('profiles', () => seedSample(state)),
+      loadSampleProfile: () => write('profiles', () => seedSample(state, deviceToday())),
       prescribers: (profileId) => read('profiles', () => state.prescribers.filter((p) => p.profileId === profileId)),
       addPrescriber: (profileId, input) => write('profiles', () => {
         getProfile(ctx, profileId);
@@ -449,16 +463,17 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
     },
 
     reading: {
+      warm: async () => undefined,
       read: (documentId, opts) => write('reading', () => {
         const d = getDoc(documentId);
-        if (on('cloud_consent') && !opts.allowCloud) {
+        if (on('cloud_consent') && !opts.allowCloud && !opts.deviceOnly) {
           throw new T.ServiceError('cloud_consent_required', 'This page could not be read on the device. It can be read by the cloud reader if you allow it.');
         }
         const name = (state.fileNames.get(d.id) ?? '').toLowerCase();
         if (d.mimeType === 'application/pdf' && (on('locked') || name.includes('locked'))) {
           throw new T.ServiceError('locked_pdf', 'This PDF is password-protected. It is saved; fill in the details by hand.');
         }
-        const candidate = readDocument(ctx, d, { allowCloud: opts.allowCloud, cloudForced: on('cloud_consent') && opts.allowCloud });
+        const candidate = readDocument(ctx, d, { allowCloud: opts.allowCloud, cloudForced: on('cloud_consent') && opts.allowCloud, deviceOnly: opts.deviceOnly });
         if (candidate.engine === 'cloud') logActivity({ kind: 'cloud_read', profileId: d.profileId, count: 1, ok: true });
         return candidate;
       }, 2),
@@ -709,6 +724,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
 
     attention: {
       list: (profileId) => read('attention', () => attentionItems(ctx, profileId)),
+      check: (profileId, lines) => read('attention', () => checkLines(ctx, profileId, lines)),
     },
 
     records: {
@@ -939,8 +955,9 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
     },
 
     backup: {
-      export: (passphrase) => write('backup', async () => {
-        if (passphrase.length < 8) throw new T.ServiceError('bad_passphrase', 'Use a passphrase of at least 8 characters.');
+      export: (passphrase, extras = {}) => write('backup', async () => {
+        // New backups only: a restore takes any passphrase, as the real one does.
+        if (passphrase.length < T.BACKUP_PASSPHRASE_MIN) throw new T.ServiceError('bad_passphrase', T.BACKUP_PASSPHRASE_TOO_SHORT);
         const check = await sha256Hex(new Blob([`carevault-mock:${passphrase}`]));
         const files: Record<string, { type: string; data: string }> = {};
         for (const [id, blob] of state.files) files[id] = { type: blob.type, data: await toBase64(blob) };
@@ -949,11 +966,11 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
           revisions: [...state.revisions], gmail: { connected: state.gmail.connected, imported: [...state.gmail.imported] },
         };
         state.settings.lastBackupAt = ctx.now();
-        const payload = { format: BACKUP_FORMAT, version: 2, check, data, files };
+        const payload = { format: BACKUP_FORMAT, version: 2, check, data, files, extras };
         return new Blob([JSON.stringify(payload)], { type: 'application/json' });
       }),
       import: (file, passphrase) => write('backup', async () => {
-        let parsed: { format?: string; version?: number; check?: string; data?: Record<string, unknown>; files?: Record<string, { type: string; data: string }> };
+        let parsed: { format?: string; version?: number; check?: string; data?: Record<string, unknown>; files?: Record<string, { type: string; data: string }>; extras?: T.DeviceExtras };
         try {
           parsed = JSON.parse(await file.text());
         } catch {
@@ -983,6 +1000,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
           for (const [id, f] of Object.entries(parsed.files ?? {})) next.files.set(id, fromBase64(f.data));
         }
         state = next;
+        return { extras: parsed.extras ?? null };
       }, 2),
     },
 
@@ -1012,7 +1030,59 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         if (!opts?.leaveLinks) turnOffLinks(null);
         state = emptyState();
         activity = [];
+        vaultState = { state: 'off', passphrase: null, recovery: null, unlocked: true };
       }),
+    },
+
+    vault: {
+      status: () => read('device', () => ({ state: vaultState.state, unlocked: vaultState.state === 'off' || vaultState.unlocked, left: 0 })),
+      begin: (passphrase) => write('device', () => {
+        tooShort(passphrase);
+        if (vaultState.state !== 'off') throw new T.ServiceError('stale', 'The records are already encrypted, or being converted.');
+        const recoveryCode = mockRecoveryCode();
+        vaultState = { state: 'encrypting', passphrase, recovery: recoveryCode, unlocked: true };
+        return { recoveryCode };
+      }),
+      convert: (onProgress) => write('device', () => {
+        if (vaultState.state === 'encrypting') vaultState = { ...vaultState, state: 'on' };
+        else if (vaultState.state === 'decrypting') vaultState = { state: 'off', passphrase: null, recovery: null, unlocked: true };
+        onProgress?.(1, 1);
+      }),
+      unlock: (passphrase) => write('device', () => {
+        if (vaultState.state === 'off') return true;
+        if (passphrase !== vaultState.passphrase) return false;
+        vaultState = { ...vaultState, unlocked: true };
+        return true;
+      }),
+      recover: (code, next) => write('device', () => {
+        tooShort(next);
+        if (!vaultState.recovery || codeText(code) !== codeText(vaultState.recovery)) return false;
+        vaultState = { ...vaultState, passphrase: next, unlocked: true };
+        return true;
+      }),
+      changePassphrase: (current, next) => write('device', () => {
+        tooShort(next);
+        vaultCheck(current);
+        vaultState = { ...vaultState, passphrase: next };
+      }),
+      newRecoveryCode: (passphrase) => write('device', () => {
+        vaultCheck(passphrase);
+        const recoveryCode = mockRecoveryCode();
+        vaultState = { ...vaultState, recovery: recoveryCode };
+        return recoveryCode;
+      }),
+      turnOff: (passphrase) => write('device', () => {
+        if (vaultState.state === 'off') return;
+        vaultCheck(passphrase);
+        vaultState = { ...vaultState, state: 'decrypting', unlocked: true };
+      }),
+      lock: () => write('device', () => {
+        vaultState = { ...vaultState, unlocked: false };
+      }),
+      sealText: async (_place, text) => (vaultState.state === 'on' || vaultState.state === 'encrypting'
+        ? `cv1:${btoa(String.fromCharCode(...new TextEncoder().encode(text)))}` : text),
+      openText: async (_place, stored) => (stored.startsWith('cv1:')
+        ? new TextDecoder().decode(Uint8Array.from(atob(stored.slice(4)), (c) => c.charCodeAt(0))) : stored),
     },
 
     activity: {

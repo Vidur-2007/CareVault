@@ -1,7 +1,9 @@
 // The choices held on screen before "Save these choices" (UI spec 4.7). They are kept for this tab
 // while the user goes to Check the values and comes back, keyed by row (see rowKey), and cleared
-// once saved or when the review is put off with Not now.
+// once saved or when the review is put off with Not now. When the records are encrypted they are
+// kept in this tab's memory only (lib/localStore.ts).
 import { useCallback, useState } from 'react';
+import * as localStore from '../../lib/localStore';
 import type { Held } from './reviewText';
 
 export const HELD_PREFIX = 'cv.review.';
@@ -10,7 +12,7 @@ const storageKey = heldKey;
 
 function load(documentId: string): Record<string, Held> {
   try {
-    const raw = sessionStorage.getItem(storageKey(documentId));
+    const raw = localStore.sessionGet(storageKey(documentId));
     const parsed: unknown = raw ? JSON.parse(raw) : null;
     return parsed && typeof parsed === 'object' ? (parsed as Record<string, Held>) : {};
   } catch {
@@ -20,8 +22,8 @@ function load(documentId: string): Record<string, Held> {
 
 function store(documentId: string, held: Record<string, Held>) {
   try {
-    if (Object.keys(held).length === 0) sessionStorage.removeItem(storageKey(documentId));
-    else sessionStorage.setItem(storageKey(documentId), JSON.stringify(held));
+    if (Object.keys(held).length === 0) localStore.sessionRemove(storageKey(documentId));
+    else localStore.sessionSet(storageKey(documentId), JSON.stringify(held));
   } catch {
     // Storage may be unavailable; the choices still work for this visit.
   }

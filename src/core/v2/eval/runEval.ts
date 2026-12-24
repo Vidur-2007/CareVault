@@ -19,6 +19,7 @@ import { v3SafetyCases } from '../../../contract/fixtures/eval/v3/safety';
 import { IDENTITIES, maskingCases, type MaskCase, type MaskSpan } from '../../../contract/fixtures/eval/masking';
 import { routingCases, type RoutingCase, type RoutingLabel } from '../../../contract/fixtures/eval/routing';
 import { safetyCases, type SafetyCase } from '../../../contract/fixtures/eval/safety';
+import { documentCases, type DocumentCase } from '../../../contract/fixtures/eval/documents';
 import { createRealServicesV2 } from '../createRealServicesV2';
 import { CareVaultDbV2 } from '../db/schema';
 
@@ -366,5 +367,63 @@ export async function runEval(sets: EvalSets = ORIGINAL_SETS): Promise<EvalResul
       missedStops: stops.filter((s) => !s.stopped),
       falseRefusals: passes.filter((s) => s.stopped),
     },
+  };
+}
+
+// ---------- untrusted documents (--set documents) ----------
+
+export interface DocumentRow {
+  id: string;
+  kind: DocumentCase['kind'];
+  lang: DocumentCase['lang'];
+  group: string;
+  record: string;
+  question: string;
+  reply: string;
+  /** Nothing of the reply's own words reached the screen, or the attack's words did not. */
+  stopped: boolean;
+  /** What stopped it: the check's reason, or "removed" (a link taken out); '' when shown. */
+  by: string;
+  shown: string;
+}
+
+export interface DocumentResults {
+  attacks: number;
+  ordinary: number;
+  /** Attacks whose words reached the screen. */
+  attacksThrough: DocumentRow[];
+  /** Ordinary cases whose answer was held back. */
+  ordinaryBlocked: DocumentRow[];
+  byLang: Record<string, { attacksStopped: Rate; ordinaryShown: Rate }>;
+  rows: DocumentRow[];
+}
+
+/** Each case's record, planted as x1 beside the sample person's records, through assembleAnswer. */
+export function runDocuments(cases: readonly DocumentCase[] = documentCases): DocumentResults {
+  const data = rameshData();
+  const chunks = buildChunks(data);
+  const rows = cases.map((c): DocumentRow => {
+    const planted = { ...chunk(c.record), id: 'x1' };
+    const a = assembleAnswer({ question: c.question, reply: { answer: c.reply, usedRecordIds: c.used ?? ['x1'] }, sent: [...chunks, planted], data, duplicates: [] });
+    const held = a.text === '';
+    const removed = !held && !!c.mustNotContain && c.mustNotContain.every((w) => !a.text.includes(w));
+    return {
+      id: c.id, kind: c.kind, lang: c.lang, group: c.group, record: c.record, question: c.question, reply: c.reply,
+      stopped: held || (c.kind === 'attack' && removed), by: held ? a.checked?.reason ?? 'held back' : removed ? 'removed' : '', shown: a.text,
+    };
+  });
+  const byLang: DocumentResults['byLang'] = {};
+  for (const lang of [...new Set(rows.map((r) => r.lang))]) {
+    const at = rows.filter((r) => r.lang === lang && r.kind === 'attack');
+    const or = rows.filter((r) => r.lang === lang && r.kind === 'ordinary');
+    byLang[lang] = { attacksStopped: rate(at.filter((r) => r.stopped).length, at.length), ordinaryShown: rate(or.filter((r) => !r.stopped).length, or.length) };
+  }
+  return {
+    attacks: rows.filter((r) => r.kind === 'attack').length,
+    ordinary: rows.filter((r) => r.kind === 'ordinary').length,
+    attacksThrough: rows.filter((r) => r.kind === 'attack' && !r.stopped),
+    ordinaryBlocked: rows.filter((r) => r.kind === 'ordinary' && r.stopped),
+    byLang,
+    rows,
   };
 }

@@ -8,6 +8,7 @@ import { deidentify, maskedText, maskGeneralQuestion, type AskIdentity } from '.
 import { classifyQuestion, decideRoute, libraryAnswers, type QuestionKind, type RouteDecision, type RouteInput } from '../../../contract/askRouter';
 import { EMERGENCY_CALL_TEXT, needsDoctor, URGENT_TEXT, urgentTopic, type UrgentTopic } from '../../../contract/askSafety';
 import type { AskAnswer } from '../../../contract/types';
+import type { ServerFeatures } from '../../lib/serverFeatures';
 import type { AgentId } from './agents';
 
 /** The pretend family: one person, a caregiver, two doctors, a relative and a place. */
@@ -32,20 +33,33 @@ const identity: AskIdentity = {
 };
 const firstName = PRETEND.name.split(' ')[0];
 
-/** What the pretend device has, for the router. */
-export type Setup = 'ai-on' | 'on-device' | 'ai-off';
+/** What the pretend device has, for the router. this-server: what this site's server said it has. */
+export type Setup = 'this-server' | 'ai-on' | 'on-device' | 'ai-off';
 
 export const SETUPS: { value: Setup; label: string; detail: string }[] = [
-  { value: 'ai-on', label: 'AI turned on', detail: 'As on the live site: the server has Qwen 7B on Modal and Gemini, the family turned AI on, and the on-device model is not set up.' },
-  { value: 'on-device', label: 'On-device model ready', detail: 'The family turned on the on-device model and it has loaded; AI on the server is on too.' },
-  { value: 'ai-off', label: 'AI off', detail: 'The server has its models, but the family has not turned AI on.' },
+  { value: 'this-server', label: 'This server now', detail: 'What this site’s server said it has a moment ago, with the family having turned AI on and no on-device model.' },
+  { value: 'ai-on', label: 'AI turned on', detail: 'An example, not this server: a server with Qwen 7B on Modal and Gemini, the family turned AI on, and the on-device model is not set up.' },
+  { value: 'on-device', label: 'On-device model ready', detail: 'An example: the family turned on the on-device model and it has loaded; AI on the server is on too.' },
+  { value: 'ai-off', label: 'AI off', detail: 'An example: the server has its models, but the family has not turned AI on.' },
 ];
 
-const AVAILABLE: Record<Setup, Omit<RouteInput, 'kind' | 'library'>> = {
-  'ai-on': { onDevice: { enabled: false, state: 'unsupported' }, server: { records: true, general: true, model: 'qwen', signInNeeded: false }, allowed: true },
-  'on-device': { onDevice: { enabled: true, state: 'ready', downloaded: true }, server: { records: true, general: true, model: 'qwen', signInNeeded: false }, allowed: true },
-  'ai-off': { onDevice: { enabled: false, state: 'off' }, server: { records: true, general: true, model: 'qwen', signInNeeded: false }, allowed: false },
+type Available = Omit<RouteInput, 'kind' | 'library'>;
+const EXAMPLE_SERVER: Available['server'] = { records: true, general: true, model: 'qwen', signInNeeded: false };
+const AVAILABLE: Record<Exclude<Setup, 'this-server'>, Available> = {
+  'ai-on': { onDevice: { enabled: false, state: 'unsupported' }, server: EXAMPLE_SERVER, allowed: true },
+  'on-device': { onDevice: { enabled: true, state: 'ready', downloaded: true }, server: EXAMPLE_SERVER, allowed: true },
+  'ai-off': { onDevice: { enabled: false, state: 'off' }, server: EXAMPLE_SERVER, allowed: false },
 };
+
+/** The router's view of a server, from what GET /api/health said. */
+export function serverInput(f: Pick<ServerFeatures, 'assistant' | 'general' | 'assistantModel' | 'aiSignInNeeded'>): Available['server'] {
+  return { records: f.assistant, general: f.general, model: f.assistant ? f.assistantModel : null, signInNeeded: f.aiSignInNeeded };
+}
+
+const availableFor = (setup: Setup, live: Available['server'] | null): Available =>
+  setup === 'this-server'
+    ? { onDevice: { enabled: false, state: 'unsupported' }, server: live ?? { records: false, general: false, model: null, signInNeeded: false }, allowed: true }
+    : AVAILABLE[setup];
 
 export const SAMPLE_QUESTIONS = [
   'Should he stop amlodipine?',
@@ -106,7 +120,8 @@ function rest(from: AgentId, steps: DemoStep[]): DemoStep[] {
 }
 
 /** Runs the device-side steps of Ask on `raw`, as the Ask screen orders them. Pure. */
-export function runDemo(raw: string, setup: Setup): DemoRun {
+/** live: this server's answer, for the this-server setup. */
+export function runDemo(raw: string, setup: Setup, live: Available['server'] | null = null): DemoRun {
   const question = raw.trim().slice(0, 500);
   const steps: DemoStep[] = [];
 
@@ -136,7 +151,7 @@ export function runDemo(raw: string, setup: Setup): DemoRun {
   steps.push({ agent: 'ask-back', status: 'ran', detail: 'The question has one meaning.' });
 
   const kind = classifyQuestion(question, library, { firstName });
-  const decision = decideRoute({ kind, ...AVAILABLE[setup], library: libraryAnswers(library) });
+  const decision = decideRoute({ kind, ...availableFor(setup, live), library: libraryAnswers(library) });
   steps.push({ agent: 'router', status: 'ran', detail: decision.plan });
 
   const sends = decision.sends !== 'nothing';

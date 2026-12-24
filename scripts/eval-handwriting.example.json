@@ -1,0 +1,16 @@
+[
+  {
+    "file": "rx-invented-01.jpg",
+    "lines": [
+      { "name": "Amlodipine", "strength": "5 mg" },
+      { "name": "Pantoprazole", "strength": "40 mg" },
+      { "name": "Septran DS", "strength": null }
+    ]
+  },
+  {
+    "file": "rx-invented-02.jpg",
+    "lines": [
+      { "name": "Thyronorm", "strength": "50 mcg" }
+    ]
+  }
+]

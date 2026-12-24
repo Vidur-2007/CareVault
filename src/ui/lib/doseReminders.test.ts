@@ -23,9 +23,9 @@ describe('dose reminders', () => {
     expect(dueReminders(at(8, 40), DEFAULT_TIMES, [], [])).toEqual([]);
   });
   it('are off until turned on, keep only valid times, and remember what was shown today only', () => {
-    expect(loadReminders()).toEqual({ on: false, times: DEFAULT_TIMES });
+    expect(loadReminders()).toEqual({ on: false, times: DEFAULT_TIMES, push: false });
     localStorage.setItem(REMINDER_KEY, JSON.stringify({ on: true, times: { bedtime: '21:15', after_lunch: '25:00' } }));
-    expect(loadReminders()).toEqual({ on: true, times: { ...DEFAULT_TIMES, bedtime: '21:15' } });
+    expect(loadReminders()).toEqual({ on: true, times: { ...DEFAULT_TIMES, bedtime: '21:15' }, push: false });
     saveReminders({ on: false, times: DEFAULT_TIMES });
     expect(loadReminders().on).toBe(false);
     saveFired('2026-11-14', ['bedtime']);

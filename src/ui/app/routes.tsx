@@ -78,6 +78,8 @@ export const routes: RouteObject[] = [
     ],
   },
   { path: '/share/:id', element: screen(() => import('../screens/ShareScreen'), (m) => m.ShareScreen) },
+  // Outside the lock too: a locked device, Welcome and a shared passport all link here.
+  { path: '/privacy', element: screen(() => import('../screens/PrivacyScreen'), (m) => m.PrivacyScreen) },
   ...PLANNED_ROUTES.filter((r) => r.bare).map(placeholder),
   // Private: not linked from navigation. Kept for design review.
 ];

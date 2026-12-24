@@ -14,6 +14,7 @@ import { REASONS } from './rules/verify';
 import { isIsoDate } from '../../contract/review';
 import { createRealServicesV2, detectMimeType, newestDocumentFirst } from './createRealServicesV2';
 import { CareVaultDbV2 } from './db/schema';
+import { opened, removeRow } from './db/opened';
 
 let counter = 0;
 let db: CareVaultDbV2;
@@ -168,7 +169,7 @@ describe('documents: read, update, file', () => {
     const offline = createRealServicesV2({ db, fetch: (async () => { throw new TypeError('offline'); }) as typeof fetch });
     expect(await codeOf(offline.documents.file(IDS.documents.ecg))).toBe('network');
     const { record } = await services.documents.add(IDS.ramesh, pdf('mine'), { source: 'upload' });
-    await db.files.delete(record.id);
+    await removeRow(db, 'files', record.id);
     expect(await codeOf(services.documents.file(record.id))).toBe('not_found');
   });
 });
@@ -196,11 +197,11 @@ describe('documents: reassign and remove', () => {
     expect(result.activeShares[0]).not.toHaveProperty('revokeToken');
 
     expect(await codeOf(services.documents.get(IDS.documents.lipidProfile))).toBe('not_found');
-    expect(await db.files.get(IDS.documents.lipidProfile)).toBeUndefined();
-    expect(await db.fieldEvidence.get('ev')).toBeUndefined();
-    const snapshot = (await db.snapshots.get('snap-1'))!;
+    expect(await opened(db).files.get(IDS.documents.lipidProfile)).toBeUndefined();
+    expect(await opened(db).fieldEvidence.get('ev')).toBeUndefined();
+    const snapshot = (await opened(db).snapshots.get('snap-1'))!;
     expect(snapshot.passport.documents[0]).toMatchObject({ documentId: IDS.documents.lipidProfile, title: 'Lipid profile', removedAt: clock.toISOString() });
-    expect((await db.visits.get(IDS.visit))!.sharedDocumentIds).toEqual([IDS.documents.ecg]);
+    expect((await opened(db).visits.get(IDS.visit))!.sharedDocumentIds).toEqual([IDS.documents.ecg]);
 
     await services.documents.remove(IDS.documents.raoLatest);
     expect(await db.prescriptionLines.where('documentId').equals(IDS.documents.raoLatest).count()).toBe(0);
@@ -213,7 +214,7 @@ describe('documents: reassign and remove', () => {
     await db.fieldEvidence.put({ id: 'ev', profileId: IDS.ramesh, documentId: record.id, field: 'patient_name', lineIndex: null, ingredientIndex: null, page: 1, raw: 'Lakshmi Iyer', value: 'Lakshmi Iyer', status: 'extracted', reasons: [], source: 'ocr', confidence: 0.9, region: null, reviewedAt: null });
     const moved = await services.documents.assignProfile(record.id, IDS.lakshmi);
     expect(moved).toMatchObject({ profileId: IDS.lakshmi, prescriberId: null });
-    expect((await db.fieldEvidence.get('ev'))!.profileId).toBe(IDS.lakshmi);
+    expect((await opened(db).fieldEvidence.get('ev'))!.profileId).toBe(IDS.lakshmi);
     expect((await services.documents.list(IDS.ramesh)).some((d) => d.id === record.id)).toBe(false);
     expect(await services.documents.assignProfile(record.id, IDS.lakshmi)).toEqual(moved);
     expect(await codeOf(services.documents.assignProfile(record.id, 'nobody'))).toBe('not_found');

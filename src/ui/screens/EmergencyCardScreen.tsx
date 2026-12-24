@@ -19,6 +19,7 @@ import { unresolvedText } from '../lib/changes';
 import { cx } from '../lib/cx';
 import { ageFrom, formatDate, formatLocalDateTime } from '../lib/format';
 import { telHref } from './ask/askText';
+import { allergiesText, allergyFindings, passportFindings } from '../../contract/safetyFindings';
 import { qrLinkFor } from './passport/shareLinks';
 import { usePassportOutputs } from './passport/usePassportOutputs';
 
@@ -43,8 +44,11 @@ export function EmergencyCardScreen() {
   const latest = snapshots.data?.[0] ?? null;
   const qr = latest && links.data ? qrLinkFor(links.data, latest.id, null) : null;
   const age = ageFrom(p.birthYear, today);
-  const allergies = !passport ? '' : passport.allergies.state === 'listed' ? passport.allergies.items.join('; ')
-    : passport.allergies.state === 'none_known' ? 'No known allergies' : 'Not recorded';
+  const allergies = !passport ? '' : allergiesText(passport.allergies);
+  // Allergy conflicts in full; the other findings are counted, and listed on the passport.
+  const findings = passport ? passportFindings(passport) : [];
+  const allergyConflicts = allergyFindings(findings);
+  const others = findings.length - allergyConflicts.length;
 
   const contact = p.emergencyContact?.trim() || null;
   const contactHref = telHref(contact);
@@ -90,6 +94,23 @@ export function EmergencyCardScreen() {
               <dt className="text-secondary font-semibold text-red-ink">Allergies</dt>
               <dd className="font-semibold text-ink">{allergies}</dd>
             </div>
+            {allergyConflicts.length > 0 && (
+              <div className="col-span-2 rounded-panel border-2 border-red-line px-3 py-2">
+                <dt className="text-secondary font-semibold text-red-ink">Medicines and a recorded allergy</dt>
+                {allergyConflicts.map((f) => (
+                  <dd key={f.title} className="mt-1 text-ink"><span className="font-semibold">{f.title}.</span> {f.body}</dd>
+                ))}
+              </div>
+            )}
+            {others > 0 && (
+              <div className="col-span-2">
+                <dt className="sr-only">Other safety findings</dt>
+                <dd className="text-ink">
+                  {others === 1 ? '1 other safety finding' : `${others} other safety findings`}{' '}
+                  <span className="text-ink-2">(listed on the passport).</span>
+                </dd>
+              </div>
+            )}
           </dl>
 
           <section aria-labelledby="numbers-title" className="mt-4 print:mt-1.5">

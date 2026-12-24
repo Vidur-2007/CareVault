@@ -24,6 +24,8 @@ import { completenessChecks, FROM_BRIEF, suggestedReports } from './passport/com
 import { howTaken } from './passport/passportText';
 import { offeredRows } from './review/reviewText';
 import { buildSeries, changeText, formatResult, rangeLabel, recentSeries, waitingForCheck } from './results/resultsText';
+import { FindingsList } from '../components/FindingsList';
+import { passportFindings } from '../../contract/safetyFindings';
 
 function Block({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -97,7 +99,8 @@ export function VisitBriefScreen() {
     profile: p, passport, routine: routine.data ?? [], documents: docs, attention: attention.data ?? [], labs: labs.data ?? [], visit: v, today,
   }).filter((c) => !c.done && c.id !== 'visit');
   const age = ageFrom(p.birthYear, today);
-  const toDiscuss = (passport.unresolved ?? []).length + passport.unconfirmed.length + (reviews.data ?? []).length + passport.flags.length;
+  const toDiscuss = (passport.unresolved ?? []).length + passport.unconfirmed.length + (reviews.data ?? []).length;
+  const findings = passportFindings(passport);
 
   return (
     <div className="page-gutter py-6 md:py-12 print:p-0">
@@ -116,6 +119,20 @@ export function VisitBriefScreen() {
             : <>No visit is planned. <Link to="/passport#visit-title" className="font-semibold text-teal underline underline-offset-4 print:no-underline">Add the next visit</Link> to choose reports for it.</>}
         </p>
 
+        <Block id="brief-allergies" title="Allergies">
+          {passport.allergies.state === 'listed' ? (
+            <ul className="flex flex-col gap-0.5 font-semibold text-red-ink">{passport.allergies.items.map((a) => <li key={a}>{a}</li>)}</ul>
+          ) : passport.allergies.state === 'none_known' ? (
+            <p className="font-semibold text-ink">No known allergies</p>
+          ) : (
+            <p><span className="font-semibold text-ink">Not recorded.</span> Allergies have not been entered; this is not the same as no allergies.</p>
+          )}
+        </Block>
+
+        <Block id="brief-findings" title="Safety findings">
+          <FindingsList findings={findings} />
+        </Block>
+
         <Block id="brief-questions" title="Questions for the doctor">
           {v && v.questions.length ? <ol className="list-decimal pl-6">{v.questions.map((q) => <li key={q.id} className="py-0.5 text-ink">{q.text}</li>)}</ol>
             : <p>No questions saved yet. Add them on the Passport.</p>}
@@ -132,7 +149,6 @@ export function VisitBriefScreen() {
                   <Link to={`/records/${r.doc.id}/review`} className="font-semibold text-teal underline underline-offset-4 print:no-underline">Review changes</Link>
                 </li>
               ))}
-              {passport.flags.map((f) => <li key={f}>{f}</li>)}
             </ul>
           )}
         </Block>

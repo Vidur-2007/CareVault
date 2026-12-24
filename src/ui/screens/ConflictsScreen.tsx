@@ -15,13 +15,15 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceQuery } from '../hooks/useServiceQuery';
 import type { AttentionItem, IngredientTotal, RoutineMedicine } from '../../contract/types';
 import { formatNumber } from '../lib/format';
+import * as store from '../lib/localStore';
 import { DUPLICATE_SENTENCE } from './passport/passportText';
 import { INTERACTIONS_NOT_CHECKED } from '../../contract/medicineSafety';
+import { orderFindings } from '../../contract/safetyFindings';
 import { CHECKED_RULES, findConflicts, NOT_CHECKED, seenKey, type Conflict } from './insights/conflicts';
 
 function loadSeen(profileId: string): string[] {
   try {
-    const raw = localStorage.getItem(seenKey(profileId));
+    const raw = store.getItem(seenKey(profileId));
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
   } catch {
@@ -31,7 +33,7 @@ function loadSeen(profileId: string): string[] {
 
 function saveSeen(profileId: string, ids: string[]) {
   try {
-    localStorage.setItem(seenKey(profileId), JSON.stringify(ids));
+    store.setItem(seenKey(profileId), JSON.stringify(ids));
   } catch {
     // Remembered for this visit only.
   }
@@ -62,8 +64,8 @@ export function ConflictsScreen() {
 
   const loading = routine.loading || documents.loading || labs.loading || lines.loading || totals.loading || attention.loading;
   const error = routine.error ?? documents.error ?? labs.error ?? lines.error ?? totals.error ?? attention.error;
-  const allergyFindings = (attention.data ?? []).filter((a) => a.kind === 'allergy_match');
-  const cautions = (attention.data ?? []).filter((a) => a.kind === 'medicine_caution');
+  // The one ordered list every output shows (contract/safetyFindings.ts): allergy conflicts first.
+  const findings = orderFindings(attention.data ?? []);
   const unknown = (routine.data ?? []).filter((m) => (m.status === 'taking' || m.status === 'uncertain') && m.ingredients.length === 0);
   const conflicts = loading || error ? [] : findConflicts({
     routine: routine.data ?? [], documents: documents.data ?? [], lines: lines.data ?? {}, labs: labs.data ?? [], prescribers,
@@ -87,7 +89,7 @@ export function ConflictsScreen() {
         {loading ? <SkeletonList count={2} label="Checking the records" /> : error ? (
           <ErrorPanel title="The records could not be checked" message={error.message} onRetry={() => { routine.reload(); documents.reload(); labs.reload(); totals.reload(); attention.reload(); }} />
         ) : (
-          <SafetyFindings allergies={allergyFindings} totals={totals.data ?? []} cautions={cautions} names={new Map((routine.data ?? []).map((m) => [m.id, m.productName]))} />
+          <SafetyFindings findings={findings} totals={totals.data ?? []} names={new Map((routine.data ?? []).map((m) => [m.id, m.productName]))} />
         )}
         {!loading && !error && (conflicts.length === 0 ? (
           <EmptyState level={2} icon={<CircleCheck aria-hidden />} title="No records that disagree">
@@ -125,47 +127,52 @@ export function ConflictsScreen() {
  * Every safety finding Home shows: a medicine under a recorded allergy, the same ingredient in two
  * medicines, and the medicine cautions, each with the source it comes from.
  */
-function SafetyFindings({ allergies, totals, cautions, names }: { allergies: AttentionItem[]; totals: IngredientTotal[]; cautions: AttentionItem[]; names: Map<string, string> }) {
+function SafetyFindings({ findings, totals, names }: { findings: AttentionItem[]; totals: IngredientTotal[]; names: Map<string, string> }) {
+  /** The daily total of a duplicate finding, when the totals have it. */
+  const totalOf = (a: AttentionItem) => totals.find((t) => t.parts.length === a.medicineIds.length && t.parts.every((p) => a.medicineIds.includes(p.medicineId)));
   return (
     <section aria-labelledby="safety-title" className="flex scroll-mt-24 flex-col gap-4">
       <h2 id="safety-title" className="font-sans text-card-sm font-semibold">Safety findings</h2>
       <p className="text-ink-2">{INTERACTIONS_NOT_CHECKED}</p>
-      {allergies.length === 0 && totals.length === 0 && cautions.length === 0 ? (
+      {findings.length === 0 ? (
         <p className="text-ink-2">
           No medicine on the list matches a recorded allergy, no two medicines on it share an ingredient that is known, and none of the
           cautions CareVault knows applies.
         </p>
       ) : (
         <ul aria-label="Safety findings" className="flex flex-col gap-4">
-          {allergies.map((a) => (
-            <li key={a.id}>
-              <Card as="article" tone="action" aria-labelledby={`finding-allergy-${a.medicineIds.join('-').replace(/\W+/g, '-')}`}>
-                <h3 id={`finding-allergy-${a.medicineIds.join('-').replace(/\W+/g, '-')}`} className="flex items-center gap-2 font-sans text-card-sm font-semibold text-red-ink">
-                  <TriangleAlert aria-hidden className="size-5" />{a.title}
-                </h3>
-                <p className="mt-1 text-ink-2">{a.body}</p>
-                {a.medicineIds[0] && <Link to={`/passport/medicines/${a.medicineIds[0]}`} className="mt-2 inline-flex min-h-11 items-center font-semibold text-teal underline underline-offset-4">Open the medicine</Link>}
-              </Card>
-            </li>
-          ))}
-          {totals.map((t) => (
-            <li key={t.ingredient}>
-              <Card as="article" tone="action" aria-labelledby={`finding-dup-${t.ingredient.replace(/\W+/g, '-')}`}>
-                <h3 id={`finding-dup-${t.ingredient.replace(/\W+/g, '-')}`} className="flex items-center gap-2 font-sans text-card-sm font-semibold text-red-ink">
-                  <TriangleAlert aria-hidden className="size-5" />
-                  {t.ingredient.charAt(0).toUpperCase() + t.ingredient.slice(1)} in {t.parts.map((p) => p.productName).join(' and ')}
-                </h3>
-                <p className="mt-1 font-semibold text-ink">
-                  {t.complete
-                    ? `If all are taken as entered: ${formatNumber(t.perDay)} ${t.unit} a day (${t.parts.map((p) => `${formatNumber(p.perDay)} ${t.unit}`).join(' + ')}).`
-                    : 'No daily total: how often each is taken is not known for all of them.'}
-                </p>
-                <p className="mt-1 text-ink-2">{DUPLICATE_SENTENCE}</p>
-                <Link to="/#attention" className="mt-2 inline-flex min-h-11 items-center font-semibold text-teal underline underline-offset-4">Review on Home</Link>
-              </Card>
-            </li>
-          ))}
-          {cautions.map((c) => <li key={c.id}><CautionCard caution={c} names={names} /></li>)}
+          {findings.map((a) => {
+            const headingId = `finding-${a.id.replace(/\W+/g, '-')}`;
+            if (a.kind === 'medicine_caution') return <li key={a.id}><CautionCard caution={a} names={names} /></li>;
+            const t = a.kind === 'possible_duplicate_ingredient' ? totalOf(a) : undefined;
+            return (
+              <li key={a.id}>
+                <Card as="article" tone="action" aria-labelledby={headingId}>
+                  <h3 id={headingId} className="flex items-center gap-2 font-sans text-card-sm font-semibold text-red-ink">
+                    <TriangleAlert aria-hidden className="size-5" />{a.title}
+                  </h3>
+                  {a.kind === 'allergy_match' ? (
+                    <>
+                      <p className="mt-1 text-ink-2">{a.body}</p>
+                      {a.medicineIds[0] && <Link to={`/passport/medicines/${a.medicineIds[0]}`} className="mt-2 inline-flex min-h-11 items-center font-semibold text-teal underline underline-offset-4">Open the medicine</Link>}
+                    </>
+                  ) : (
+                    <>
+                      {t && (
+                        <p className="mt-1 font-semibold text-ink">
+                          {t.complete
+                            ? `If all are taken as entered: ${formatNumber(t.perDay)} ${t.unit} a day (${t.parts.map((p) => `${formatNumber(p.perDay)} ${t.unit}`).join(' + ')}).`
+                            : 'No daily total: how often each is taken is not known for all of them.'}
+                        </p>
+                      )}
+                      <p className="mt-1 text-ink-2">{DUPLICATE_SENTENCE}</p>
+                      <Link to="/#attention" className="mt-2 inline-flex min-h-11 items-center font-semibold text-teal underline underline-offset-4">Review on Home</Link>
+                    </>
+                  )}
+                </Card>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

@@ -68,7 +68,7 @@ describe('choosing the reports', () => {
 
     await userEvent.click(within(dialog).getByRole('radio', { name: '1 day' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create link' }));
-    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.any(String), 24, defaults.slice(1), { once: false }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.any(String), 24, defaults.slice(1), { once: true }));
   });
 
   it('with no visit planned, the last 12 months are ticked', async () => {
@@ -188,17 +188,18 @@ describe('the expiry', () => {
     expect(within(dialog).getByRole('radio', { name: '10 minutes' })).toHaveAttribute('tabindex', '0');
     expect(within(dialog).getByText('Choose how long the link can be opened.')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Create link' })).toBeDisabled();
-    expect(within(dialog).getByRole('checkbox', { name: /Can be opened only once/ })).not.toBeChecked();
+    // Opens once only to start with, where the server can do it.
+    expect(within(dialog).getByRole('checkbox', { name: /Can be opened only once/ })).toBeChecked();
     await userEvent.click(within(dialog).getByRole('radio', { name: '1 day' }));
     expect(within(dialog).queryByText('Choose how long the link can be opened.')).toBeNull();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create link' }));
-    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.any(String), 24, expect.any(Array), { once: false }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.any(String), 24, expect.any(Array), { once: true }));
     const link = await create.mock.results[0].value;
     expect(Date.parse(link.expiresAt) - Date.now()).toBeGreaterThan(23 * 3_600_000);
     expect(Date.parse(link.expiresAt) - Date.now()).toBeLessThanOrEqual(24 * 3_600_000);
     // Turning the link off is unchanged.
     expect(within(dialog).getByRole('button', { name: 'Turn off' })).toBeInTheDocument();
-    expect(within(dialog).getByText('Not opened yet.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Not opened yet. It opens once only.')).toBeInTheDocument();
   });
 
   it('10 minutes makes a link that lasts 10 minutes', async () => {
@@ -206,6 +207,8 @@ describe('the expiry', () => {
     const create = vi.spyOn(s.sharing, 'create');
     const dialog = await openDialog(s);
     await userEvent.click(within(dialog).getByRole('radio', { name: '10 minutes' }));
+    // Unticked, the link opens as often as it is used until it expires.
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: /Can be opened only once/ }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create link' }));
     await waitFor(() => expect(create).toHaveBeenCalledWith(expect.any(String), 1 / 6, expect.any(Array), { once: false }));
     const link = await create.mock.results[0].value;
@@ -217,7 +220,7 @@ describe('the expiry', () => {
     const create = vi.spyOn(s.sharing, 'create');
     const dialog = await openDialog(s);
     await userEvent.click(within(dialog).getByRole('radio', { name: '30 minutes' }));
-    await userEvent.click(within(dialog).getByRole('checkbox', { name: /Can be opened only once/ }));
+    expect(within(dialog).getByRole('checkbox', { name: /Can be opened only once/ })).toBeChecked();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create link' }));
     await waitFor(() => expect(create).toHaveBeenCalledWith(expect.any(String), 0.5, expect.any(Array), { once: true }));
     const link: ShareLink = await create.mock.results[0].value;

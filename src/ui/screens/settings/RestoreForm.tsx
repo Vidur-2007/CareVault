@@ -8,6 +8,7 @@ import { BACKUP_TOO_LARGE, MAX_BACKUP_BYTES } from '../../../contract/review';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Field } from '../../components/Field';
 import { FileDrop } from '../../components/FileDrop';
+import { restoreExtras } from '../../features/backupExtras';
 import { forgetFeatureData } from '../../features/forget';
 import { toServiceError } from '../../hooks/toServiceError';
 import { useServices, useToast } from '../../hooks/useContexts';
@@ -34,7 +35,7 @@ export function RestoreForm({ onRestored, emptyDevice = false }: { onRestored: (
     setImporting(true);
     try {
       const before = await peopleNow();
-      await services.backup.import(file, importPass);
+      const { extras } = await services.backup.import(file, importPass);
       // What this browser kept outside the records about anyone the backup does not hold (home
       // readings, handover notes, held review choices) goes too, as when they are deleted.
       const after = await services.profiles.list().then((ps) => new Set(ps.map((p) => p.id)), () => null);
@@ -42,10 +43,14 @@ export function RestoreForm({ onRestored, emptyDevice = false }: { onRestored: (
         forgetFeatureData(gone.id);
         forgetLocalData(gone.id, gone.documentIds);
       }
+      // The readings and handover notes saved in the backup take the place of this browser's.
+      const kept = restoreExtras(extras);
       setConfirming(false);
       setFile(null);
       setImportPass('');
-      toast.show({ message: 'The backup was restored on this device.', tone: 'success' });
+      toast.show(kept
+        ? { message: 'The backup was restored on this device.', tone: 'success' }
+        : { message: 'The records were restored, but this browser would not keep the home readings and handover notes from the backup.', tone: 'error', durationMs: 8000 });
       onRestored();
     } catch (err) {
       const e = toServiceError(err);

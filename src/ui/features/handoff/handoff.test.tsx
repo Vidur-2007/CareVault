@@ -87,7 +87,7 @@ describe('Hand over care', () => {
     expect(within(article).getByRole('region', { name: 'What changed recently' })).toHaveTextContent('with Dr. Kavita Rao, Cardiology');
 
     expect(within(article).getByRole('list', { name: 'Current use not confirmed' })).toHaveTextContent('Atorvastatin 10 mg');
-    expect(within(article).getByRole('list', { name: 'Possible same ingredient' })).toHaveTextContent('Dolo 650 and Crocin Advance 500');
+    expect(within(article).getByRole('list', { name: 'Safety findings' })).toHaveTextContent('Paracetamol in Dolo 650 and Crocin Advance 500');
     expect(within(article).getByRole('list', { name: 'Questions saved for the doctor' })).toHaveTextContent('Does Rosuvastatin replace Atorvastatin');
     // No advice: only what is recorded.
     expect(article).not.toHaveTextContent(/\b(should take|you must|give him|increase|reduce the dose)\b/i);

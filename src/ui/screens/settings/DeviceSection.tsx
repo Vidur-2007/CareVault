@@ -2,6 +2,8 @@
 // deletion turns the share links off first; when that cannot be done, the user chooses what to do.
 import { forgetFeatureData } from '../../features/forget';
 import { forgetLocalData } from './forgetLocal';
+import { loadReminders, saveReminders } from '../../lib/doseReminders';
+import { forgetPush } from '../../lib/push';
 import { HardDrive, Trash2 } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router';
@@ -47,7 +49,12 @@ export function DeviceSection() {
       // Their records' ids, read first: what was kept in this tab about them is found by them.
       const documentIds = person ? await services.documents.list(person.id).then((ds) => ds.map((d) => d.id), () => []) : [];
       if (person) await services.profiles.remove(person.id, opts);
-      else await services.device.eraseAll(opts);
+      else {
+        await services.device.eraseAll(opts);
+        // Push reminders: the server's copy goes too (tried again later when offline).
+        void forgetPush();
+        saveReminders({ ...loadReminders(), on: false });
+      }
       forgetFeatureData(person ? person.id : null);
       forgetLocalData(person ? person.id : null, documentIds);
       setTarget(null);

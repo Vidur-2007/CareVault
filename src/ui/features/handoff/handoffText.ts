@@ -1,10 +1,15 @@
 // The handover note as plain text, for pasting into a chat. It carries this person's details only:
 // names of the other people on this device are taken out, even from the typed notes.
 import { EMERGENCY_NUMBERS } from '../../../contract/askSafety';
-import type { Profile } from '../../../contract/types';
+import { INTERACTIONS_NOT_CHECKED } from '../../../contract/medicineSafety';
+import type { PassportFinding, Profile } from '../../../contract/types';
 import { formatDate, formatTime, formatWeekday, formatWeekdayDate } from '../../lib/format';
 import type { HandoverNote } from './handoffData';
 import { TODAY_LABEL } from './handoffData';
+
+const FINDING_LABEL: Record<PassportFinding['kind'], string> = {
+  allergy: 'Allergy: ', duplicate: 'Same ingredient: ', caution: 'Caution: ', not_checked: 'Not checked: ', flag: 'Flag: ',
+};
 
 export const HANDOVER_CLOSING = 'Made in CareVault from what the family recorded. It is not a clinical record and gives no medical advice. For questions about the medicines, ask the doctor or a pharmacist.';
 
@@ -93,7 +98,12 @@ export function handoverText(note: HandoverNote, extras: HandoverExtras): string
 
   section('Open items');
   add(`Current use not confirmed: ${list(note.unconfirmed, 'none')}`);
-  for (const f of note.flags) add(`Possible same ingredient: ${f}`);
+  if (note.findings.length === 0) add('Safety findings: none found by the checks');
+  for (const f of note.findings) {
+    add(`${FINDING_LABEL[f.kind]}${f.kind === 'not_checked' || !f.body ? (f.kind === 'not_checked' ? f.body : f.title) : `${f.title}. ${f.body}`}`);
+    if (f.source) add(`  Source: ${f.source.name}`);
+  }
+  add(INTERACTIONS_NOT_CHECKED);
   if (note.questions.length) {
     add('Questions saved for the doctor:');
     note.questions.forEach((q, i) => add(`${i + 1}. ${q}`));

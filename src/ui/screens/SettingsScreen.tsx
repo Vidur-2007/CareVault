@@ -68,7 +68,10 @@ export function SettingsScreen() {
             Privacy activity
           </h2>
           <p className="mt-2 text-ink-2">A list, kept on this device, of each time something left it: Ask, cloud reading, share links made and opened, and any earlier Gmail imports.</p>
-          <Link to="/settings/activity" className="mt-3 inline-flex min-h-11 items-center font-semibold text-teal hover:text-teal-ink">See what left this device</Link>
+          <div className="mt-3 flex flex-wrap gap-x-6">
+            <Link to="/settings/activity" className="inline-flex min-h-11 items-center font-semibold text-teal hover:text-teal-ink">See what left this device</Link>
+            <Link to="/privacy" className="inline-flex min-h-11 items-center font-semibold text-teal hover:text-teal-ink">Privacy: what is kept and sent, and how to delete it</Link>
+          </div>
         </section>
 
         <section aria-labelledby="about-title">

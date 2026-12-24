@@ -4,13 +4,10 @@
 // chosen. Feature modules forget their own (src/ui/features/forget.ts). Settings of the device
 // itself (text size, the app lock, the on-device model) are not about a person and stay.
 import { SEEN_PREFIX, seenKey } from '../insights/conflicts';
+import * as store from '../../lib/localStore';
 import { HELD_PREFIX, heldKey } from '../review/useHeldChoices';
 
 const LAST_PROFILE_KEY = 'cv.profileId';
-
-function keysOf(storage: Storage, prefix: string): string[] {
-  return Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((k): k is string => !!k?.startsWith(prefix));
-}
 
 function each(fn: () => void) {
   try {
@@ -26,14 +23,12 @@ function each(fn: () => void) {
  */
 export function forgetLocalData(profileId: string | null, documentIds: readonly string[] = []) {
   each(() => {
-    const local = globalThis.localStorage;
-    if (profileId) local.removeItem(seenKey(profileId));
-    else keysOf(local, SEEN_PREFIX).forEach((k) => local.removeItem(k));
-    if (!profileId || local.getItem(LAST_PROFILE_KEY) === profileId) local.removeItem(LAST_PROFILE_KEY);
+    if (profileId) store.removeItem(seenKey(profileId));
+    else store.keysWith(SEEN_PREFIX).forEach((k) => store.removeItem(k));
+    if (!profileId || store.getItem(LAST_PROFILE_KEY) === profileId) store.removeItem(LAST_PROFILE_KEY);
   });
   each(() => {
-    const session = globalThis.sessionStorage;
-    if (profileId) documentIds.forEach((id) => session.removeItem(heldKey(id)));
-    else keysOf(session, HELD_PREFIX).forEach((k) => session.removeItem(k));
+    if (profileId) documentIds.forEach((id) => store.sessionRemove(heldKey(id)));
+    else store.sessionKeysWith(HELD_PREFIX).forEach((k) => store.sessionRemove(k));
   });
 }

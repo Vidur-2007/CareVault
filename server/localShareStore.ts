@@ -55,12 +55,10 @@ export function createLocalShareStore(path: string, now: () => Date = () => new 
       return 'marked';
     },
     async revoke(id) {
+      // As in Supabase: the row is deleted.
       const rows = load();
-      const row = rows.find((r) => r.id === id);
-      if (!row) return;
-      row.revoked = true;
-      Object.assign(row, FORGOTTEN);
-      save(rows);
+      const kept = rows.filter((r) => r.id !== id);
+      if (kept.length !== rows.length) save(kept);
     },
     async prune(before) {
       const rows = load();

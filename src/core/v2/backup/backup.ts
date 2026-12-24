@@ -10,7 +10,7 @@
 // backup decrypts, has the expected shape and every reference in it resolves; the
 // replacement is then one transaction.
 import { z } from 'zod';
-import { ServiceError, type ID } from '../../../contract/types';
+import { BACKUP_PASSPHRASE_MIN, BACKUP_PASSPHRASE_TOO_SHORT, ServiceError, type BackupRestored, type DeviceExtras, type ID } from '../../../contract/types';
 import { fromBase64Url, toBase64Url } from '../../share/crypto';
 import { migrateV1, type V1Tables } from '../db/migrate';
 import type { ReposV2 } from '../db/repos';
@@ -79,6 +79,8 @@ const payloadV2Schema = z.object({
   // every other table must be there.
   tables: z.object(Object.fromEntries(DATA_TABLES.map((name) => [name, LATER_TABLES.includes(name) ? z.array(row).default([]) : z.array(row)])) as unknown as Record<DataTable, z.ZodArray<typeof row>>),
   files: z.array(fileSchema),
+  /** What the features keep in the browser outside the records (readings, handover notes). Absent in older backups. */
+  extras: z.record(z.string(), z.record(z.string(), z.string())).optional(),
 });
 
 type Rows = Record<string, unknown>[];
@@ -106,22 +108,34 @@ export interface BackupOptions {
   newId?: () => ID;
   /** The reading rules recorded in the file. Lower only in tests, to stand for an older backup. */
   readingRules?: number;
+  /** The features' own data kept in this browser (DeviceExtras), saved in the file with the records. */
+  extras?: DeviceExtras;
 }
 
 export async function exportBackupV2(repos: ReposV2, passphrase: string, options: BackupOptions = {}): Promise<Blob> {
   if (!passphrase) throw new ServiceError('unknown', 'Please enter a passphrase for the backup.');
+  // New backups only: a restore takes any passphrase, so a backup made with a shorter one still opens.
+  if (passphrase.length < BACKUP_PASSPHRASE_MIN) throw new ServiceError('bad_passphrase', BACKUP_PASSPHRASE_TOO_SHORT);
+  return sealBackupV2(repos, passphrase, options);
+}
 
-  // One read transaction over every table, so the copy is consistent. Blobs are turned into
-  // bytes afterwards: awaiting a Blob inside the transaction would end it early.
-  const { tables, storedFiles } = await repos.db.transaction('r', repos.db.tables, async () => {
-    const read: Partial<DataTables> = {};
-    for (const name of DATA_TABLES) read[name] = (await repos.db.table(name).toArray()) as Rows;
-    return { tables: read as DataTables, storedFiles: (await repos.db.files.toArray()) as StoredFile[] };
-  });
+/**
+ * The backup file itself, with no rule on the passphrase: as the app wrote it before the minimum
+ * (BACKUP_PASSPHRASE_MIN). For tests that stand for such a backup; the app calls exportBackupV2.
+ */
+export async function sealBackupV2(repos: ReposV2, passphrase: string, options: BackupOptions = {}): Promise<Blob> {
+
+  // Every table read while no write can run, so the copy is consistent; opened when the records
+  // are encrypted, as the backup has its own passphrase. Blobs are turned into bytes afterwards.
+  const all = await repos.snapshot();
+  const read: Partial<DataTables> = {};
+  for (const name of DATA_TABLES) read[name] = all[name] as Rows;
+  const tables = read as DataTables;
+  const storedFiles = all.files as StoredFile[];
   const files = await Promise.all(
     storedFiles.map(async (file) => ({ id: file.id, type: file.blob.type, data: toBase64Url(await file.blob.arrayBuffer()) })),
   );
-  const payload = { exportedAt: (options.now ?? (() => new Date()))().toISOString(), readingRules: options.readingRules ?? READING_RULES, tables, files };
+  const payload = { exportedAt: (options.now ?? (() => new Date()))().toISOString(), readingRules: options.readingRules ?? READING_RULES, tables, files, extras: options.extras ?? {} };
 
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -148,14 +162,14 @@ const notABackup = () => new ServiceError('unsupported_file', 'This file is not 
 const unreadable = (why: string) => new ServiceError('unsupported_file', `This backup could not be read: ${why}`);
 
 /** Brings a decrypted payload of any version to v2 tables. */
-export function payloadToV2(version: 1 | 2 | 3, payload: unknown, options: BackupOptions = {}): { tables: DataTables; files: z.infer<typeof fileSchema>[]; exportedAt: string; readingRules: number } {
+export function payloadToV2(version: 1 | 2 | 3, payload: unknown, options: BackupOptions = {}): { tables: DataTables; files: z.infer<typeof fileSchema>[]; exportedAt: string; readingRules: number; extras: DeviceExtras | null } {
   if (version !== 1) {
     const parsed = payloadV2Schema.safeParse(payload);
     if (!parsed.success) throw unreadable('its contents are not complete.');
     const tables = parsed.data.tables as DataTables;
     // Lab results saved before qualifiers ('>8') were recorded have none: an ordinary value.
     tables.labResults = tables.labResults.map((r) => ({ ...r, qualifier: r.qualifier ?? null }));
-    return { tables, files: parsed.data.files, exportedAt: parsed.data.exportedAt, readingRules: parsed.data.readingRules };
+    return { tables, files: parsed.data.files, exportedAt: parsed.data.exportedAt, readingRules: parsed.data.readingRules, extras: parsed.data.extras ?? null };
   }
   const parsed = payloadV1Schema.safeParse(payload);
   if (!parsed.success) throw unreadable('its contents are not complete.');
@@ -169,6 +183,7 @@ export function payloadToV2(version: 1 | 2 | 3, payload: unknown, options: Backu
     files: parsed.data.files,
     exportedAt: parsed.data.exportedAt,
     readingRules: 1,
+    extras: null,
   };
 }
 
@@ -176,7 +191,7 @@ export function payloadToV2(version: 1 | 2 | 3, payload: unknown, options: Backu
  * Replaces everything on this device with the contents of a backup, version 1, 2 or 3.
  * Nothing changes unless the whole backup is valid; the replacement is one transaction.
  */
-export async function importBackupV2(repos: ReposV2, file: Blob, passphrase: string, options: BackupOptions = {}): Promise<void> {
+export async function importBackupV2(repos: ReposV2, file: Blob, passphrase: string, options: BackupOptions = {}): Promise<BackupRestored> {
   // Refused before anything is read: a file this large would exhaust the tab's memory.
   if (file.size > MAX_BACKUP_BYTES) throw new ServiceError('unsupported_file', BACKUP_TOO_LARGE);
   // The header comes from the start of the file alone, so a file that is not a backup is refused
@@ -246,9 +261,11 @@ export async function importBackupV2(repos: ReposV2, file: Blob, passphrase: str
     throw unreadable('a stored file is damaged.');
   }
 
-  await repos.transaction(async () => {
+  await repos.transaction(async (repos) => {
     await repos.clearAll();
-    for (const name of DATA_TABLES) await repos.db.table(name).bulkPut(tables[name]);
+    for (const name of DATA_TABLES) await repos.putRows(name, tables[name]);
     await repos.files.bulkPut(blobs);
   });
+  // The features' data is the UI's to put back (features/backupExtras.ts): it is kept in the browser, not here.
+  return { extras: restored.extras };
 }

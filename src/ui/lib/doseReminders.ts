@@ -2,13 +2,17 @@
 // logged yet. Kept on this device (localStorage). The notification never names a medicine or the
 // person: it only says that a dose is due and when, so nothing private shows on a lock screen.
 //
-// There is no push server: a reminder is shown only while CareVault is open in a browser tab or as
-// an installed app.
+// While CareVault is open (in a browser tab or as an installed app) the app reminds by itself, unless
+// push reminders are on (lib/push.ts): then the server sends them, open or closed, and the app does
+// not, so a time is never reminded twice. While the app is locked the records cannot be read, so the reminder goes by the
+// meal times alone (LOCKED_PLAN_KEY): which times had a medicine, and which were still waiting when
+// last checked. No medicine, person or record is kept for it.
 import { MEAL_SLOTS, SLOT_LABEL } from '../../contract/schedule';
 import type { ISODate, MealSlot } from '../../contract/types';
 
 export const REMINDER_KEY = 'cv.doseReminders';
 export const FIRED_KEY = 'cv.doseRemindersFired';
+export const LOCKED_PLAN_KEY = 'cv.doseRemindersPlan';
 
 export const DEFAULT_TIMES: Record<MealSlot, string> = {
   before_breakfast: '07:30', after_breakfast: '08:30', before_lunch: '12:30', after_lunch: '13:30',
@@ -21,6 +25,8 @@ export const LATE_MINUTES = 30;
 export interface ReminderSettings {
   on: boolean;
   times: Record<MealSlot, string>;
+  /** The server sends the reminders by push (lib/push.ts), so the app itself does not. */
+  push?: boolean;
 }
 
 const isTime = (t: unknown): t is string => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
@@ -30,9 +36,9 @@ export function loadReminders(): ReminderSettings {
     const raw = JSON.parse(localStorage.getItem(REMINDER_KEY) ?? 'null') as Partial<ReminderSettings> | null;
     const times = { ...DEFAULT_TIMES };
     for (const slot of MEAL_SLOTS) if (isTime(raw?.times?.[slot])) times[slot] = raw!.times![slot];
-    return { on: raw?.on === true, times };
+    return { on: raw?.on === true, times, push: raw?.on === true && raw?.push === true };
   } catch {
-    return { on: false, times: { ...DEFAULT_TIMES } };
+    return { on: false, times: { ...DEFAULT_TIMES }, push: false };
   }
 }
 
@@ -104,4 +110,28 @@ export async function showReminder(slot: MealSlot): Promise<void> {
     // Falls back to a page notification.
   }
   if (typeof Notification !== 'undefined') new Notification(title, options);
+}
+
+const isSlot = (s: unknown): s is MealSlot => (MEAL_SLOTS as readonly string[]).includes(s as string);
+
+/** For reminders while locked: the meal times with a medicine, and those not logged yet on `day`. */
+export function saveLockedPlan(day: ISODate, slots: readonly MealSlot[], waiting: readonly MealSlot[]): void {
+  try {
+    const text = JSON.stringify({ day, slots, waiting });
+    if (localStorage.getItem(LOCKED_PLAN_KEY) !== text) localStorage.setItem(LOCKED_PLAN_KEY, text);
+  } catch {
+    // No reminder while locked; the app reminds again once unlocked.
+  }
+}
+
+/** The meal times to remind while locked on `day`: those still waiting when last checked that day, else every time with a medicine. */
+export function lockedWaiting(day: ISODate): MealSlot[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LOCKED_PLAN_KEY) ?? 'null') as { day?: unknown; slots?: unknown; waiting?: unknown } | null;
+    if (!raw) return [];
+    const list = raw.day === day ? raw.waiting : raw.slots;
+    return Array.isArray(list) ? list.filter(isSlot) : [];
+  } catch {
+    return [];
+  }
 }

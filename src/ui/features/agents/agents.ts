@@ -66,9 +66,9 @@ export const AGENTS: Record<AgentId, Agent> = {
     job: 'Turns a photo or a PDF into lines of text: medicines, strengths, dates, test values.',
     reads: 'The photo or PDF the family adds. A text PDF is read with pdf.js; photos and scanned pages with Tesseract.js, whose files are served by CareVault itself. Every photo is read twice: once as it is and once from a cleaned, straightened copy.',
     returns: 'The better of the two reads, with how sure it was of each word. A read that is too short, below 0.6 confidence, or a prescription with no recognised medicine fails the quality gate and is never used silently.',
-    never: 'Send a page anywhere without the family agreeing. On the live site the cloud reader is off, so a hard page gets “retake the photo” instead.',
+    never: 'Send a page anywhere without the family agreeing. Where the server has cloud reading off, a hard page gets “retake the photo” instead.',
     where: ['device'],
-    whereNote: 'On this device. Only where a server turns cloud reading on, and only for one page the family agrees to, that page goes to Gemini through the server.',
+    whereNote: 'On this device. Only where a server turns cloud reading on, and only for one page the family agrees to, that page goes through the server to its cloud reader: Gemini, or Qwen3-VL 8B, an open model on Modal that reads handwriting. A photo is cropped and covered on this device first, and only that copy is sent.',
     files: ['src/core/v2/reading/read.ts', 'src/core/v2/reading/enhance.ts', 'src/core/v2/reading/ocr.ts', 'src/core/v2/reading/pdf.ts'],
   },
   'field-checker': {

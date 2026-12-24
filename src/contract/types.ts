@@ -213,6 +213,12 @@ export interface FieldEvidence {
   confidence: number | null;        // 0 to 1, from OCR, when available
   region: { x: number; y: number; width: number; height: number } | null; // page pixels, optional
   reviewedAt: ISODateTime | null;
+  /**
+   * medicine_name read from handwriting: close matches in this device's medicine list, best first.
+   * Only offered: a suggestion becomes the value only when the person chooses it, and is then a
+   * correction like any other. Absent on older evidence and on other fields.
+   */
+  suggestions?: string[];
 }
 
 export interface FieldDecision {
@@ -475,8 +481,23 @@ export interface Passport {
   procedures: string[];
   recentChanges: { kind: 'started' | 'changed' | 'stopped' | 'not_started'; text: string; on: ISODate; prescribedOn?: ISODate | null }[];
   flags: string[];                  // possible duplicate ingredients, worded as in section 9.5
+  /**
+   * Every safety finding (contract/safetyFindings.ts), allergy conflicts first. Absent on passports
+   * frozen before it was recorded: those show their flags (passportFindings).
+   */
+  findings?: PassportFinding[];
   documents: SnapshotDocument[];
   questions: string[];
+}
+
+/** One safety finding, as frozen into a passport. */
+export interface PassportFinding {
+  /** allergy, duplicate, caution: a fixed rule found it. not_checked: a medicine whose ingredients are not known. flag: an old passport's line. */
+  kind: 'allergy' | 'duplicate' | 'caution' | 'not_checked' | 'flag';
+  title: string;
+  body: string;
+  /** The published source of a caution. */
+  source?: { name: string; url: string };
 }
 
 export interface UnresolvedLine {
@@ -707,14 +728,65 @@ export interface GmailCandidate {
 
 // ---------- errors ----------
 
+/** Why the cloud reader could not read a page: asleep (still waking up), over its budget, offline, set up wrongly, or its answer did not match. */
+export type ReaderProblem = 'asleep' | 'budget' | 'offline' | 'refused' | 'malformed';
+export const READER_PROBLEMS: readonly ReaderProblem[] = ['asleep', 'budget', 'offline', 'refused', 'malformed'];
+
+/** Whether the records on this device are encrypted (services.vault). */
+export interface VaultStatus {
+  /** 'encrypting' or 'decrypting': a conversion was started and has not finished. */
+  state: 'off' | 'encrypting' | 'on' | 'decrypting';
+  /** This tab has the records key in memory. Always true when off. */
+  unlocked: boolean;
+  /** Rows still to convert, during a conversion. */
+  left: number;
+}
+
 export class ServiceError extends Error {
   constructor(
     public code:
       | 'not_found' | 'cloud_consent_required' | 'network' | 'expired' | 'revoked'
       | 'bad_passphrase' | 'unsupported_file' | 'locked_pdf' | 'not_configured'
-      | 'verification_required' | 'stale' | 'unknown',
+      | 'verification_required' | 'stale' | 'records_locked' | 'unknown',
     message: string,
     /** For an Ask call the server could not answer: each try it made, when it says. */
     public route?: ServerRoute,
+    /** For a cloud read the reader could not do: why, so the screen can offer what comes next. */
+    public readerProblem?: ReaderProblem,
   ) { super(message); }
+
+  /** An AI call the server refused because a limit was reached: which one. */
+  aiLimit?: AiLimitReason;
+}
+
+/**
+ * The server's AI limits (server/usage.ts): this connection's, this browser's, or the whole
+ * server's for the day. When one is reached, Ask answers with the search on this device.
+ */
+export type AiLimitReason = 'ai_caller' | 'ai_session' | 'ai_day';
+export const AI_LIMIT_REASONS: readonly AiLimitReason[] = ['ai_caller', 'ai_session', 'ai_day'];
+
+/** What Ask says when a limit was reached, in fixed words: the server's own text is never shown. */
+export const AI_LIMIT_TEXT: Record<AiLimitReason, string> = {
+  ai_caller: 'AI has been used a lot from this connection, so this answer is from the search on this device. Try AI again later.',
+  ai_session: 'AI has been used a lot in this browser, so this answer is from the search on this device. Try AI again later.',
+  ai_day: 'AI has been used as much as this server allows today, so this answer is from the search on this device. AI starts again at midnight UTC (5:30 in the morning in India).',
+};
+
+// ---------- backups ----------
+
+/** The shortest passphrase a new backup may have. A backup made with a shorter one still opens. */
+export const BACKUP_PASSPHRASE_MIN = 12;
+export const BACKUP_PASSPHRASE_TOO_SHORT = `Use a passphrase of at least ${BACKUP_PASSPHRASE_MIN} characters. A short sentence is easy to remember.`;
+
+/**
+ * What the app's optional features keep in this browser outside the records (home readings,
+ * handover notes): by feature id, then by storage key, the text kept. Saved in the backup with
+ * the records, encrypted the same way.
+ */
+export type DeviceExtras = Record<string, Record<string, string>>;
+
+export interface BackupRestored {
+  /** The features' data saved in the backup; null in a backup made before it held any. */
+  extras: DeviceExtras | null;
 }

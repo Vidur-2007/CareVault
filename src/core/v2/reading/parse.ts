@@ -44,6 +44,8 @@ export interface ParsedLine {
   schedule?: MedicineSchedule | null;
   warnings: string[];
   reference: DrugEntry | null;
+  /** Read by the handwriting reader: each field as written, with its own unsure mark (handwriting.ts). */
+  handwriting?: import('./handwriting').HandwritingFacts;
 }
 
 export interface ParsedPage {
@@ -160,7 +162,7 @@ export function titleCase(text: string): string {
     .join(' ');
 }
 
-function instructionFor(form: MedicineForm, when: string): string {
+export function instructionFor(form: MedicineForm, when: string): string {
   if (!when) return '';
   if (/^[\d½¼¾]/.test(when)) return when;
   const unit = form === 'other' || form === 'syrup' ? 'dose' : form;

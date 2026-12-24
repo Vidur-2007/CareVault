@@ -44,7 +44,8 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
   const { today } = useProfile();
   // How long the link lasts, in minutes: nothing is chosen until the patient chooses.
   const [minutes, setMinutes] = useState<string | null>(null);
-  const [once, setOnce] = useState(false);
+  // Opens once only unless the person unticks it: a link sent on can then not be opened again.
+  const [once, setOnce] = useState(true);
   const settings = useServiceQuery((s) => s.settings.get(), [], { enabled: open });
   const onceAvailable = settings.data?.shareOpenOnce === true;
   /** The reports chosen by the patient; null until they change the default choice. */
@@ -101,7 +102,7 @@ export function ShareDialog({ open, onClose, snapshot, onPrint }: ShareDialogPro
     setError(null);
     setChosen(null);
     setMinutes(null);
-    setOnce(false);
+    setOnce(true);
     onClose();
   };
 

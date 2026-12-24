@@ -9,6 +9,7 @@ import { normalizeIngredientName } from '../../rules/normalize';
 import type { OcrLineInfo } from '../rules/verify';
 import { readAsBrand } from '../rules/composition';
 import { enhanceImageBlob } from './enhance';
+import { parsedFromHandwriting } from './handwriting';
 import { createTesseractEngineV2, type OcrEngineV2, type OcrPage } from './ocr';
 import { findStrengths, parsePages, recognisedSomething, type ParsedDocument, type ParsedLine } from './parse';
 import { readPdfPages, renderPdfPage, type PdfPages } from './pdf';
@@ -98,6 +99,7 @@ function printedIn(productName: string, ingredients: readonly { name: string }[]
 
 /** The cloud reader's answer, as parsed lines. Every value from it is checked by the user. */
 export function parsedFromCloud(candidate: CloudCandidate): ParsedDocument {
+  if (candidate.handwriting) return parsedFromHandwriting(candidate.handwriting, candidate.rawText);
   const lines: ParsedLine[] = candidate.lines.map((line) => ({
     page: 1,
     sourceText: line.productName,
@@ -133,9 +135,23 @@ export function parsedFromCloud(candidate: CloudCandidate): ParsedDocument {
   };
 }
 
-export async function readFile(file: Blob, opts: { allowCloud: boolean }, deps: ReadingDepsV2): Promise<ReadResult> {
+export interface ReadOptions {
+  allowCloud: boolean;
+  /** The image the person prepared and agreed to send; sent instead of the original. */
+  cloudImage?: Blob;
+  /** The cloud reader could not be used: what this device read is returned, even when poor. */
+  deviceOnly?: boolean;
+}
+
+export async function readFile(file: Blob, opts: ReadOptions, deps: ReadingDepsV2): Promise<ReadResult> {
   const kind = await kindOf(file);
   if (kind === null || file.size === 0) throw new ServiceError('unsupported_file', 'Please choose a photo or a PDF.');
+  // A photo the person prepared and agreed to send: the device already found it too hard to read,
+  // so it goes straight to the cloud reader.
+  if (kind === 'image' && opts.allowCloud && opts.cloudImage) {
+    const fromCloud = parsedFromCloud(await deps.cloud(opts.cloudImage));
+    return { engine: 'cloud', source: 'cloud', parsed: fromCloud, ocrLines: [], ocrPages: [], pageCount: 1, pagesRead: 1, confidence: 1 };
+  }
 
   let pageCount: number | null = 1;
   let pagesRead: number | null = 1;
@@ -207,14 +223,15 @@ export async function readFile(file: Blob, opts: { allowCloud: boolean }, deps: 
     ocrLines = result.lines.map((l) => ({ ...l, page: 1 }));
   }
 
-  if (source === 'pdf_text' || !needsCloud(parsed, confidence)) {
+  if (source === 'pdf_text' || !needsCloud(parsed, confidence) || (opts.deviceOnly && !opts.allowCloud)) {
     return { engine: source === 'pdf_text' ? 'pdf_text' : 'on_device', source, parsed, ocrLines, ocrPages, pageCount, pagesRead, confidence };
   }
   if (!opts.allowCloud) {
     throw new ServiceError('cloud_consent_required', 'This could not be read well enough on the device.');
   }
-  firstImage ??= await deps.renderPdfPage(file, 1);
-  // The image sent is the photo itself, or the first page of a scanned PDF.
-  const fromCloud = parsedFromCloud(kind === 'pdf' ? await deps.cloud(firstImage, 1) : await deps.cloud(firstImage));
+  // The image sent is the one the person prepared and saw; otherwise the photo itself, or the
+  // first page of a scanned PDF.
+  const sent = opts.cloudImage ?? firstImage ?? await deps.renderPdfPage(file, 1);
+  const fromCloud = parsedFromCloud(kind === 'pdf' ? await deps.cloud(sent, 1) : await deps.cloud(sent));
   return { engine: 'cloud', source: 'cloud', parsed: fromCloud, ocrLines: [], ocrPages: [], pageCount, pagesRead: 1, confidence: 1 };
 }

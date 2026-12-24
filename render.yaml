@@ -7,12 +7,16 @@
 # only until the next restart.
 #
 # AI is on for every visitor (AI_PUBLIC=true), answered by the open model on Modal. Its cost is
-# bounded by the per-caller and daily limits (EXTRACT_PER_HOUR, EXTRACT_PER_DAY) and by the model
+# bounded by the per-caller, per-session and daily limits (EXTRACT_PER_HOUR, AI_PER_DAY; counted in
+# Supabase's usage_counts so a restart does not reset them) and by the model
 # scaling to zero. To keep AI for some people only, remove AI_PUBLIC and set AI_ACCESS_CODE instead.
 # A second copy of the model on another Modal account (ASK_MODEL_BACKUP_*) answers when the first
 # fails or runs out of credit. Gemini (GEMINI_*) answers general health questions only, with no
-# records; cloud reading stays off unless CLOUD_READING=gemini.
-# .github/workflows/keepalive.yml pings the site every 10 minutes so the free plan does not sleep.
+# records. Cloud reading (handwritten prescriptions) stays off until CLOUD_READING=modal and the
+# READ_MODEL_* settings below point at deploy/modal/read_vision.py (DEPLOY.md, "Handwriting reader").
+# Nothing keeps the service awake: it sleeps when idle and the first visit waits for it. Dose
+# reminders by push are sent by a scheduled function on Modal (deploy/modal/push_cron.py), which reads
+# Supabase directly, so they do not need this service awake. It also deletes expired share links.
 services:
   - type: web
     name: carevault
@@ -58,18 +62,38 @@ services:
         sync: false
       - key: GEMINI_MODEL
         value: gemini-3.8-flash
-      # Cloud reading sends a photo of a record to Gemini, whose free tier may use content to
-      # improve Google's products: off here. Set to gemini only with a paid key.
+      # Cloud reading: off, modal (the open handwriting reader, deploy/modal/read_vision.py) or
+      # gemini. Not gemini on a free key: its terms say not to send personal information. On:
+      # set to modal after `deploy/modal/deploy.sh read`, with READ_MODEL_URL and READ_MODEL_KEY.
       - key: CLOUD_READING
         value: "off"
+      # The handwriting reader on Modal. The URL is printed by `deploy/modal/deploy.sh read`:
+      # https://<workspace>--carevault-read-serve.modal.run/v1
+      - key: READ_MODEL_URL
+        sync: false
+      # The same key as the Modal secret carevault-read-key (VLLM_API_KEY); deploy.sh writes it to .env.
+      - key: READ_MODEL_KEY
+        sync: false
+      - key: READ_MODEL_NAME
+        value: carevault-read
+      # A photo may wait this long for the reader, including a cold GPU start (default 150000).
+      - key: READ_MODEL_TIMEOUT_MS
+        value: "150000"
       # Ask answers with the open model, for every visitor.
       - key: ASK_PROVIDER
         value: qwen
       - key: AI_PUBLIC
         value: "true"
+      # AI calls for the whole server per day (questions and pages together).
+      - key: AI_PER_DAY
+        value: "300"
       # Share links that survive restarts: the Supabase project's URL and its secret key
       # (server/schema.sql creates the table). The server stores only encrypted shares.
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      # Dose reminders by push: the public VAPID key only (scripts/push-keys.ts writes it to .env).
+      # The private key stays in the Modal secret carevault-push. Empty: reminders only while open.
+      - key: VAPID_PUBLIC_KEY
         sync: false

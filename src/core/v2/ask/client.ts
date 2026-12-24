@@ -4,7 +4,7 @@
 import type { AskChunk } from '../../../contract/assistant';
 import { parseServerRoute, parseTriage, type ModelTriage, type ServerRoute } from '../../../contract/askCloud';
 import type { SentTurn } from '../../../contract/askHistory';
-import { ServiceError } from '../../../contract/types';
+import { AI_LIMIT_REASONS, AI_LIMIT_TEXT, ServiceError } from '../../../contract/types';
 import { callApi, errorFor } from '../http';
 
 export interface AssistantReply {
@@ -51,9 +51,15 @@ async function readJson(response: Response): Promise<Record<string, unknown> | n
 /** The error for a failed answer, keeping the server's tries (timed out, unavailable, failed) for the trace. */
 async function failedAnswer(response: Response): Promise<ServiceError> {
   const error = errorFor(response, 'assistant');
-  const body = (await response.json().catch(() => null)) as { route?: unknown } | null;
+  const body = (await response.json().catch(() => null)) as { route?: unknown; reason?: unknown } | null;
   const route = parseServerRoute(body?.route);
   if (route) error.route = route;
+  // A limit on the server: said in the app's own words, and Ask answers from this device.
+  const limit = AI_LIMIT_REASONS.find((r) => r === body?.reason);
+  if (response.status === 429 && limit) {
+    error.aiLimit = limit;
+    error.message = AI_LIMIT_TEXT[limit];
+  }
   if (response.status === 504) error.message = 'The assistant took too long to answer.';
   return error;
 }

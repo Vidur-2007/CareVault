@@ -5,7 +5,7 @@ import { Activity } from 'lucide-react';
 import { createElement, lazy, Suspense } from 'react';
 import { ScreenFallback } from '../../components/ScreenFallback';
 import type { FeatureModule } from '../types';
-import { forgetReadings } from './readings';
+import { forgetReadings, READINGS_PREFIX } from './readings';
 
 /** Its own chunk, loaded when the page is opened. */
 const Screen = lazy(async () => ({ default: (await import('./ReadingsScreen')).ReadingsScreen }));
@@ -19,5 +19,6 @@ export const readings: FeatureModule = {
   defaultOn: true,
   routes: [{ path: READINGS_PATH, element: createElement(Suspense, { fallback: createElement(ScreenFallback) }, createElement(Screen)) }],
   forget: forgetReadings,
+  stored: READINGS_PREFIX,
   home: { to: READINGS_PATH, label: 'Log BP and sugar at home', detail: 'Readings for the doctor, with charts, kept in this browser', icon: Activity },
 };

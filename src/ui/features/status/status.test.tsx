@@ -10,8 +10,8 @@ import { clock, forgetChecksForTests, readFeatures } from './health';
 import { INSTEAD, localModelPart } from './parts';
 
 const ALL_ON = {
-  ok: true, shareStore: true, cloudReading: true, assistant: true, assistantModel: 'qwen', assistantBackup: true,
-  general: true, aiSignIn: false, aiSignedIn: false, shareOpenOnce: true,
+  ok: true, shareStore: true, cloudReading: true, cloudReader: 'modal', assistant: true, assistantModel: 'qwen', assistantBackup: true,
+  general: true, aiSignIn: false, aiSignedIn: false, shareOpenOnce: true, push: true,
   // Never sent by the server, but if it were, none of it may reach the screen.
   assistantUrl: 'https://primary-carevault.modal.run/v1', apiKey: 'sk-secret-123', token: 'Bearer abc.def',
 };
@@ -175,9 +175,11 @@ describe('System status', () => {
 describe('status parts', () => {
   it('reads only the known yes-or-no fields from the health reply', () => {
     expect(readFeatures(ALL_ON)).toEqual({
-      shareStore: true, shareOpenOnce: true, cloudReading: true, assistant: true, assistantModel: 'qwen',
-      assistantBackup: true, general: true, aiSignInNeeded: false,
+      shareStore: true, shareOpenOnce: true, cloudReading: true, cloudReader: 'modal', assistant: true, assistantModel: 'qwen',
+      assistantBackup: true, general: true, aiSignInNeeded: false, push: true,
     });
+    expect(readFeatures({ ...ALL_ON, cloudReader: 'https://x.modal.run' })?.cloudReader).toBeNull();
+    expect(readFeatures({ ...ALL_ON, cloudReading: false })?.cloudReader).toBeNull();
     expect(readFeatures({ ...ALL_ON, assistantModel: 'https://x.modal.run' })?.assistantModel).toBeNull();
     expect(readFeatures({ ok: false })).toBeNull();
     expect(readFeatures('<html>')).toBeNull();

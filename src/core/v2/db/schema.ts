@@ -11,6 +11,12 @@
 //   version 7  no new tables: every lab result gets qualifier null (an ordinary value); only
 //              results read or typed from now on can carry '>' or '<'
 //   version 8  adds the dose log (doseLogs) and what is left of each medicine (supplies)
+//   version 9  the records can be encrypted (vault/): adds the vault (the wrapped records key) and
+//              the staging table used while converting, and drops the indexes on fields that are
+//              sealed when encrypted (status, file hash, dates); those are filtered after reading.
+//              Dexie 4 reopens a newer database, so a tab still running version 8 is not stopped
+//              by this upgrade: the service worker reloads such tabs when it updates, and each
+//              unlock seals any readable row an old tab still wrote (vault/convert.ts).
 // During the v2 build the v1 app still opens 'carevault' at version 1. Never point the v1 app
 // and real v2 services at the same browser profile: once upgraded, v1 cannot open it again.
 import Dexie, { type Table, type Transaction } from 'dexie';
@@ -36,6 +42,7 @@ import type {
 import { reevaluate } from '../rules/reevaluate';
 import { withScheduleFields } from '../rules/schedules';
 import { migrateV1, type StoredShareV1, type V1Tables } from './migrate';
+import type { WrappedKey } from '../vault/keys';
 
 export const DB_NAME = 'carevault';
 
@@ -61,6 +68,34 @@ export interface GmailImport {
   attachmentId: string;
   documentId: ID;
   importedAt: string;
+}
+
+/**
+ * The vault, one row with id 'vault' (vault/vault.ts). Absent: the records are stored readable.
+ * `generation` grows with every change of state; a write made by a tab that read another is refused.
+ */
+export interface VaultRow {
+  id: 'vault';
+  v: 1;
+  /** 'encrypting' and 'decrypting': a conversion was started and has not finished. */
+  state: 'off' | 'encrypting' | 'on' | 'decrypting';
+  generation: number;
+  passphrase: WrappedKey | null;
+  recovery: WrappedKey | null;
+  /** Readable rows converted so far, and how many there were when the conversion started. */
+  done?: number;
+  total?: number;
+}
+
+/** A sealed copy waiting to be checked before it replaces the readable row. */
+export interface StagedRow {
+  /** table + key, as one string. */
+  sk: string;
+  table: string;
+  /** The row in its new form (sealed, or opened). */
+  sealed: Record<string, unknown>;
+  /** The key the row is stored under now, in its old form. */
+  from: unknown;
 }
 
 export const V1_STORES = {
@@ -103,6 +138,17 @@ export const LAB_STORES = {
 export const DOSE_STORES = {
   doseLogs: 'id, profileId, medicineId, day',
   supplies: 'id, profileId',
+} as const;
+
+/** Version 9: only ids and the ids rows link to are indexed, as only those stay readable. */
+export const V9_STORES = {
+  documents: 'id, profileId',
+  routine: 'id, profileId',
+  routineEvents: 'id, profileId, medicineId',
+  visits: 'id, profileId',
+  doseLogs: 'id, profileId, medicineId',
+  vault: 'id',
+  vaultStaging: 'sk, table',
 } as const;
 
 export const TABLE_NAMES_V2 = Object.keys({ ...V2_STORES, ...LAB_STORES, ...DOSE_STORES }) as (keyof typeof V2_STORES | keyof typeof LAB_STORES | keyof typeof DOSE_STORES)[];
@@ -170,6 +216,8 @@ export class CareVaultDbV2 extends Dexie {
   labResults!: Table<LabResult, ID>;
   doseLogs!: Table<DoseLog, ID>;
   supplies!: Table<MedicineSupply, ID>;
+  vault!: Table<VaultRow, string>;
+  vaultStaging!: Table<StagedRow, string>;
 
   constructor(name: string = DB_NAME, options: UpgradeOptions = {}) {
     super(name);
@@ -199,5 +247,6 @@ export class CareVaultDbV2 extends Dexie {
       });
     });
     this.version(8).stores(DOSE_STORES);
+    this.version(9).stores(V9_STORES);
   }
 }

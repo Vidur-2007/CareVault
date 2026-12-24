@@ -1,7 +1,8 @@
 // Passport and attention rules for the v2 mock (overview 9.5, 9.6).
 import * as T from '../../../contract/types';
-import { allergyItems } from '../../../contract/allergy';
-import { ageOn, safetyItems } from '../../../contract/medicineSafety';
+import { ageOn } from '../../../contract/medicineSafety';
+import { safetyFindings, toPassportFindings } from '../../../contract/safetyFindings';
+import { alongside, lineFindings, linesAsMedicines } from '../../../contract/prescriptionCheck';
 import { COMPOSITION_UNKNOWN, isOwnerPending, overlapUncheckedFlag, unresolvedLines } from '../../../contract/review';
 import { localDay } from '../../../contract/today';
 import type { MockCtx } from './state';
@@ -42,6 +43,49 @@ function duplicateFlags(ctx: MockCtx, profileId: T.ID): string[] {
     const list = names.length === 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
     return `${list} (${t.ingredient}). ${DUPLICATE_WORDING}`;
   });
+}
+
+/** Every safety finding, from the shared function: the same list as the core's. */
+function findingsOf(ctx: MockCtx, profileId: T.ID): T.AttentionItem[] {
+  const { state } = ctx;
+  const routine = state.routine.filter((m) => m.profileId === profileId);
+  const profile = state.profiles.find((p) => p.id === profileId);
+  return safetyFindings({
+    routine,
+    health: state.health.filter((h) => h.profileId === profileId),
+    age: ageOn(profile?.birthYear ?? null, ctx.today(profileId)),
+    labs: state.labResults.filter((r) => r.profileId === profileId),
+    duplicates: ingredientTotals(ctx, profileId).map((t) => ({
+      ingredient: t.ingredient, medicines: t.parts.map((p) => ({ id: p.medicineId, productName: p.productName })),
+    })),
+  });
+}
+
+/**
+ * attention.check: the shared findings for a prescription's confirmed lines with the medicines that
+ * may be taken now (contract/prescriptionCheck.ts). Duplicates are found as the mock's totals do:
+ * the same ingredient name in two medicines.
+ */
+export function checkLines(ctx: MockCtx, profileId: T.ID, lines: readonly T.ExtractedLine[]): T.AttentionItem[] {
+  const { state } = ctx;
+  const profile = state.profiles.find((p) => p.id === profileId);
+  const now = state.routine.filter((m) => m.profileId === profileId && (m.status === 'taking' || m.status === 'uncertain'));
+  const medicines = [...alongside(now, lines), ...linesAsMedicines(profileId, lines, ctx.now())];
+  const byIngredient = new Map<string, T.RoutineMedicine[]>();
+  for (const m of medicines) {
+    for (const name of new Set(m.ingredients.map((i) => i.name.toLowerCase().trim()).filter(Boolean))) {
+      byIngredient.set(name, [...(byIngredient.get(name) ?? []), m]);
+    }
+  }
+  return lineFindings(safetyFindings({
+    routine: medicines,
+    health: state.health.filter((h) => h.profileId === profileId),
+    age: ageOn(profile?.birthYear ?? null, ctx.today(profileId)),
+    labs: state.labResults.filter((r) => r.profileId === profileId),
+    duplicates: [...byIngredient.entries()].filter(([, group]) => group.length > 1)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([ingredient, group]) => ({ ingredient, medicines: group.map((m) => ({ id: m.id, productName: m.productName })) })),
+  }));
 }
 
 /** passport.live: computed now, never stored. */
@@ -134,6 +178,10 @@ export function livePassport(ctx: MockCtx, profileId: T.ID): T.Passport {
       ...duplicateFlags(ctx, profileId),
       ...mine.filter((m) => (m.status === 'taking' || m.status === 'uncertain') && unknownComposition(m)).map((m) => overlapUncheckedFlag(m.productName)),
     ],
+    findings: toPassportFindings(
+      findingsOf(ctx, profileId),
+      mine.filter((m) => (m.status === 'taking' || m.status === 'uncertain') && unknownComposition(m)).map((m) => m.productName).sort(),
+    ),
     documents: (visit?.sharedDocumentIds ?? [])
       .map((id) => state.documents.find((d) => d.id === id))
       .filter((d): d is T.DocumentRecord => d !== undefined)
@@ -148,8 +196,8 @@ export function attentionItems(ctx: MockCtx, profileId: T.ID): T.AttentionItem[]
   const items: T.AttentionItem[] = [];
   const all = state.documents.filter((d) => d.profileId === profileId);
   const docs = ownDocuments(ctx, profileId);
-  const routine = state.routine.filter((m) => m.profileId === profileId);
-  items.push(...allergyItems(routine, state.health.filter((h) => h.profileId === profileId)));
+  const findings = findingsOf(ctx, profileId);
+  items.push(...findings.filter((f) => f.kind === 'allergy_match'));
 
   for (const d of docs) {
     const flagged = evidenceOf(ctx, d.id).filter((e) => e.status === 'needs_verification');
@@ -172,13 +220,6 @@ export function attentionItems(ctx: MockCtx, profileId: T.ID): T.AttentionItem[]
       documentId: d.id, medicineIds: [],
     });
   }
-  for (const t of ingredientTotals(ctx, profileId)) {
-    items.push({
-      id: `duplicate:${profileId}:${t.ingredient}`, kind: 'possible_duplicate_ingredient',
-      title: `${t.parts.map((p) => p.productName).join(' and ')} may contain the same ingredient`,
-      body: DUPLICATE_WORDING, documentId: null, medicineIds: t.parts.map((p) => p.medicineId),
-    });
-  }
   const legacy = state.routine.filter((m) => m.profileId === profileId && m.legacyReviewPending && m.status !== 'stopped');
   if (legacy.length) {
     items.push({
@@ -188,7 +229,7 @@ export function attentionItems(ctx: MockCtx, profileId: T.ID): T.AttentionItem[]
       documentId: null, medicineIds: legacy.map((m) => m.id),
     });
   }
-  const profile = state.profiles.find((p) => p.id === profileId);
-  items.push(...safetyItems({ routine, age: ageOn(profile?.birthYear ?? null, ctx.today(profileId)), labs: state.labResults.filter((r) => r.profileId === profileId) }));
+  // Then the same ingredient twice and the medicine cautions, as the core lists them.
+  items.push(...findings.filter((f) => f.kind !== 'allergy_match'));
   return items;
 }

@@ -3,7 +3,7 @@
 import { motion } from 'motion/react';
 import { ArrowRight, Camera, ClipboardCheck, FileHeart, Plus, RotateCcw, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { Profile } from '../../contract/types';
 import { useMotionPresets } from '../app/motion';
 import { Button } from '../components/Button';
@@ -11,6 +11,7 @@ import { Logo } from '../components/Logo';
 import { useProfile, useToast } from '../hooks/useContexts';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceAction } from '../hooks/useServiceAction';
+import { restoreAsked } from '../lib/appLock';
 import { RestoreForm } from './settings/RestoreForm';
 import { CreateProfileForm } from './welcome/CreateProfileForm';
 
@@ -27,7 +28,8 @@ export function WelcomeScreen() {
   const { profiles, setProfileId, sessionOpen } = useProfile();
   const [params] = useSearchParams();
   const [creating, setCreating] = useState(params.get('new') === 'profile');
-  const [restoring, setRestoring] = useState(false);
+  // Sent here from the lock screen after erasing, to restore a backup.
+  const [restoring, setRestoring] = useState(restoreAsked);
   const [restored, setRestored] = useState(false);
   // Once the people in the backup are loaded, one of them is chosen.
   useEffect(() => {
@@ -153,7 +155,7 @@ export function WelcomeScreen() {
           <footer className="order-3 mx-auto w-full max-w-[520px] border-t border-line pt-4 text-secondary leading-relaxed text-ink-3">
             <p className="flex items-start gap-2.5">
               <ShieldCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-teal" />
-              <span>Kept on this device. Records leave it only when you use cloud reading, the Ask assistant or a share link.</span>
+              <span>Kept on this device. Records leave it only when you use cloud reading, the Ask assistant or a share link. <Link to="/privacy" className="inline-flex min-h-11 items-center font-semibold text-teal underline decoration-teal/40 underline-offset-4 hover:decoration-teal">Privacy</Link></span>
             </p>
             <p className="mt-2 pl-[30px] text-min">CareVault lists what you enter and confirm. It is not medical advice.</p>
           </footer>

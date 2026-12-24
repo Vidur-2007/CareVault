@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ASSISTANT_CLOSING } from '../../contract/assistant';
-import { ServiceError } from '../../contract/types';
+import { AI_LIMIT_TEXT, ServiceError } from '../../contract/types';
 import { IDS } from '../../contract/fixtures/sampleCase';
 import type { CareVaultServices } from '../../contract/services';
 import { App } from '../app/App';
@@ -435,6 +435,20 @@ describe('Ask: the assistant', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/records/${D.raoPrevious}`));
   });
 
+  it('when the server\'s AI limit for the day is reached, answers with the search on this device and says so', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    const limited = new ServiceError('network', AI_LIMIT_TEXT.ai_day);
+    limited.aiLimit = 'ai_day';
+    vi.spyOn(s.records, 'askAssistant').mockRejectedValueOnce(limited);
+    await renderAsk(s, q('How is Amlodipine taken?'));
+    const region = await screen.findByRole('region', { name: 'Assistant' });
+    expect(await within(region).findByRole('note')).toHaveTextContent('AI has been used as much as this server allows today, so this answer is from the search on this device.');
+    expect(within(region).getByText('From this device · AI limit reached')).toBeInTheDocument();
+    // The day is used up: no "Try again" that would only fail again.
+    expect(within(region).queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
   it('says when the assistant is not set up, and offers a retry when it cannot be reached', async () => {
     const s = make();
     await s.settings.setAssistantAllowed(true);
@@ -483,22 +497,28 @@ describe('Ask: emergencies and questions for the doctor, checked on this device 
 
   it('reads a short follow-up with the question asked just before it, for a minute only', async () => {
     const router = await renderAsk(make());
-    const box = await screen.findByRole('searchbox', { name: 'Your question' });
-    await userEvent.type(box, 'I just swallowed some tablets{Enter}');
+    // Each question pasted, then Enter: typed a key at a time, five questions re-render the screen
+    // some hundred times, which ran past the time limit when the whole suite runs at once.
+    const ask = async (text: string) => {
+      const box = screen.getByRole('searchbox', { name: 'Your question' });
+      await userEvent.clear(box);
+      await userEvent.click(box);
+      await userEvent.paste(text);
+      await userEvent.keyboard('{Enter}');
+    };
+    await screen.findByRole('searchbox', { name: 'Your question' });
+    await ask('I just swallowed some tablets');
     await screen.findByRole('region', { name: 'Get an answer with AI?' });
     expect(alert()).toBeNull();
-    await userEvent.clear(screen.getByRole('searchbox'));
-    await userEvent.type(screen.getByRole('searchbox'), 'All of them{Enter}');
+    await ask('All of them');
     expect(await screen.findByRole('alert')).toHaveTextContent('Taking too many tablets can be dangerous');
 
     // More than a minute later, the earlier question no longer counts.
     const now = Date.now();
     await userEvent.click(within(alert()!).getByRole('button', { name: /not happening now/ }));
-    await userEvent.clear(screen.getByRole('searchbox'));
-    await userEvent.type(screen.getByRole('searchbox'), 'She took her pills{Enter}');
+    await ask('She took her pills');
     const later = vi.spyOn(Date, 'now').mockReturnValue(now + 61_000);
-    await userEvent.clear(screen.getByRole('searchbox'));
-    await userEvent.type(screen.getByRole('searchbox'), 'The whole bottle{Enter}');
+    await ask('The whole bottle');
     await waitFor(() => expect(screen.getAllByText('The whole bottle').length).toBeGreaterThan(0));
     expect(router.state.location.search).toBe('');
     await screen.findByRole('region', { name: 'Get an answer with AI?' });

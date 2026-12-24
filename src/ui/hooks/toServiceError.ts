@@ -51,7 +51,10 @@ export function toServiceError(err: unknown): ServiceError {
   if (code) {
     const original = (err as Error).message;
     const message = friendlyMessage(code, original);
-    return err instanceof ServiceError && message === original ? err : new ServiceError(code, message, err instanceof ServiceError ? err.route : undefined);
+    if (err instanceof ServiceError && message === original) return err;
+    const next = new ServiceError(code, message, err instanceof ServiceError ? err.route : undefined, err instanceof ServiceError ? err.readerProblem : undefined);
+    if (err instanceof ServiceError && err.aiLimit) next.aiLimit = err.aiLimit;
+    return next;
   }
   const raw = err instanceof Error && err.message ? err.message : 'Something went wrong. Please try again.';
   if (FETCH_FAILED.test(raw.trim())) return new ServiceError('network', NO_CONNECTION);

@@ -1,5 +1,6 @@
 // In-memory tables for the v2 mock, seeded from the frozen v2 sample case.
 import { IDS, sampleCase } from '../../../contract/fixtures/sampleCase';
+import { sampleShiftDays, shiftSampleDates } from '../../../contract/sampleDates';
 import { proposeSchedule } from '../../../contract/schedule';
 import type * as T from '../../../contract/types';
 import { wrapV1Passport } from './migrate';
@@ -71,10 +72,10 @@ export function emptyState(): MockState {
 /** A v1 share link whose owner cannot be proven (overview 9.7), for Settings' "Older share links". Mock only. */
 const LEGACY_SHARE_ID = 'mock-v1-share-older';
 
-/** Seeds both sample profiles. Idempotent. Returns Ramesh, the primary sample profile. */
-export function seedSample(state: MockState): T.Profile {
+/** Seeds both sample profiles, their dates moved to `loadDay` as in core. Idempotent. Returns Ramesh, the primary sample profile. */
+export function seedSample(state: MockState, loadDay: T.ISODate): T.Profile {
   if (!state.profiles.some((p) => p.id === IDS.ramesh)) {
-    const c = structuredClone({
+    const c = shiftSampleDates(structuredClone({
       profiles: sampleCase.profiles,
       prescribers: sampleCase.prescribers,
       documents: sampleCase.documents,
@@ -85,7 +86,7 @@ export function seedSample(state: MockState): T.Profile {
       health: sampleCase.healthEntries,
       visits: [...sampleCase.visits],
       labResults: sampleCase.labResults,
-    }) as {
+    }), sampleShiftDays(loadDay)) as {
       profiles: T.Profile[]; prescribers: T.Prescriber[]; documents: T.DocumentRecord[]; lines: T.PrescriptionLine[];
       evidence: T.FieldEvidence[]; routine: T.RoutineMedicine[]; events: T.RoutineEvent[]; health: T.HealthEntry[]; visits: T.Visit[];
       labResults: T.LabResult[];

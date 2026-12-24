@@ -16,9 +16,11 @@ export interface MedicineFormProps {
   pending: boolean;
   onSubmit: (input: RoutineMedicineInput) => void;
   onCancel: () => void;
+  /** Without "Why it was prescribed": typing a prescription's lines, which keep no reason. */
+  withReason?: boolean;
 }
 
-export function MedicineForm({ initial, submitLabel, pending, onSubmit, onCancel }: MedicineFormProps) {
+export function MedicineForm({ initial, submitLabel, pending, onSubmit, onCancel, withReason = true }: MedicineFormProps) {
   const [v, setV] = useState<MedicineValues>(initial);
   const [errors, setErrors] = useState<MedicineErrors>({});
   const details = useRef<HTMLDetailsElement>(null);
@@ -111,7 +113,7 @@ export function MedicineForm({ initial, submitLabel, pending, onSubmit, onCancel
       <div id="med-schedule" tabIndex={-1} className="outline-none">
         <ScheduleEditor value={v.schedule} onChange={(schedule) => setV({ ...v, schedule })} error={errors.schedule} />
       </div>
-      <Field id="med-reason" label="Why it was prescribed (optional)" placeholder="For example, blood pressure" value={v.reason} onChange={(e) => setV({ ...v, reason: e.target.value })} error={errors.reason} autoComplete="off" />
+      {withReason && <Field id="med-reason" label="Why it was prescribed (optional)" placeholder="For example, blood pressure" value={v.reason} onChange={(e) => setV({ ...v, reason: e.target.value })} error={errors.reason} autoComplete="off" />}
       <div className="flex flex-col-reverse gap-3 pt-1 sm:flex-row sm:justify-end">
         <Button variant="secondary" onClick={onCancel} disabled={pending}>Cancel</Button>
         <Button type="submit" loading={pending}>{submitLabel}</Button>
