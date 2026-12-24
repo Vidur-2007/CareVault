@@ -231,3 +231,37 @@ describe('the sample family', () => {
     expect(screen.queryByRole('region', { name: 'The tour uses the sample family' })).toBeNull();
   });
 });
+
+describe('one-time links in the tour', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const shareStep = () => TOUR_STEPS.find((s) => s.whenOpenOnce)!;
+  const shareItem = () =>
+    within(screen.getByRole('region', { name: 'All steps' })).getAllByRole('listitem')[TOUR_STEPS.indexOf(shareStep())];
+
+  it('are mentioned when this server says links can open once only', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ok: true, shareStore: true, shareOpenOnce: true }));
+    renderAt('/tour');
+    await tourPage();
+    expect(await within(shareItem()).findByText(/opens once only/)).toBeInTheDocument();
+    expect(fetch.mock.calls.map((c) => String(c[0]))).toEqual(['/api/health']);
+  });
+
+  it('are not mentioned when the server cannot make them', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ok: true, shareStore: true, shareOpenOnce: false }));
+    renderAt('/tour');
+    await tourPage();
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(within(shareItem()).getByText(shareStep().body)).toBeInTheDocument();
+    expect(within(shareItem()).queryByText(/once only/)).toBeNull();
+  });
+
+  it('are not mentioned when the server does not answer', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('offline'));
+    renderAt('/tour');
+    await tourPage();
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(within(shareItem()).queryByText(/once only/)).toBeNull();
+  });
+});

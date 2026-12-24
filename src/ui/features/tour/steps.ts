@@ -18,6 +18,13 @@ export interface TourStep {
    * Next in the tour bar does not open another screen. Back still opens `go`.
    */
   continues?: boolean;
+  /** Said only when this site's server reports that links can open once only (GET /api/health). */
+  whenOpenOnce?: string;
+}
+
+/** The step's text, with the once-only sentence only when the server offers such links. */
+export function stepBody(step: TourStep, openOnce: boolean): string {
+  return openOnce && step.whenOpenOnce ? `${step.body} ${step.whenOpenOnce}` : step.body;
 }
 
 /** The record question and the question for the doctor, as typed in Ask. */
@@ -69,7 +76,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     title: 'Share by QR, for a limited time',
     notice: 'Press Share with QR: you choose how long the link lasts.',
-    body: 'On the passport, Share with QR saves a numbered snapshot and makes a link that lasts from 10 minutes to 1 day; you choose, and where offered it can open once only. Everything is encrypted on the phone first, and the key is only in the link.',
+    body: 'On the passport, Share with QR saves a numbered snapshot and makes a link that lasts from 10 minutes to 1 day; you choose. Everything is encrypted on the phone first, and the key is only in the link.',
+    whenOpenOnce: 'This server can also make a link that opens once only.',
     go: { to: '/passport', label: 'Open the passport' },
   },
   {

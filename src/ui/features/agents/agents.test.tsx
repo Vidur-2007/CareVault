@@ -67,7 +67,7 @@ describe('How CareVault works', () => {
   });
 
   it('an emergency stops at the emergency guardrail, shows the numbers, and sends nothing', async () => {
-    const fetch = vi.spyOn(globalThis, 'fetch');
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ error: 'not here' }, { status: 503 }));
     const user = userEvent.setup();
     renderScreen();
     await user.click(within(tryIt()).getByRole('button', { name: 'Chest pain and sweating' }));
@@ -81,11 +81,12 @@ describe('How CareVault works', () => {
     // The map shows how far it went.
     expect(within(map()).getByRole('button', { name: /^Emergency guardrail.*The demo stopped here/ })).toBeInTheDocument();
     expect(within(map()).getByRole('button', { name: /^Router.*Not reached in the demo/ })).toBeInTheDocument();
-    expect(fetch).not.toHaveBeenCalled();
+    // Only the page's one question to its own server, what it has: the demo itself sends nothing.
+    expect(fetch.mock.calls.map((c) => String(c[0]))).toEqual(['/api/health']);
   });
 
   it('a general question shows the masked text that would go to Gemini, and that nothing was sent', async () => {
-    const fetch = vi.spyOn(globalThis, 'fetch');
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ error: 'not here' }, { status: 503 }));
     const user = userEvent.setup();
     renderScreen();
     await user.type(within(tryIt()).getByRole('textbox', { name: 'A question' }), 'What is a lipid profile? Dr. Rao at Sunrise Clinic, Chennai asked for one');
@@ -103,7 +104,8 @@ describe('How CareVault works', () => {
     await user.click(within(tryIt()).getByRole('radio', { name: 'AI off' }));
     expect(within(result).queryByLabelText('The masked question')).not.toBeInTheDocument();
     expect(within(map()).getByRole('button', { name: /^Health library.*Would run next in Ask/ })).toBeInTheDocument();
-    expect(fetch).not.toHaveBeenCalled();
+    // Only the page's one question to its own server, what it has: the demo itself sends nothing.
+    expect(fetch.mock.calls.map((c) => String(c[0]))).toEqual(['/api/health']);
   });
 
   it('the Measured panel shows the numbers from docs/eval-results.json, with the date, commit, command and failing cases', () => {
@@ -144,5 +146,34 @@ describe('the demo run', () => {
     expect(runDemo('Latest lipid profile', 'on-device').masked).toBeUndefined();
     const sent = runDemo('What is HbA1c? Ramesh Iyer asked', 'ai-on');
     expect(sent.masked?.question ?? '').not.toMatch(/Ramesh|Iyer/);
+  });
+});
+
+describe('This server now', () => {
+  const healthy = (body: Record<string, unknown>) =>
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ok: true, ...body }));
+  afterEach(() => vi.restoreAllMocks());
+
+  it('shows what the server said, not what a deployment is expected to have', async () => {
+    healthy({ assistant: true, assistantModel: 'qwen', general: false, cloudReading: false, shareStore: true, shareOpenOnce: false });
+    renderScreen();
+    const list = await screen.findByLabelText('This server now', { selector: 'dl' });
+    expect(list).toHaveTextContent('Questions about the records');
+    expect(list).toHaveTextContent('On, Qwen 7B on Modal');
+    expect(list).toHaveTextContent('General health questions (Gemini)Off');
+    expect(list).toHaveTextContent('Reading a hard photo in the cloud (Gemini)Off');
+    expect(list).toHaveTextContent('Links that open only onceOff');
+    // The demo starts on this server: with general questions off, a general question goes to the library.
+    expect(await screen.findByRole('radio', { name: 'This server now' })).toHaveAttribute('aria-checked', 'true');
+    await userEvent.click(screen.getByRole('button', { name: /^What is HbA1c\?/ }));
+    expect(await within(map()).findByRole('button', { name: /^Gemini.*Not reached in the demo/ })).toBeInTheDocument();
+  });
+
+  it('says so when the server does not answer, and keeps the examples', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('offline'));
+    renderScreen();
+    expect(await screen.findByText(/The server did not answer/)).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'This server now' })).toBeNull();
+    expect(screen.getByRole('radio', { name: 'AI turned on' })).toHaveAttribute('aria-checked', 'true');
   });
 });

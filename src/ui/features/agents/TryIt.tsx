@@ -20,6 +20,8 @@ export interface TryItProps {
   run: DemoRun | null;
   setup: Setup;
   onSetup: (setup: Setup) => void;
+  /** The server answered: "This server now" can be chosen. */
+  hasLive?: boolean;
   onRun: (question: string) => void;
 }
 
@@ -78,7 +80,7 @@ function Result({ run }: { run: DemoRun }) {
   );
 }
 
-export function TryIt({ run, setup, onSetup, onRun }: TryItProps) {
+export function TryIt({ run, setup, onSetup, onRun, hasLive = false }: TryItProps) {
   const [draft, setDraft] = useState('');
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -116,7 +118,7 @@ export function TryIt({ run, setup, onSetup, onRun }: TryItProps) {
       </div>
       <div>
         <p className="text-secondary font-semibold text-ink-3">Pretend this device has</p>
-        <SegmentedControl className="mt-2" label="Pretend this device has" options={SETUPS.map((s) => ({ value: s.value, label: s.label }))} value={setup} onChange={onSetup} />
+        <SegmentedControl className="mt-2" label="Pretend this device has" options={SETUPS.filter((s) => hasLive || s.value !== 'this-server').map((s) => ({ value: s.value, label: s.label }))} value={setup} onChange={onSetup} />
         {detail && <p className="mt-2 text-secondary text-ink-2">{detail}</p>}
       </div>
       <section aria-label="Demo result" aria-live="polite" className="empty:hidden">

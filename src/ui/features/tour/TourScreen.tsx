@@ -7,8 +7,9 @@ import { useNavigate } from 'react-router';
 import { Button } from '../../components/Button';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { cx } from '../../lib/cx';
+import { useServerFeatures } from '../../lib/serverFeatures';
 import { SampleOffer } from './SampleOffer';
-import { TOUR_STEPS, type TourStep } from './steps';
+import { stepBody, TOUR_STEPS, type TourStep } from './steps';
 import { endTour, setTourStep, useTourStep } from './tourState';
 
 function StepLinks({ step, index }: { step: TourStep; index: number }) {
@@ -43,6 +44,9 @@ export function TourScreen() {
   const step = TOUR_STEPS[index];
   const last = index === TOUR_STEPS.length - 1;
   const total = TOUR_STEPS.length;
+  // One-time links are mentioned only when this site's server says it can make them.
+  const server = useServerFeatures();
+  const openOnce = server.kind === 'up' && server.features.shareOpenOnce;
 
   return (
     <div className="page-gutter py-6 md:py-12">
@@ -57,7 +61,7 @@ export function TourScreen() {
       <section aria-labelledby="tour-now-title" className="mt-6 max-w-3xl rounded-card border border-line bg-surface p-5 shadow-card md:p-6">
         <p className="text-secondary font-semibold text-teal-ink">Step {index + 1} of {total}</p>
         <h2 id="tour-now-title" className="mt-1 font-sans text-card-sm font-semibold md:text-card">{step.title}</h2>
-        <p className="mt-2 text-ink-2">{step.body}</p>
+        <p className="mt-2 text-ink-2">{stepBody(step, openOnce)}</p>
         {running === null ? (
           <div className="mt-4">
             <Button cta icon={<Play aria-hidden className="size-5" />} onClick={() => setTourStep(0)}>Start the tour</Button>
@@ -90,7 +94,7 @@ export function TourScreen() {
               <h3 className="font-semibold text-ink">
                 <span className="text-teal-ink">{i + 1}.</span> {s.title}
               </h3>
-              <p className="mt-1 text-ink-2">{s.body}</p>
+              <p className="mt-1 text-ink-2">{stepBody(s, openOnce)}</p>
               <StepLinks step={s} index={i} />
             </li>
           ))}
