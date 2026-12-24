@@ -6,7 +6,7 @@ ASK_PROVIDER=qwen (server/askModel.ts). Only the CareVault server talks to it:
 - Every request needs the key in the Modal secret "carevault-qwen-key" (VLLM_API_KEY), sent as
   "Authorization: Bearer <key>". vLLM refuses requests without it.
 - Nothing is stored: request logging is off, no request or answer is written to disk, and the
-  only volume holds the model weights downloaded from Hugging Face.
+  two volumes hold only the model weights downloaded from Hugging Face and vLLM's compiled code.
 - The device sends records only after the family turned on the assistant in Ask, and only the
   few records that match the question (src/contract/assistant.ts).
 
@@ -43,6 +43,10 @@ image = (
 
 # Model weights only, so a cold start does not download them again.
 weights = modal.Volume.from_name("carevault-qwen-weights", create_if_missing=True)
+# vLLM's compiled model (torch.compile and its kernels), so a start that cannot restore the
+# snapshot (the first after a deploy, or when Modal makes a new one) skips about a minute of
+# compiling. Generated code only: no question, record or answer is written here.
+compile_cache = modal.Volume.from_name("carevault-vllm-cache", create_if_missing=True)
 
 APP_NAME = "carevault-ask-qwen"
 app = modal.App(APP_NAME)
@@ -87,7 +91,7 @@ def _local(path: str, body: dict | None = None, timeout: float = 60) -> bytes:
     startup_timeout=10 * 60,
     # One container at most: a cap on what a burst of questions can cost.
     max_containers=1,
-    volumes={"/root/.cache/huggingface": weights},
+    volumes={"/root/.cache/huggingface": weights, "/root/.cache/vllm": compile_cache},
     secrets=[modal.Secret.from_name("carevault-qwen-key")],
     enable_memory_snapshot=True,
     experimental_options={"enable_gpu_snapshot": True},
@@ -136,6 +140,8 @@ class Model:
         question = {"role": "user", "content": "Say hello in one word."}
         for _ in range(2):
             _local("/v1/chat/completions", {"model": SERVED_NAME, "messages": [question], "max_tokens": 8})
+        # Keep the compiled code for the next start that cannot restore the snapshot.
+        compile_cache.commit()
         _local("/sleep?level=1", {})
 
     @modal.enter(snap=False)
