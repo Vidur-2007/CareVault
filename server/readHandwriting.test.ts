@@ -23,7 +23,7 @@ const reply = (lines: unknown[] = [line()], over: Record<string, unknown> = {}) 
 
 /** A stand-in for vLLM's chat completions: answers `content` (an object is sent as JSON). */
 function model(content: unknown, { status = 200, finish = 'stop' }: { status?: number; finish?: string } = {}) {
-  return vi.fn(async (_url: string, _init?: RequestInit) =>
+  return vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () =>
     status === 200
       ? Response.json({ choices: [{ message: { content: typeof content === 'string' ? content : JSON.stringify(content) }, finish_reason: finish }] })
       : Response.json({ error: 'quoting the request: Ramesh Iyer' }, { status }));

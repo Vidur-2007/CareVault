@@ -231,7 +231,7 @@ export async function readFile(file: Blob, opts: ReadOptions, deps: ReadingDepsV
   }
   // The image sent is the one the person prepared and saw; otherwise the photo itself, or the
   // first page of a scanned PDF.
-  const sent = opts.cloudImage ?? (firstImage ??= await deps.renderPdfPage(file, 1));
+  const sent = opts.cloudImage ?? firstImage ?? await deps.renderPdfPage(file, 1);
   const fromCloud = parsedFromCloud(kind === 'pdf' ? await deps.cloud(sent, 1) : await deps.cloud(sent));
   return { engine: 'cloud', source: 'cloud', parsed: fromCloud, ocrLines: [], ocrPages: [], pageCount, pagesRead: 1, confidence: 1 };
 }
