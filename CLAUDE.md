@@ -15,6 +15,8 @@ Node 22.22+ (see `package.json` engines).
 - Evaluation (no model, nothing sent): `npx tsx scripts/eval.ts`, `--set heldout`, `--set v3`, `--set documents`.
   Model comparison: `scripts/ask-compare.ts` (needs `ASK_MODEL_*`; see the file).
 - Browser tests: `npm run e2e` (Playwright). Lighthouse: `npm run lighthouse`.
+- Push reminders: keys `npx tsx scripts/push-keys.ts mailto:...` (into `.env`); one sender run
+  `npx tsx --env-file-if-exists=.env server/pushRun.ts` (Modal runs it each minute: `deploy/modal/deploy.sh push`).
 
 ## Main folders
 

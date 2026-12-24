@@ -1,5 +1,5 @@
 import { MotionConfig } from 'motion/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createBrowserRouter, RouterProvider } from 'react-router';
 import type { CareVaultServices } from '../../contract/services';
 import { ToastProvider } from '../components/Toast';
@@ -8,6 +8,7 @@ import { CloudNoticeProvider } from './providers/CloudNoticeProvider';
 import { ProfileProvider } from './providers/ProfileProvider';
 import { ServicesProvider } from './providers/ServicesProvider';
 import { routes } from './routes';
+import { retryForgetPush } from '../lib/push';
 
 type AppRouter = ReturnType<typeof createBrowserRouter>;
 
@@ -20,6 +21,8 @@ export interface AppProps {
 
 export function App({ services, router }: AppProps) {
   const [appRouter] = useState<AppRouter>(() => router ?? createBrowserRouter(routes));
+  // A server copy of push reminders that could not be deleted before (offline): tried again, locked or not.
+  useEffect(() => void retryForgetPush(), []);
   return (
     <MotionConfig reducedMotion="user">
       <ServicesProvider services={services}>

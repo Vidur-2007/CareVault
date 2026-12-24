@@ -18,6 +18,8 @@ import {
 } from '../../lib/appLock';
 import * as store from '../../lib/localStore';
 import { forgetLocalData } from '../../screens/settings/forgetLocal';
+import { loadReminders, saveReminders } from '../../lib/doseReminders';
+import { forgetPush } from '../../lib/push';
 import { AppLockContext, type LockConversion } from '../contexts';
 
 const ACTIVITY = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll'] as const;
@@ -238,6 +240,9 @@ export function AppLockProvider({ children }: AppLockProviderProps) {
     setErasing(true);
     try {
       await services.device.eraseAll(opts);
+      // Push reminders: the server's copy goes too (tried again later when offline).
+      void forgetPush();
+      saveReminders({ ...loadReminders(), on: false });
       forgetFeatureData(null);
       forgetLocalData(null);
       store.forgetSealed();

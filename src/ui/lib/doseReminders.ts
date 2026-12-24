@@ -2,8 +2,9 @@
 // logged yet. Kept on this device (localStorage). The notification never names a medicine or the
 // person: it only says that a dose is due and when, so nothing private shows on a lock screen.
 //
-// There is no push server: a reminder is shown only while CareVault is open in a browser tab or as
-// an installed app. While the app is locked the records cannot be read, so the reminder goes by the
+// While CareVault is open (in a browser tab or as an installed app) the app reminds by itself, unless
+// push reminders are on (lib/push.ts): then the server sends them, open or closed, and the app does
+// not, so a time is never reminded twice. While the app is locked the records cannot be read, so the reminder goes by the
 // meal times alone (LOCKED_PLAN_KEY): which times had a medicine, and which were still waiting when
 // last checked. No medicine, person or record is kept for it.
 import { MEAL_SLOTS, SLOT_LABEL } from '../../contract/schedule';
@@ -24,6 +25,8 @@ export const LATE_MINUTES = 30;
 export interface ReminderSettings {
   on: boolean;
   times: Record<MealSlot, string>;
+  /** The server sends the reminders by push (lib/push.ts), so the app itself does not. */
+  push?: boolean;
 }
 
 const isTime = (t: unknown): t is string => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
@@ -33,9 +36,9 @@ export function loadReminders(): ReminderSettings {
     const raw = JSON.parse(localStorage.getItem(REMINDER_KEY) ?? 'null') as Partial<ReminderSettings> | null;
     const times = { ...DEFAULT_TIMES };
     for (const slot of MEAL_SLOTS) if (isTime(raw?.times?.[slot])) times[slot] = raw!.times![slot];
-    return { on: raw?.on === true, times };
+    return { on: raw?.on === true, times, push: raw?.on === true && raw?.push === true };
   } catch {
-    return { on: false, times: { ...DEFAULT_TIMES } };
+    return { on: false, times: { ...DEFAULT_TIMES }, push: false };
   }
 }
 

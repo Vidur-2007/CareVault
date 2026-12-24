@@ -52,7 +52,7 @@ an old hashed file from the previous deploy, gets a 404, never the app page; onl
 (`/`, `/passport`, `/share/<id>`, which have no file extension) get `index.html`.
 
 On the free plan the site sleeps when nobody uses it, and the first visit after that takes about a
-minute, unless the keep-alive below is on.
+minute. Nothing keeps it awake (see "The site sleeps" below).
 
 ### Share links that last
 
@@ -84,9 +84,12 @@ ten minutes, without a restart.
 The server stores only the encrypted passport, its expiry, a hash of the revoke token, whether it
 opens once and when it was first opened (the time only, never who or from where); the
 key stays in the link, after the `#`, on the phone. A free Supabase project is paused after a
-week with no requests: open the site, or restore the project from Supabase's dashboard.
+week with no requests. The reminder sender (part 6) queries it every minute, which keeps it active;
+without the sender, open the site now and then, or restore the project from Supabase's dashboard.
 
-Expired links are deleted by the server itself: when a link is made, and every ten minutes or so with share requests and the keep-alive health check. Nothing needs scheduling in Supabase. Optional, for a quicker delete on a large table: `create index if not exists shares_expires_at_idx on shares (expires_at);`
+Expired links no longer open. They are deleted every minute by the reminder sender (part 6), and
+otherwise by the server itself when a link is made and every ten minutes or so with share requests.
+Nothing needs scheduling in Supabase. Optional, for a quicker delete on a large table: `create index if not exists shares_expires_at_idx on shares (expires_at);`
 
 These work without any settings: reading photos and PDFs on the device, Ask with its rules and
 library, the passport, visits and sharing. Cloud reading and the AI assistant are off until they
@@ -114,14 +117,13 @@ after deploying the model (part 2 below). Then `/api/health` shows `"assistant":
   offer then asks for the code once, and the server keeps that browser signed in for 12 hours. A
   gateway that signs visitors in and adds `EXTRACT_ACCESS_CODE` works too (see the README).
 
-### Keeping the site awake
+### The site sleeps
 
-The free plan sleeps after 15 minutes without visitors. `.github/workflows/keepalive.yml` visits
-`/api/health` every 10 minutes, at the address in the repository variable `CAREVAULT_URL`
-(GitHub → the repository → Settings → Secrets and variables → Actions → Variables). That is free on
-a public repository, and one always-awake service fits within Render's 750 free hours a month.
-GitHub sometimes starts scheduled runs late; if the site did fall asleep, the app shows "The server
-is starting up. Please wait a minute or two" until it answers.
+The free plan sleeps after 15 minutes without visitors, and nothing pings it to keep it awake (the
+old keep-alive workflow is gone). The first visit after that waits about a minute, and the app shows
+"The server is starting up. Please wait a minute or two" until it answers. Dose reminders do not
+need it awake: they are sent from Modal (part 6). The repository variable `CAREVAULT_URL` that the
+keep-alive used can be deleted.
 
 ## 2. The open model for Ask, on Modal
 
@@ -366,6 +368,46 @@ unsure. The label format is in `scripts/eval-handwriting.example.json`. Use inve
 prescriptions only, or photos with the patient's details already covered, because the photos are
 sent to the reader. No accuracy has been measured yet, and neither model card claims
 handwriting: measure it before relying on it.
+
+## 6. Dose reminders by push, on Modal
+
+Reminders come while CareVault is closed only when this is set up; until then the app reminds while
+it is open, as before. Render sleeps, so the sender runs on Modal: `deploy/modal/push_cron.py` runs
+`server/pushRun.ts` once a minute. It reads the devices from Supabase, sends each reminder that is
+due once, deletes ended subscriptions, old days and expired share links, and prints counts only.
+
+**What is stored** (Supabase, `push_devices` and `push_marks`): a hash of a random device id, the
+push subscription (the browser push service's address and two keys), the time zone, the reminder
+times (meal time, clock time, weekdays) and, per day, the times sent or logged. Never a name, a
+medicine or a record. Every reminder says "A dose is due. Open CareVault to see which."
+
+1. In Supabase's **SQL Editor**, run the push part of `server/schema.sql` (the three `push_` tables).
+2. Make the keys, in the project folder: `npx tsx scripts/push-keys.ts mailto:you@example.org`
+   (or an `https://` address of the site). It writes `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and
+   `VAPID_SUBJECT` to `.env` and prints only the public key. Run it once: new keys end every
+   subscription, and each device then has to turn reminders on again.
+3. Deploy the sender, with `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` also in `.env`:
+   `deploy/modal/deploy.sh push`. It makes the Modal secret `carevault-push` from those five lines
+   of `.env`, without printing them, and deploys the schedule. Check in Modal's dashboard
+   (**Apps → carevault-push**) that a run starts every minute and logs `Devices 0, sent 0, ended 0, failed 0.`
+4. On Render, set `VAPID_PUBLIC_KEY` to the printed public key. The private key never goes to
+   Render. Then `/api/health` shows `"push":true` and Settings offers reminders while closed.
+   It says `true` only while the sender has run in the last ten minutes (`push_sender`).
+5. Do the phone checks in `docs/push-manual-checks.md`.
+
+**Cost.** Each run is a CPU container of 0.125 core and 256 MiB that lives a few seconds and does
+not wait idle between runs (`scaledown_window=2`). At Modal's function prices ($0.0000131 per
+core-second and $0.00000222 per GiB-second, checked December 2026), 43,200 runs a month of about 5
+seconds each come to about $0.40 of the $30 monthly free credit. Check the month's usage in Modal's
+dashboard after a few days; to stop it, `modal app stop carevault-push`.
+
+**Limits.** A reminder can come late or not at all: phones hold back messages to save battery,
+a push service or Supabase can be down, and Modal may start a scheduled run late. A reminder more
+than 30 minutes late is not sent, and a failed send is not tried again, so a time is never sent
+twice. When the sender stops (Modal's credit used up, a failed deploy), the server stops offering
+push within ten minutes, and devices that have it on remind by themselves again while CareVault is
+open. Before each such reminder the app claims the time on the server, so a sender that starts
+again does not send it a second time.
 
 ## What protects the records
 

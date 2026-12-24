@@ -69,6 +69,8 @@ export default defineConfig(({ mode }) => {
           globPatterns: ['**/*.{js,mjs,css,html,svg,png,ico,woff2}'],
           globIgnores: ['ocr/**', 'assets/webllm-*.js', 'assets/localModelWorker-*.js'],
           navigateFallbackDenylist: [/^\/api\//, /^\/ocr\//],
+          // Dose reminders by push (public/push-sw.js): the fixed words, and opening the app on a tap.
+          importScripts: ['push-sw.js'],
           // Once the reader was loaded it stays on the device, so photos are read offline too.
           runtimeCaching: [
             {

@@ -11,7 +11,7 @@ import { Skeleton, SkeletonList } from '../components/Skeleton';
 import { TopNav } from '../components/TopNav';
 import { FeatureOverlays } from '../features/FeatureOverlays';
 import { useCloudNotice, useProfile } from '../hooks/useContexts';
-import { useDoseReminders } from '../hooks/useDoseReminders';
+import { useDoseReminders, usePushSync } from '../hooks/useDoseReminders';
 import { isSampleProfile } from '../lib/today';
 import { useMotionPresets } from './motion';
 import { NAV_ITEMS, sectionAfterSwitch } from './navItems';
@@ -20,6 +20,7 @@ import { NAV_ITEMS, sectionAfterSwitch } from './navItems';
 export function AppShell() {
   const { profile, profiles, setProfileId, loading, error, reload, sessionOpen, today } = useProfile();
   useDoseReminders(profile && sessionOpen ? profile.id : null, today);
+  usePushSync(Boolean(profile));
   const cloud = useCloudNotice();
   const presets = useMotionPresets();
   const location = useLocation();

@@ -22,6 +22,8 @@ export interface ServerFeatures {
   general: boolean;
   /** The site asks for its AI access code, and this browser has not given it yet. */
   aiSignInNeeded: boolean;
+  /** Dose reminders can come by push, while the app is closed. */
+  push: boolean;
 }
 
 const bool = (v: unknown) => v === true;
@@ -41,6 +43,7 @@ export function readFeatures(body: unknown): ServerFeatures | null {
     assistantBackup: bool(b.assistantBackup),
     general: bool(b.general),
     aiSignInNeeded: bool(b.aiSignIn) && !bool(b.aiSignedIn),
+    push: bool(b.push),
   };
 }
 
