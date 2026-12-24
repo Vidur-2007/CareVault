@@ -146,4 +146,64 @@ describe('the Supabase table (server/schema.sql)', () => {
     // No column for who made or opened a link.
     expect(sql).not.toMatch(/\b(ip|user_agent|email|name)\b/);
   });
+
+  it('the usage counts are closed to the public keys too, and keep no address', async () => {
+    const { readFileSync } = await import('node:fs');
+    const sql = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8').replace(/--.*$/gm, '').toLowerCase();
+    expect(sql).toMatch(/alter table usage_counts enable row level security;/);
+    expect(sql).toMatch(/revoke all on table usage_counts from anon, authenticated;/);
+    expect(sql).toMatch(/revoke all on function usage_hit\(text, timestamptz\) from public, anon, authenticated;/);
+  });
 });
+
+describe('every API route', () => {
+  const ROUTES: [string, string][] = [
+    ['POST', '/api/extract'], ['POST', '/api/ask'], ['POST', '/api/ask/general'], ['POST', '/api/share'], ['POST', '/api/ai-session'],
+  ];
+  const ai = {
+    extractor: async () => ({ documentType: 'other', documentDate: null, prescriberName: null, rawText: 'x', lines: [] }),
+    answerer: async () => ({ answer: 'x', usedRecordIds: [] }),
+    general: { model: 'gemini', answer: async () => ({ answer: 'x', sources: ['NHS'] }) },
+    aiSignInCode: 'another-long-code',
+  } satisfies Partial<AppOptions>;
+
+  it('refuses a body that is not JSON, or not in its schema, with a short message and nothing else', async () => {
+    const { app } = await setup(ai);
+    for (const [method, path] of ROUTES) {
+      for (const body of ['not json', JSON.stringify({ unexpected: true }), JSON.stringify([1, 2, 3])]) {
+        const response = await app.request(path, { method, headers: { 'content-type': 'application/json', 'x-access-code': CODE, origin: 'http://localhost' }, body });
+        expect([400, 401, 415]).toContain(response.status);
+        const answer = (await response.json()) as Record<string, unknown>;
+        expect(Object.keys(answer).every((k) => ['error', 'reason', 'code'].includes(k))).toBe(true);
+        expect(JSON.stringify(answer)).not.toMatch(/at \S+:\d+|Error:|stack|zod/i);
+      }
+    }
+  });
+
+  it('refuses a body larger than its limit before reading it', async () => {
+    const { app } = await setup(ai);
+    const big = 'x'.repeat(10 * 1024 * 1024); // above every limit, reading a page's 6 MB (as base64) included
+    for (const [method, path] of ROUTES) {
+      const response = await app.request(path, { method, headers: { 'content-type': 'application/json', 'x-access-code': CODE, 'content-length': String(big.length) }, body: big });
+      expect([path, response.status]).toEqual([path, 413]);
+    }
+  });
+
+  it('a failure inside a route answers 500 with one fixed sentence: no stack trace and no message from the error', async () => {
+    const { app } = await setup({ ...ai, extractor: async () => { throw new TypeError('secret detail at /srv/app/server/extract.ts:12'); } });
+    const response = await app.request('/api/extract', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-access-code': CODE },
+      body: JSON.stringify({ imageBase64: Buffer.from([0xff, 0xd8, 0xff]).toString('base64'), mimeType: 'image/jpeg' }),
+    });
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    const text = await response.text();
+    expect(text).not.toContain('secret detail');
+    expect(text).not.toMatch(/extract\.ts|\bat\b \S+:\d+/);
+
+    const broken = await setup({ shareStore: { ...(await setup()).store, create: async () => { throw new Error('connection string postgres://user:pw@db'); } } });
+    const failed = await broken.json('POST', '/api/share', share());
+    expect(failed.status).toBe(500);
+    expect(await failed.json()).toEqual({ error: 'Something went wrong on the server.' });
+  });
+});
+

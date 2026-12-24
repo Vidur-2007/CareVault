@@ -1,10 +1,9 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
-import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_IMAGE_BYTES, SYSTEM_INSTRUCTION, userPrompt } from './extract.ts';
 import { createApp, isPageAddress, limitsFromEnv, type AppOptions } from './index.ts';
-import { createSupabaseShareStore, hashToken, MAX_CIPHERTEXT_CHARS, shareRoutes, SHARES_PER_CALLER_PER_DAY, type ShareRow, type ShareStore, type SupabaseLike } from './share.ts';
+import { createSupabaseShareStore, hashToken, MAX_CIPHERTEXT_CHARS, SHARES_PER_CALLER_PER_DAY, type ShareRow, type ShareStore, type SupabaseLike } from './share.ts';
 
 /** A stand-in for the Supabase client: just the query shapes share.ts uses, over an array. */
 function fakeSupabase(rows: ShareRow[] = [], { tracking = true } = {}) {
@@ -50,6 +49,12 @@ function fakeSupabase(rows: ShareRow[] = [], { tracking = true } = {}) {
             lt: async (column: string, before: string) => {
               expect(column).toBe('expires_at');
               if (!failing) for (let i = rows.length - 1; i >= 0; i -= 1) if (rows[i].expires_at < before) rows.splice(i, 1);
+              return { error: error() };
+            },
+            // Revoking deletes the row.
+            eq: async (column: string, id: string) => {
+              expect(column).toBe('id');
+              if (!failing) for (let i = rows.length - 1; i >= 0; i -= 1) if (rows[i].id === id) rows.splice(i, 1);
               return { error: error() };
             },
           };
@@ -188,15 +193,18 @@ describe('share routes', () => {
     expect(await (await json('GET', `/api/share/${id}/status`, undefined, { 'x-revoke-token': revokeToken })).json()).toMatchObject({ openedAt: '2026-11-14T10:05:00.000Z' });
   });
 
-  it('View passport says why a link no longer opens: unknown, revoked or expired', async () => {
+  it('View passport says why a link no longer opens: unknown, revoked (deleted) or expired', async () => {
     const { json, setTime } = setup();
     expect((await json('POST', '/api/share/00000000-0000-4000-8000-999999999999/open')).status).toBe(404);
     expect((await json('POST', '/api/share/not-a-uuid/open')).status).toBe(404);
     const { id, revokeToken } = (await (await json('POST', '/api/share', { ...share(), once: true })).json()) as { id: string; revokeToken: string };
     const later = (await (await json('POST', '/api/share', { ...share(), once: true })).json()) as { id: string };
     await json('DELETE', `/api/share/${id}`, undefined, { 'x-revoke-token': revokeToken });
-    expect(await (await json('POST', `/api/share/${id}/open`)).json()).toMatchObject({ reason: 'revoked' });
-    expect(await (await json('GET', `/api/share/${id}`)).json()).toMatchObject({ reason: 'revoked' });
+    // A revoked link is deleted from the store: it is not found, and the message says it may have been revoked.
+    const revoked = await json('POST', `/api/share/${id}/open`);
+    expect(revoked.status).toBe(404);
+    expect(await revoked.json()).toEqual({ error: 'This link does not exist, was revoked, or has expired.' });
+    expect((await json('GET', `/api/share/${id}`)).status).toBe(404);
     setTime('2026-11-14T18:00:00.000Z');
     const expired = await json('POST', `/api/share/${later.id}/open`);
     expect(expired.status).toBe(410);
@@ -258,14 +266,13 @@ describe('share routes', () => {
     expect(await response.json()).toMatchObject({ reason: 'expired' });
   });
 
-  it('a revoked share gives 410, and revoking twice is harmless', async () => {
-    const { json } = setup();
+  it('a revoked share is deleted at once, and revoking twice is harmless (the app takes 404 as done)', async () => {
+    const { json, db } = setup();
     const { id, revokeToken } = (await (await json('POST', '/api/share', share())).json()) as { id: string; revokeToken: string };
     expect((await json('DELETE', `/api/share/${id}`, undefined, { 'x-revoke-token': revokeToken })).status).toBe(204);
-    const response = await json('GET', `/api/share/${id}`);
-    expect(response.status).toBe(410);
-    expect(await response.json()).toMatchObject({ reason: 'revoked' });
-    expect((await json('DELETE', `/api/share/${id}`, undefined, { 'x-revoke-token': revokeToken })).status).toBe(204);
+    expect(db.rows.find((r) => r.id === id)).toBeUndefined();
+    expect((await json('GET', `/api/share/${id}`)).status).toBe(404);
+    expect((await json('DELETE', `/api/share/${id}`, undefined, { 'x-revoke-token': revokeToken })).status).toBe(404);
   });
 
   it('a revoked link, and an open-once link once opened, keep no passport on the server', async () => {
@@ -277,7 +284,7 @@ describe('share routes', () => {
     expect(await (await json('POST', `/api/share/${once.id}/open`)).json()).toEqual({ ciphertext: 'Y2lwaGVydGV4dA', iv: 'aXZpdml2aXZpdml2' });
     expect((await json('POST', `/api/share/${ordinary.id}/open`)).status).toBe(200);
     const row = (id: string) => db.rows.find((r) => r.id === id)!;
-    expect(row(revoked.id)).toMatchObject({ revoked: true, ciphertext: '', iv: '' });
+    expect(db.rows.find((r) => r.id === revoked.id)).toBeUndefined();
     expect(row(once.id)).toMatchObject({ ciphertext: '', iv: '', opened_at: '2026-11-14T10:00:00.000Z' });
     // An ordinary link opens as often as needed until it expires.
     expect(row(ordinary.id)).toMatchObject({ ciphertext: 'Y2lwaGVydGV4dA' });
@@ -344,7 +351,7 @@ describe('share routes', () => {
     setTime('2026-11-14T10:31:00.000Z');
     const response = await json('GET', `/api/share/${id}`);
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: 'This link does not exist, or it has expired.' });
+    expect(await response.json()).toEqual({ error: 'This link does not exist, was revoked, or has expired.' });
     expect(db.rows).toHaveLength(0);
 
     // The keep-alive job asks /api/health every ten minutes: that sweeps too, with no share request at all.
@@ -375,48 +382,48 @@ describe('share routes', () => {
   });
 
   it('limits the links one caller makes in a day, with a plain message and when to try again', async () => {
-    const db = fakeSupabase();
-    let time = new Date('2026-11-14T10:00:00.000Z');
-    const app = new Hono();
-    app.route('/api/share', shareRoutes({
-      store: createSupabaseShareStore(db.client, () => time.getTime()),
-      now: () => time,
-      callerKey: (c) => c.req.header('x-test-caller') ?? 'unknown',
-      perCallerPerDay: 2,
-    }));
+    const { app, db, setTime } = setup({ sharesPerCallerPerDay: 2, trustedProxies: 1 });
     const make = (caller: string, body: unknown = share()) =>
-      app.request('/api/share', { method: 'POST', headers: { 'content-type': 'application/json', 'x-test-caller': caller }, body: JSON.stringify(body) });
-    expect((await make('a')).status).toBe(201);
+      app.request('/api/share', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': caller }, body: JSON.stringify(body) });
+    expect((await make('203.0.113.1')).status).toBe(201);
     // A refused request does not count.
-    expect((await make('a', { ciphertext: 'abc' })).status).toBe(400);
-    time = new Date('2026-11-14T13:00:00.000Z');
-    expect((await make('a', share('2026-11-14T18:00:00.000Z'))).status).toBe(201);
-    const refused = await make('a', share('2026-11-14T18:00:00.000Z'));
+    expect((await make('203.0.113.1', { ciphertext: 'abc' })).status).toBe(400);
+    setTime('2026-11-14T13:00:00.000Z');
+    expect((await make('203.0.113.1', share('2026-11-14T18:00:00.000Z'))).status).toBe(201);
+    const refused = await make('203.0.113.1', share('2026-11-14T18:00:00.000Z'));
     expect(refused.status).toBe(429);
-    expect(refused.headers.get('retry-after')).toBe(String(21 * 3600));
+    // A day is a calendar day in UTC: 11 hours to midnight.
+    expect(refused.headers.get('retry-after')).toBe(String(11 * 3600));
     expect(await refused.json()).toEqual({
-      error: 'You have made a lot of links today. You can make more in 21 hours. Links you already made still work.', reason: 'caller_limit',
+      error: 'You have made a lot of links today. You can make more in 11 hours. Links you already made still work.', reason: 'caller_limit',
     });
     expect(db.rows).toHaveLength(2);
     // Someone else is not held back, and links already made still open.
-    expect((await make('b', share('2026-11-14T18:00:00.000Z'))).status).toBe(201);
+    expect((await make('203.0.113.2', share('2026-11-14T18:00:00.000Z'))).status).toBe(201);
     expect((await app.request(`/api/share/${db.rows[0].id}`)).status).toBe(200);
-    time = new Date('2026-11-15T09:59:30.000Z');
-    const soon = await make('a', share('2026-11-15T12:00:00.000Z'));
+    setTime('2026-11-14T23:59:30.000Z');
+    const soon = await make('203.0.113.1', share('2026-11-15T12:00:00.000Z'));
     expect(soon.headers.get('retry-after')).toBe('30');
     expect(((await soon.json()) as { error: string }).error).toContain('in 1 minute.');
-    time = new Date('2026-11-15T10:00:00.000Z');
-    expect((await make('a', share('2026-11-15T12:00:00.000Z'))).status).toBe(201);
+    setTime('2026-11-15T00:00:00.000Z');
+    expect((await make('203.0.113.1', share('2026-11-15T12:00:00.000Z'))).status).toBe(201);
   });
 
   it('a caller may make 20 links a day by default', async () => {
     expect(SHARES_PER_CALLER_PER_DAY).toBe(20);
-    const db = fakeSupabase();
-    const time = new Date('2026-11-14T10:00:00.000Z');
-    const app = shareRoutes({ store: createSupabaseShareStore(db.client, () => time.getTime()), now: () => time, callerKey: () => 'one' });
-    const make = () => app.request('/', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(share()) });
-    for (let i = 0; i < 20; i += 1) expect((await make()).status).toBe(201);
-    expect((await make()).status).toBe(429);
+    const { json } = setup();
+    for (let i = 0; i < 20; i += 1) expect((await json('POST', '/api/share', share())).status).toBe(201);
+    expect((await json('POST', '/api/share', share())).status).toBe(429);
+  });
+
+  it('limits how many links one caller opens or checks in an hour', async () => {
+    const { json } = setup({ shareOpensPerHour: 2 });
+    const { id } = (await (await json('POST', '/api/share', share())).json()) as { id: string };
+    expect((await json('GET', `/api/share/${id}`)).status).toBe(200);
+    expect((await json('POST', `/api/share/${id}/open`)).status).toBe(200);
+    const limited = await json('GET', `/api/share/${id}`);
+    expect(limited.status).toBe(429);
+    expect((await json('GET', `/api/share/${id}/status`, undefined, { 'x-revoke-token': 'guess' })).status).toBe(429);
   });
 
   it('answers 500 without detail when the database fails, and 503 when sharing is not set up', async () => {

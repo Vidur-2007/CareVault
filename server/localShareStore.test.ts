@@ -32,10 +32,10 @@ describe('the local share store', () => {
     // A new process reading the same file sees the same link.
     const restarted = createLocalShareStore(path, () => clock);
     await restarted.revoke(id);
-    expect(await store.get(id)).toMatchObject({ revoked: true });
+    // Revoked: the whole link is gone from the file at once, not only when it expires.
+    expect(await store.get(id)).toBeNull();
+    expect(readFileSync(path, 'utf8')).not.toContain('c1pher');
     expect(await store.get('missing')).toBeNull();
-    // Revoked: the passport itself is gone from the file at once, not only when the link expires.
-    expect(await store.get(id)).toMatchObject({ ciphertext: '', iv: '' });
     const once = await store.create({ ...row('2026-12-01T10:00:00.000Z'), once: true });
     expect(await store.markOpened!(once, '2026-11-30T10:05:00.000Z', true)).toBe('marked');
     expect(await store.get(once)).toMatchObject({ ciphertext: '', iv: '', opened_at: '2026-11-30T10:05:00.000Z' });
@@ -123,7 +123,7 @@ describe('the share routes on the local store', () => {
 
     expect((await app.request(`/api/share/${id}`, { method: 'DELETE', headers: { 'x-revoke-token': 'wrong' } })).status).toBe(403);
     expect((await app.request(`/api/share/${id}`, { method: 'DELETE', headers: { 'x-revoke-token': revokeToken } })).status).toBe(204);
-    expect((await app.request(`/api/share/${id}`)).status).toBe(410);
+    expect((await app.request(`/api/share/${id}`)).status).toBe(404);
   });
 
   it('an open-once link waits for View passport, and an expired link is deleted from the file', async () => {

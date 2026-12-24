@@ -7,6 +7,7 @@
 // answered and how each attempt went, never a key or an address.
 import { requireAiAccess, type AiAccess } from './aiAccess.ts';
 import { historyField, historyLines, HISTORY_USE_GENERAL, MAX_HISTORY_BYTES, type HistoryTurn } from './askHistory.ts';
+import { aiLimitReply, type AiBudget } from './usage.ts';
 import { GoogleGenAI } from '@google/genai';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -454,7 +455,9 @@ export interface AskRouteOptions extends AiAccess {
   /** General questions, with no records. Null: off. */
   general?: GeneralModel | null;
   /** Null when this caller may ask one more question, otherwise the seconds to wait. */
-  budget?: (c: Context) => number | null;
+  budget?: AiBudget;
+  /** Whether this caller may wake the model once more. Absent: always. */
+  warmBudget?: (c: Context) => Promise<boolean>;
   timeoutMs?: number;
   generalTimeoutMs?: number;
 }
@@ -469,7 +472,7 @@ export function askEndpoints(answerer: AskRouteOptions['answerer'], provider?: '
 
 export function askRoutes({
   answerer, provider, model, warm, general = null, accessCode, localAi, signIn, open, now,
-  budget = () => null, timeoutMs = ASK_TIMEOUT_MS, generalTimeoutMs = ASK_TIMEOUT_MS,
+  budget = async () => null, warmBudget = async () => true, timeoutMs = ASK_TIMEOUT_MS, generalTimeoutMs = ASK_TIMEOUT_MS,
 }: AskRouteOptions): Hono {
   const app = new Hono();
   const endpoints = askEndpoints(answerer, provider, model);
@@ -479,16 +482,14 @@ export function askRoutes({
   const tooMuch = (c: Context) => c.json({ error: 'Too much was sent at once.' }, 413);
   const limit = bodyLimit({ maxSize: MAX_ASK_BODY, onError: tooMuch });
   const generalLimit = bodyLimit({ maxSize: MAX_GENERAL_BODY, onError: tooMuch });
-  const overBudget = (c: Context) => {
-    const wait = budget(c);
-    if (wait === null) return null;
-    c.header('retry-after', String(wait));
-    return c.json({ error: 'The assistant has been used a lot. Please try again later.' }, 429);
+  const overBudget = async (c: Context) => {
+    const limited = await budget(c);
+    return limited ? aiLimitReply(c, limited) : null;
   };
 
   // The app calls this when Ask opens with AI on, so a sleeping model starts while the question is typed.
-  app.post('/warm', recordAccess, (c) => {
-    warm?.();
+  app.post('/warm', recordAccess, async (c) => {
+    if (await warmBudget(c)) warm?.();
     return c.json({ ok: true }, 202);
   });
 
@@ -502,7 +503,7 @@ export function askRoutes({
       if (!general) return c.json({ error: 'General questions are not set up on this server.', code: 'general_off' }, 503);
       const parsed = generalBody.safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) return c.json({ error: 'Send only a question, with no records.' }, 400);
-      const limited = overBudget(c);
+      const limited = await overBudget(c);
       if (limited) return limited;
       const endpoint: AskEndpoint = { endpoint: 'gemini', provider: 'gemini', model: general.model, answer: async () => undefined };
       const result = await answerInTurn(
@@ -521,7 +522,7 @@ export function askRoutes({
     if (endpoints.length === 0) return c.json({ error: 'The assistant is not set up on this server.' }, 503);
     const parsed = requestBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'Send a question and the records to answer from.' }, 400);
-    const limited = overBudget(c);
+    const limited = await overBudget(c);
     if (limited) return limited;
 
     const { question, records, history } = parsed.data;

@@ -18,7 +18,7 @@ import type { CheckReason } from '../../../contract/answerCheck';
 import { triageFlag, triageTopic, type CloudPreview as Preview, type GeneralAnswer, type ModelTriage } from '../../../contract/askCloud';
 import type { ConversationTurn } from '../../../contract/askHistory';
 import { afterFailure, GENERAL_UNAVAILABLE, modelLabel, type RouteDecision } from '../../../contract/askRouter';
-import type { AskAnswer, AssistantAnswer, RoutineMedicine, ServiceError } from '../../../contract/types';
+import { AI_LIMIT_TEXT, type AskAnswer, type AssistantAnswer, type RoutineMedicine, type ServiceError } from '../../../contract/types';
 import { Button } from '../../components/Button';
 import { Pill } from '../../components/Pill';
 import { toServiceError } from '../../hooks/toServiceError';
@@ -283,8 +283,10 @@ export function RecordsAssistant({ profileId, question, decision, serverModel, l
 
   const failed = phase.step === 'error';
   const empty = failed && phase.error.code === 'not_found';
+  // A limit on the server: the search on this device is the answer, and the app says why.
+  const limit = failed ? phase.error.aiLimit ?? null : null;
   const cancelled = phase.step === 'cancelled';
-  const useDevice = (failed && hasResults && !empty) || cancelled;
+  const useDevice = (failed && (hasResults || !!limit) && !empty) || cancelled;
   const state: AssistantState = phase.step === 'done' ? { status: 'done', answer: phase.result } : failed ? { status: 'error', error: phase.error } : { status: 'loading' };
   const trace = runState(phase, { decision, guardMs }, label, !onDevice, run.maskMs, run.elapsed);
   if (answer) trace.answer = answer;
@@ -342,10 +344,13 @@ export function RecordsAssistant({ profileId, question, decision, serverModel, l
       ) : null)}
       {cancelled && <div className="mt-3">{children}</div>}
       {sending && !onDevice && <Waiting elapsed={run.elapsed} model={serverModel} />}
+      {useDevice && failed && limit && (
+        <p role="note" className="mt-4 rounded-panel bg-amber-tint px-3 py-2 text-secondary text-amber-ink">{AI_LIMIT_TEXT[limit]}</p>
+      )}
       {useDevice && failed && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-secondary text-ink-3">
-          <span>From this device · AI couldn’t reply</span>
-          {retry}
+          <span>{limit ? 'From this device · AI limit reached' : 'From this device · AI couldn’t reply'}</span>
+          {limit !== 'ai_day' && retry}
         </div>
       )}
       {privacy && <PrivacyLine sent={!onDevice && !cancelled}>{privacy}</PrivacyLine>}
@@ -525,6 +530,7 @@ export function GeneralAssistant({ profileId, question, decision, guardMs, libra
   const label = modelLabel({ where: 'server', route: answer?.route, model: 'gemini' });
   const failed = phase.step === 'error';
   const off = failed && phase.error.code === 'not_configured';
+  const generalLimit = failed ? phase.error.aiLimit ?? null : null;
   const cancelled = phase.step === 'cancelled';
   const cards = library?.library?.cards ?? [];
   const trace = runState(phase, { decision, guardMs }, label, true, run.maskMs, run.elapsed);
@@ -556,8 +562,8 @@ export function GeneralAssistant({ profileId, question, decision, guardMs, libra
       {(cancelled || failed) && (
         <div className="mt-2 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-ink-2">{cancelled ? 'Not sent.' : off ? 'Gemini isn’t set up on this server.' : 'Gemini couldn’t be reached.'} {cards.length > 0 ? 'Here is what CareVault’s library says.' : ''}</p>
-            {cancelled ? <Button size="sm" variant="secondary" onClick={run.review}>Review and send</Button> : !off && <Button size="sm" variant="secondary" onClick={run.retry}>Try again</Button>}
+            <p className="text-ink-2">{cancelled ? 'Not sent.' : off ? 'Gemini isn’t set up on this server.' : generalLimit ? 'AI has been used as much as this server allows for now, so Gemini was not asked.' : 'Gemini couldn’t be reached.'} {cards.length > 0 ? 'Here is what CareVault’s library says.' : ''}</p>
+            {cancelled ? <Button size="sm" variant="secondary" onClick={run.review}>Review and send</Button> : !off && generalLimit !== 'ai_day' && <Button size="sm" variant="secondary" onClick={run.retry}>Try again</Button>}
           </div>
           {fallback}
         </div>

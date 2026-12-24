@@ -100,7 +100,10 @@ describe('POST /api/ask', () => {
     expect((await ask({ question: 'q', records: RECORDS })).status).toBe(200);
     const limited = await ask({ question: 'q', records: RECORDS });
     expect(limited.status).toBe(429);
-    expect(limited.headers.get('retry-after')).toBe('3600');
+    // Until the hour ends (windows start on the hour), and which limit it was.
+    expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect(Number(limited.headers.get('retry-after'))).toBeLessThanOrEqual(3600);
+    expect(await limited.json()).toMatchObject({ reason: 'ai_caller' });
   });
 
   it('recovers from one temporary provider error without retrying a quota rejection', async () => {
@@ -286,7 +289,10 @@ describe('POST /api/ask/general', () => {
     expect((await ask({ question: 'q' })).status).toBe(200);
     const limited = await ask({ question: 'q' });
     expect(limited.status).toBe(429);
-    expect(limited.headers.get('retry-after')).toBe('3600');
+    // Until the hour ends (windows start on the hour), and which limit it was.
+    expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect(Number(limited.headers.get('retry-after'))).toBeLessThanOrEqual(3600);
+    expect(await limited.json()).toMatchObject({ reason: 'ai_caller' });
   });
 
   it('a reply outside the schema is refused; a failure or timeout says nothing more', async () => {

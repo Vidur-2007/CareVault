@@ -7,7 +7,8 @@
 # only until the next restart.
 #
 # AI is on for every visitor (AI_PUBLIC=true), answered by the open model on Modal. Its cost is
-# bounded by the per-caller and daily limits (EXTRACT_PER_HOUR, EXTRACT_PER_DAY) and by the model
+# bounded by the per-caller, per-session and daily limits (EXTRACT_PER_HOUR, AI_PER_DAY; counted in
+# Supabase's usage_counts so a restart does not reset them) and by the model
 # scaling to zero. To keep AI for some people only, remove AI_PUBLIC and set AI_ACCESS_CODE instead.
 # A second copy of the model on another Modal account (ASK_MODEL_BACKUP_*) answers when the first
 # fails or runs out of credit. Gemini (GEMINI_*) answers general health questions only, with no
@@ -81,6 +82,9 @@ services:
         value: qwen
       - key: AI_PUBLIC
         value: "true"
+      # AI calls for the whole server per day (questions and pages together).
+      - key: AI_PER_DAY
+        value: "300"
       # Share links that survive restarts: the Supabase project's URL and its secret key
       # (server/schema.sql creates the table). The server stores only encrypted shares.
       - key: SUPABASE_URL

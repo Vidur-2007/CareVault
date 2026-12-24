@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ASSISTANT_CLOSING } from '../../contract/assistant';
-import { ServiceError } from '../../contract/types';
+import { AI_LIMIT_TEXT, ServiceError } from '../../contract/types';
 import { IDS } from '../../contract/fixtures/sampleCase';
 import type { CareVaultServices } from '../../contract/services';
 import { App } from '../app/App';
@@ -433,6 +433,20 @@ describe('Ask: the assistant', () => {
     expect(links[1]).toBeInTheDocument();
     await userEvent.click(links[1]);
     await waitFor(() => expect(router.state.location.pathname).toBe(`/records/${D.raoPrevious}`));
+  });
+
+  it('when the server\'s AI limit for the day is reached, answers with the search on this device and says so', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    const limited = new ServiceError('network', AI_LIMIT_TEXT.ai_day);
+    limited.aiLimit = 'ai_day';
+    vi.spyOn(s.records, 'askAssistant').mockRejectedValueOnce(limited);
+    await renderAsk(s, q('How is Amlodipine taken?'));
+    const region = await screen.findByRole('region', { name: 'Assistant' });
+    expect(await within(region).findByRole('note')).toHaveTextContent('AI has been used as much as this server allows today, so this answer is from the search on this device.');
+    expect(within(region).getByText('From this device · AI limit reached')).toBeInTheDocument();
+    // The day is used up: no "Try again" that would only fail again.
+    expect(within(region).queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
   it('says when the assistant is not set up, and offers a retry when it cannot be reached', async () => {

@@ -744,4 +744,21 @@ export class ServiceError extends Error {
     /** For a cloud read the reader could not do: why, so the screen can offer what comes next. */
     public readerProblem?: ReaderProblem,
   ) { super(message); }
+
+  /** An AI call the server refused because a limit was reached: which one. */
+  aiLimit?: AiLimitReason;
 }
+
+/**
+ * The server's AI limits (server/usage.ts): this connection's, this browser's, or the whole
+ * server's for the day. When one is reached, Ask answers with the search on this device.
+ */
+export type AiLimitReason = 'ai_caller' | 'ai_session' | 'ai_day';
+export const AI_LIMIT_REASONS: readonly AiLimitReason[] = ['ai_caller', 'ai_session', 'ai_day'];
+
+/** What Ask says when a limit was reached, in fixed words: the server's own text is never shown. */
+export const AI_LIMIT_TEXT: Record<AiLimitReason, string> = {
+  ai_caller: 'AI has been used a lot from this connection, so this answer is from the search on this device. Try AI again later.',
+  ai_session: 'AI has been used a lot in this browser, so this answer is from the search on this device. Try AI again later.',
+  ai_day: 'AI has been used as much as this server allows today, so this answer is from the search on this device. AI starts again at midnight UTC (5:30 in the morning in India).',
+};

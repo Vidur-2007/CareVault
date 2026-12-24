@@ -100,8 +100,10 @@ secret, typed in the service's **Environment** tab: `ASK_MODEL_KEY`, the key fro
 after deploying the model (part 2 below). Then `/api/health` shows `"assistant":true`.
 
 - **Cost:** every question can wake the model on Modal. It scales to zero 5 minutes after the last
-  question and runs at most one GPU. Each visitor may ask 30 questions an hour, and everyone
-  together 300 a day (`EXTRACT_PER_HOUR`, `EXTRACT_PER_DAY`). Only the site's own pages may ask.
+  question and runs at most one GPU. Each visitor may ask 30 questions an hour and 100 a day,
+  each browser 20 an hour and 60 a day, and everyone together 300 a day (`AI_PER_DAY`). Only the
+  site's own pages may ask. Run the `usage_counts` part of `server/schema.sql` in Supabase once,
+  so these counts survive Render restarting; until then they start again after each restart.
 - **Waiting:** the first question after the model has been idle takes about 20 seconds (a few minutes right after a deploy) while its
   GPU starts. Opening Ask with AI on wakes it while the question is typed, and after 8 seconds the
   answer says "The AI assistant is starting up". The next answers take a few seconds.

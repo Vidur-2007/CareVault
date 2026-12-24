@@ -75,7 +75,9 @@ A shared passport is encrypted on the phone that shares it. The server stores so
 - every visitor (`AI_PUBLIC=true`, the live site), from the site's own pages only;
 - a browser on the same computer, when none of these is set (local development).
 
-Questions and pages count against one budget: 30 an hour per caller, 300 a day for everyone (`EXTRACT_PER_HOUR`, `EXTRACT_PER_DAY`).
+Questions and pages count against one budget. Per caller (an address): 30 an hour (`EXTRACT_PER_HOUR`) and 100 a day (`AI_PER_CALLER_PER_DAY`). Per browser session (a random id in an HttpOnly, SameSite=Strict cookie, `cv_ai_limit`, nothing else in it): 20 an hour and 60 a day (`AI_PER_SESSION_PER_HOUR`, `AI_PER_SESSION_PER_DAY`). For the whole server: 300 a day (`AI_PER_DAY`, or `EXTRACT_PER_DAY` as before). Waking a model is limited to 20 times an hour per caller. Share links: 20 a day per caller and 2,000 a day for everyone; opening or checking links, 120 an hour per caller. Hours start on the hour and days at midnight UTC. A refused AI call answers 429 with a `reason` (`ai_caller`, `ai_session` or `ai_day`), and Ask then answers with the search on the device and says which limit was reached.
+
+These counts are kept in Supabase's `usage_counts` table ([`server/schema.sql`](../server/schema.sql), [`server/usage.ts`](../server/usage.ts)), so Render restarting or sleeping does not reset them. Who is counted is stored only as an HMAC of the address or session id (the key is `USAGE_SECRET`, or derived from the Supabase service key), with the window's start and a count; rows older than two days are deleted. Without Supabase, or when it does not answer within 3 seconds, the count is kept in memory for that request.
 
 ### The HTTP server
 
@@ -111,7 +113,8 @@ These are known and accepted, or wait for a decision:
 - **The sharing phone keeps its links.** The phone that made a link keeps it with its key and revoke token, so it can show the QR code again and revoke it. They are also in its encrypted backups.
 - **Records are not encrypted on the device.** Someone who can unlock the device, or who has its browser profile, can read them. The app lock keeps the screens closed; it is not encryption.
 - **Public AI can be called by a script.** With `AI_PUBLIC=true`, the server accepts only requests that look like they come from its own pages. A script can imitate those headers. The per-caller and daily limits bound what that costs, and a script that uses up the daily limit stops AI for everyone until the next day.
-- **Limits are kept in memory.** They reset when the server restarts, and each copy of the server counts separately. The live site runs one copy.
+- **Limits without Supabase are kept in memory.** Without Supabase (or while it does not answer), the AI and share limits reset when the server restarts, and each copy of the server counts separately. The per-minute limit and the sign-in tries are always in memory. The live site runs one copy.
+- **A new session is one cookie away.** Clearing cookies starts a new browser session for the limits; the limits per address and for the whole server still apply.
 - **Callers are counted by address.** Many people behind one address (a hospital's network) share one caller's limits.
 - **Masking has limits.** A name the device does not know, written with no title or field around it, stays; so does a known name written in another script or run together with another word. Doctors' names go to the private model with record questions, by design ("prescriptions from Dr. Rao" needs them).
 - **Gemini's tier.** On Google's unpaid Gemini API tier, prompts and answers may be used to improve Google's products. General questions and cloud reading should use a key on the paid tier.

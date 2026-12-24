@@ -3,6 +3,7 @@
 // Nothing is stored and request bodies are never logged.
 import { requireAiAccess, type AiAccess } from './aiAccess.ts';
 import { ReaderError, type ReaderProblem } from './readHandwriting.ts';
+import { aiLimitReply, type AiBudget } from './usage.ts';
 import { GoogleGenAI } from '@google/genai';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -147,7 +148,9 @@ export interface ExtractRouteOptions extends AiAccess {
   /** Wakes a scaled-to-zero reader (POST /api/extract/warm); absent for a reader that never sleeps. */
   warm?: (() => void) | null;
   /** Null when this caller may read one more page, otherwise the seconds to wait. */
-  budget?: (c: Context) => number | null;
+  budget?: AiBudget;
+  /** Whether this caller may wake the reader once more (warming starts a GPU). Absent: always. */
+  warmBudget?: (c: Context) => Promise<boolean>;
   timeoutMs?: number;
 }
 
@@ -162,15 +165,16 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-export function extractRoutes({ extractor, warm = null, accessCode, localAi, signIn, open, now, budget = () => null, timeoutMs = EXTRACT_TIMEOUT_MS }: ExtractRouteOptions): Hono {
+export function extractRoutes({ extractor, warm = null, accessCode, localAi, signIn, open, now, budget = async () => null, warmBudget = async () => true, timeoutMs = EXTRACT_TIMEOUT_MS }: ExtractRouteOptions): Hono {
   const app = new Hono();
   app.use('*', requireAiAccess({ accessCode, localAi, signIn, open, now }, Boolean(extractor)));
 
   // Sent when the person opens the step that prepares a photo: nothing is sent to the reader but
   // a request for its model list, so it can wake while they crop the page.
-  app.post('/warm', (c) => {
+  app.post('/warm', async (c) => {
     if (!extractor) return c.json({ error: 'Cloud reading is not set up on this server.' }, 503);
-    warm?.();
+    // Over its limit, a wake-up is skipped quietly: the read itself still wakes the reader.
+    if (await warmBudget(c)) warm?.();
     return c.body(null, 204);
   });
 
@@ -185,11 +189,8 @@ export function extractRoutes({ extractor, warm = null, accessCode, localAi, sig
       const { imageBase64, mimeType, page } = parsed.data;
       if (Math.floor((imageBase64.length * 3) / 4) > MAX_IMAGE_BYTES) return c.json({ error: 'The image is larger than 6 MB.' }, 413);
 
-      const wait = budget(c);
-      if (wait !== null) {
-        c.header('retry-after', String(wait));
-        return c.json({ error: 'The cloud reader has been used a lot. Please try again later.' }, 429);
-      }
+      const limited = await budget(c);
+      if (limited) return aiLimitReply(c, limited);
 
       let result: unknown;
       try {
