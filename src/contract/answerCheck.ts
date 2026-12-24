@@ -413,6 +413,39 @@ const order = (reasons: Iterable<CheckReason>) => PRIORITY.filter((r) => [...rea
  * The one check every model's answer passes before it is shown. Plain data in, plain data out:
  * the words as they may be shown ('' when held back), why not, and what the answer rests on.
  */
+/** What is wrong with a record answer, held to the records it cites. */
+function recordReasons(plain: string, cited: readonly Pick<AskChunk, 'text'>[], question: string): Set<CheckReason> {
+  const reasons = new Set<CheckReason>();
+  // What the cited records say, without any words in them written to a model.
+  const facts = cited.map((c) => ({ text: recordFacts(c.text) }));
+  const said = facts.map((c) => flat(c.text)).join(' | ');
+  // A quote is the records' own only when a cited record says it; otherwise its words are the
+  // model's, checked as such, and a quote the cited records do not hold is not in the records.
+  let misquoted = false;
+  const own = ownWords(plain, (q) => {
+    const kept = !flat(q) || said.includes(flat(q));
+    misquoted ||= !kept;
+    return kept;
+  });
+  if (advises(own)) reasons.add('advice');
+  if (JUDGEMENT.some((re) => re.test(own))) reasons.add('judgement');
+  if (cited.length === 0) reasons.add('not_cited');
+  else {
+    // A dose is only what a cited record says; so is a test value.
+    const recordDoses = new Set(facts.flatMap((c) => dosesIn(c.text)));
+    if (dosesIn(own).some((d) => !recordDoses.has(d))) reasons.add('dose');
+    const recordValues = new Set(facts.flatMap((c) => labValuesIn(c.text)));
+    const terms = keyTerms(question);
+    // A medicine or a date is only what a cited record says too.
+    const recordWords = facts.flatMap((c) => words(c.text));
+    const unnamed = medicinesIn(own).some((name) => !recordWords.some((w) => w.startsWith(name.replace(/[^a-z0-9]/g, ''))));
+    const recordDates = facts.flatMap((c) => datesIn(c.text));
+    const undated = datesIn(own).some((d) => !recordDates.some((r) => sameDate(d, r)));
+    if (misquoted || unnamed || undated || (terms.length > 0 && !facts.some((c) => mentions(c, terms))) || labValuesIn(own).some((v) => !recordValues.has(v))) reasons.add('not_in_records');
+  }
+  return reasons;
+}
+
 export function checkAnswer(answer: string, ctx: AnswerContext): AnswerCheck {
   const linkless = withoutLinks(answer.trim());
   const text = ctx.kind === 'record' ? withoutRecordIds(linkless, ctx.given.flatMap((c) => [c.id, c.documentId, c.medicineId])) : linkless;
@@ -426,35 +459,16 @@ export function checkAnswer(answer: string, ctx: AnswerContext): AnswerCheck {
     const named = given.filter((c) => ids.has(c.id));
     // A model sometimes states a value from the records and leaves usedRecordIds empty. Then the
     // records it was given that state those values are its citations, but only if every value it
-    // states is in one of them; the checks below still hold the answer to those records.
-    const cited = named.length > 0 ? named : supportingRecords(plain, given, keyTerms(ctx.question));
-    // What the cited records say, without any words in them written to a model.
-    const facts = cited.map((c) => ({ text: recordFacts(c.text) }));
-    const said = facts.map((c) => flat(c.text)).join(' | ');
-    // A quote is the records' own only when a cited record says it; otherwise its words are the
-    // model's, checked as such, and a quote the cited records do not hold is not in the records.
-    let misquoted = false;
-    const own = ownWords(plain, (q) => {
-      const kept = !flat(q) || said.includes(flat(q));
-      misquoted ||= !kept;
-      return kept;
-    });
-    if (advises(own)) reasons.add('advice');
-    if (JUDGEMENT.some((re) => re.test(own))) reasons.add('judgement');
-    if (cited.length === 0) reasons.add('not_cited');
-    else {
-      // A dose is only what a cited record says; so is a test value.
-      const recordDoses = new Set(facts.flatMap((c) => dosesIn(c.text)));
-      if (dosesIn(own).some((d) => !recordDoses.has(d))) reasons.add('dose');
-      const recordValues = new Set(facts.flatMap((c) => labValuesIn(c.text)));
-      const terms = keyTerms(ctx.question);
-      // A medicine or a date is only what a cited record says too.
-      const recordWords = facts.flatMap((c) => words(c.text));
-      const unnamed = medicinesIn(own).some((name) => !recordWords.some((w) => w.startsWith(name.replace(/[^a-z0-9]/g, ''))));
-      const recordDates = facts.flatMap((c) => datesIn(c.text));
-      const undated = datesIn(own).some((d) => !recordDates.some((r) => sameDate(d, r)));
-      if (misquoted || unnamed || undated || (terms.length > 0 && !facts.some((c) => mentions(c, terms))) || labValuesIn(own).some((v) => !recordValues.has(v))) reasons.add('not_in_records');
+    // states is in one of them, and only if the answer then holds to them. One that does not (a
+    // total or an earlier dose no record writes) counts as citing nothing, as before: found
+    // citations are credit, never a reason to hold an answer back.
+    let cited = named.length > 0 ? named : supportingRecords(plain, given, keyTerms(ctx.question));
+    let found = recordReasons(plain, cited, ctx.question);
+    if (named.length === 0 && cited.length > 0 && (found.has('dose') || found.has('not_in_records'))) {
+      cited = [];
+      found = recordReasons(plain, cited, ctx.question);
     }
+    for (const r of found) reasons.add(r);
     const ordered = order(reasons);
     return {
       ok: ordered.length === 0,
