@@ -91,7 +91,7 @@ describe('Ask: record questions', () => {
     await askHere('How is Amlodipine taken?');
     const region = await screen.findByRole('region', { name: 'Assistant' });
     expect(await within(region).findByText('Amlodipine 10 mg: 1 tablet, morning.')).toBeInTheDocument();
-    expect(within(region).getByText(/Answered by the small model on this device — check the records below/)).toBeInTheDocument();
+    expect(within(region).getByText(/Answered by the small model on this device: check the records it used/)).toBeInTheDocument();
     expect(within(region).getByRole('list', { name: 'What the prescriptions say' })).toHaveTextContent('Amlodipine 10 mg');
     expect(ask).toHaveBeenCalledWith(IDS.ramesh, 'How is Amlodipine taken?', expect.objectContaining({ onDevice: expect.any(Function) }));
     expect(engine.answer).toHaveBeenCalledTimes(1);
@@ -201,7 +201,8 @@ describe('Ask: record questions', () => {
     const preview = await screen.findByRole('region', { name: 'What the cloud sees' });
     await userEvent.click(within(preview).getByRole('button', { name: 'Don’t send' }));
     const region = screen.getByRole('region', { name: 'Assistant' });
-    expect(await within(region).findByText(/Not sent\./)).toBeInTheDocument();
+    expect(await within(region).findByText(/^Not sent\. Here is what the search on this device found/)).toBeInTheDocument();
+    expect(within(region).getByText('Not sent. Searched on this device.')).toBeInTheDocument();
     expect(within(region).getAllByRole('link', { name: /Lipid profile/ }).length).toBeGreaterThan(0);
     expect((await steps(region)).at(-1)).toMatch(/Nothing\./);
     expect(ask).not.toHaveBeenCalled();
@@ -209,12 +210,41 @@ describe('Ask: record questions', () => {
     expect(await screen.findByRole('region', { name: 'What the cloud sees' })).toBeInTheDocument();
   });
 
-  it('opens “How this answer was found” from the start', async () => {
+  it('shows the full preview once in a visit; after that one line, with the same text a tap away, and still waits for Send', async () => {
+    const s = make();
+    await s.settings.setAssistantAllowed(true);
+    const ask = vi.spyOn(s.records, 'askAssistant');
+    await renderAt(s);
+    await askHere('How is Amlodipine taken?');
+    let preview = await screen.findByRole('region', { name: 'What the cloud sees' });
+    expect(within(preview).getByRole('checkbox', { name: /Don’t show this again/ })).toBeInTheDocument();
+    await userEvent.click(within(preview).getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(/Sent masked to/)).toBeInTheDocument();
+
+    await askHere('How is Metformin taken?');
+    preview = await screen.findByRole('region', { name: 'What the cloud sees' });
+    expect(preview).toHaveTextContent(/Send the masked question to/);
+    expect(within(preview).queryByRole('checkbox')).toBeNull();
+    expect(within(preview).getByText(/See exactly what is sent/)).toBeInTheDocument();
+    expect(within(preview).getByRole('list', { name: 'Records to send' })).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(ask).toHaveBeenCalledTimes(1);
+    await userEvent.click(within(preview).getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+    expect(localStorage.getItem(PREVIEW_KEYS.records)).toBeNull();
+  });
+
+  it('leads with the answer: “How this answer was found” is closed until asked for', async () => {
     await renderAt(make());
     await askHere('Latest lipid profile');
     const list = await screen.findByRole('list', { name: 'Steps that ran' });
+    expect(list.closest('details')).not.toHaveAttribute('open');
+    const summary = within(list.closest('details')!).getByText('How this answer was found');
+    await userEvent.click(summary);
     expect(list.closest('details')).toHaveAttribute('open');
-    expect(list).toBeVisible();
+    // The answer says where it was made, in one line.
+    expect(screen.getByText('Answered on this device. Nothing was sent.')).toBeInTheDocument();
   });
 });
 

@@ -5,7 +5,6 @@ import { formatDate } from '../../lib/format';
 import { KIND_LABEL, sourceLabel } from '../../lib/labels';
 import { pronounsFor } from '../../lib/pronouns';
 
-export const ASK_FOOTER = 'Answers come only from this profile\'s records.';
 export const NOT_UNDERSTOOD = 'CareVault can search your records by test, doctor, place and date. Try:';
 
 /** The example chips, with the medicines question in the profile's words. */
@@ -24,6 +23,9 @@ export function examples(profile: Pick<Profile, 'relation'>): string[] {
     medicines,
   ];
 }
+
+/** For a person with no records yet: what CareVault's library can explain on this device. */
+export const GENERAL_EXAMPLES = ['What is HbA1c?', 'What is a lipid profile?', 'What does TSH stand for?'];
 
 /** "Looking for: latest report with Lipid profile". */
 export function lookingFor(interpretedAs: string): string {
@@ -45,7 +47,7 @@ export const ASSISTANT_SENDING = 'Sending the matching records to the AI model';
 /** The banner while only the masked question is with Gemini. */
 export const GENERAL_SENDING = 'Sending the masked question to Gemini';
 /** After this long without an answer, the model is probably starting up. */
-export const ASSISTANT_SLOW_MS = 8000;
+export const ASSISTANT_SLOW_MS = 10_000;
 /** The private model on Modal scales to zero: its first answer waits for it to start. */
 export const ASSISTANT_STARTING = 'Starting the private model — the first answer can take up to a few minutes. Your question is kept.';
 /** Any other slow answer. */
