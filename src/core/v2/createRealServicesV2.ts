@@ -33,6 +33,8 @@ import {
   type Visit,
 } from '../../contract/types';
 import { todayFor } from '../../contract/today';
+import { alongside, lineFindings, linesAsMedicines } from '../../contract/prescriptionCheck';
+import { safetyFindings } from '../../contract/safetyFindings';
 import { ageOn } from '../../contract/medicineSafety';
 import { checkDose, checkSupply } from '../../contract/doses';
 import { cleanSchedule } from '../../contract/schedule';
@@ -791,13 +793,24 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     },
 
     reading: {
+      // Only a request for the reader to wake: no image, no record. A failure changes nothing.
+      warm: async () => {
+        await fetcher('/api/extract/warm', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+          .then((r) => r.body?.cancel(), () => undefined)
+          .catch(() => undefined);
+      },
       read: guarded(async (documentId, opts): Promise<ExtractionCandidate> => {
         // Reading happens before the transaction: OCR and the network may not run inside one.
         const file = await loadFile(documentId);
         // Each page image sent to the cloud reader is logged, also when the reading then fails.
         const owner = (await need(repos.documents.get(documentId), 'record')).profileId;
         const logged = { ...reading, cloud: ((...args: Parameters<typeof reading.cloud>) => sending({ kind: 'cloud_read', profileId: owner, count: 1 }, () => reading.cloud(...args))) as typeof reading.cloud };
-        const result = await readFile(file.blob, { allowCloud: opts.allowCloud === true }, logged);
+        const result = await readFile(file.blob, {
+          allowCloud: opts.allowCloud === true,
+          // Only the image the person prepared and saw is sent; the original stays on the device.
+          ...(opts.cloudImage instanceof Blob ? { cloudImage: opts.cloudImage } : {}),
+          deviceOnly: opts.deviceOnly === true,
+        }, logged);
 
         const patientNameRead = readPatientName(result.parsed.text);
         const classification = classify(result.parsed.text);
@@ -1200,6 +1213,18 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     },
 
     attention: {
+      check: guarded(async (profileId, lines) => {
+        const profile = await need(repos.profiles.get(profileId), 'profile');
+        const candidates = linesAsMedicines(profileId, lines, nowIso());
+        const medicines = [...alongside((await repos.routine.byProfile(profileId)).filter(mayBeTaken), lines), ...candidates];
+        return lineFindings(safetyFindings({
+          routine: medicines,
+          health: await repos.healthEntries.byProfile(profileId),
+          age: ageOn(profile.birthYear, todayFor(profileId, deviceToday())),
+          labs: await repos.labResults.byProfile(profileId),
+          duplicates: duplicateIngredientGroups(medicines),
+        }));
+      }),
       list: guarded(async (profileId) => {
         const profile = await need(repos.profiles.get(profileId), 'profile');
         return attentionItems({

@@ -213,6 +213,12 @@ export interface FieldEvidence {
   confidence: number | null;        // 0 to 1, from OCR, when available
   region: { x: number; y: number; width: number; height: number } | null; // page pixels, optional
   reviewedAt: ISODateTime | null;
+  /**
+   * medicine_name read from handwriting: close matches in this device's medicine list, best first.
+   * Only offered: a suggestion becomes the value only when the person chooses it, and is then a
+   * correction like any other. Absent on older evidence and on other fields.
+   */
+  suggestions?: string[];
 }
 
 export interface FieldDecision {
@@ -722,6 +728,10 @@ export interface GmailCandidate {
 
 // ---------- errors ----------
 
+/** Why the cloud reader could not read a page: asleep (still waking up), over its budget, offline, set up wrongly, or its answer did not match. */
+export type ReaderProblem = 'asleep' | 'budget' | 'offline' | 'refused' | 'malformed';
+export const READER_PROBLEMS: readonly ReaderProblem[] = ['asleep', 'budget', 'offline', 'refused', 'malformed'];
+
 export class ServiceError extends Error {
   constructor(
     public code:
@@ -731,5 +741,7 @@ export class ServiceError extends Error {
     message: string,
     /** For an Ask call the server could not answer: each try it made, when it says. */
     public route?: ServerRoute,
+    /** For a cloud read the reader could not do: why, so the screen can offer what comes next. */
+    public readerProblem?: ReaderProblem,
   ) { super(message); }
 }

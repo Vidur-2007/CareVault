@@ -34,7 +34,7 @@ import * as T from '../../../contract/types';
 import { placeholderPdf } from '../placeholderPdf';
 import { migrateV1, type V1MockData } from './migrate';
 import { assertBirthYear, assertLength, decideFields, isOwnerPending, isReviewed, LIMITS } from '../../../contract/review';
-import { attentionItems, getProfile, livePassport, ownDocuments, withOwner } from './passport';
+import { attentionItems, checkLines, getProfile, livePassport, ownDocuments, withOwner } from './passport';
 import { GMAIL_ATTACHMENTS, attachmentDetails, readDocument } from './reading';
 import {
   applyEvidence, changeStatus, computeRows, createEntry, decide, evidenceOf, getMedicine, ingredientTotals,
@@ -449,16 +449,17 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
     },
 
     reading: {
+      warm: async () => undefined,
       read: (documentId, opts) => write('reading', () => {
         const d = getDoc(documentId);
-        if (on('cloud_consent') && !opts.allowCloud) {
+        if (on('cloud_consent') && !opts.allowCloud && !opts.deviceOnly) {
           throw new T.ServiceError('cloud_consent_required', 'This page could not be read on the device. It can be read by the cloud reader if you allow it.');
         }
         const name = (state.fileNames.get(d.id) ?? '').toLowerCase();
         if (d.mimeType === 'application/pdf' && (on('locked') || name.includes('locked'))) {
           throw new T.ServiceError('locked_pdf', 'This PDF is password-protected. It is saved; fill in the details by hand.');
         }
-        const candidate = readDocument(ctx, d, { allowCloud: opts.allowCloud, cloudForced: on('cloud_consent') && opts.allowCloud });
+        const candidate = readDocument(ctx, d, { allowCloud: opts.allowCloud, cloudForced: on('cloud_consent') && opts.allowCloud, deviceOnly: opts.deviceOnly });
         if (candidate.engine === 'cloud') logActivity({ kind: 'cloud_read', profileId: d.profileId, count: 1, ok: true });
         return candidate;
       }, 2),
@@ -709,6 +710,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
 
     attention: {
       list: (profileId) => read('attention', () => attentionItems(ctx, profileId)),
+      check: (profileId, lines) => read('attention', () => checkLines(ctx, profileId, lines)),
     },
 
     records: {

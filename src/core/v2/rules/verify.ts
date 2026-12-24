@@ -16,7 +16,7 @@ import type {
   ISODateTime,
   PatientMatch,
 } from '../../../contract/types';
-import { COMPARE_REASONS, DOSE_UNITS, lineReviewed } from '../../../contract/review';
+import { COMPARE_REASONS, DOSE_UNITS, HANDWRITING_REASONS, lineReviewed } from '../../../contract/review';
 import { proposeSchedule } from '../../../contract/schedule';
 import { describeStrength, strengthSignature } from '../../rules/normalize';
 import type { ParsedDocument, ParsedIngredient, ParsedLine } from '../reading/parse';
@@ -136,6 +136,7 @@ export function buildEvidence(input: EvidenceInput, ctx: EvidenceContext): Field
     reasons: string[],
     located: { confidence: number | null; region: FieldEvidence['region'] },
     alwaysCheckFromPhoto: boolean,
+    suggestions?: string[],
   ) => {
     const all = [...reasons];
     const photo = photoPage(page);
@@ -159,10 +160,51 @@ export function buildEvidence(input: EvidenceInput, ctx: EvidenceContext): Field
       confidence: located.confidence,
       region: located.region,
       reviewedAt: null,
+      ...(suggestions && suggestions.length > 0 ? { suggestions } : {}),
     });
   };
 
+  /**
+   * A line read from handwriting: every field as written, blank when it could not be read, and
+   * the name, strength and unit always asked on their own (similar names, a missing decimal
+   * point, mg against mcg). The reader's "unsure" can only add a question, never take one away.
+   */
+  const handwritten = (line: ParsedLine, lineIndex: number) => {
+    const h = line.handwriting!;
+    const H = HANDWRITING_REASONS;
+    const unread = (text: string | null) => (text === null ? [H.couldNotRead] : []);
+    const unsure = (flag: boolean, text: string | null) => (flag && text !== null ? [H.unsure] : []);
+    const none = { confidence: null, region: null };
+    const nameReasons = [...unread(h.name), ...unsure(h.unsure.name, h.name), H.similarNames, ...(h.name !== null && !h.known ? [H.notInList] : [])];
+    push('medicine_name', lineIndex, null, 1, h.name, h.name === null ? null : line.productName, nameReasons, none, false, h.suggestions);
+
+    const ingredientIndex = line.ingredients.length > 0 ? 0 : null;
+    if (ingredientIndex !== null) {
+      const ingredient = line.ingredients[0];
+      push('ingredient', lineIndex, 0, 1, ingredient.nameRaw, ingredient.name, unsure(h.unsure.name, h.name), none, false);
+    }
+    // A strength that is not exactly an amount and a unit keeps its text as written and is blank.
+    const strengthReasons = [
+      ...unread(h.strengthText),
+      ...(h.strengthText !== null && h.strength === null ? [H.couldNotRead] : []),
+      ...unsure(h.unsure.strength, h.strengthText),
+      H.decimal,
+    ];
+    push('strength', lineIndex, ingredientIndex, 1, h.strengthText, h.strength === null ? null : String(h.strength.value), [...new Set(strengthReasons)], none, true);
+    push('unit', lineIndex, ingredientIndex, 1, h.strengthText, h.strength?.unit ?? null, [...unread(h.strength === null ? null : h.strengthText), H.mgMcg], none, true);
+
+    const doseReasons = [...unread(h.dosePattern), ...unsure(h.unsure.dosePattern, h.dosePattern), ...(line.scheduleUnclear ? [REASONS.schedule] : [])];
+    push('frequency', lineIndex, null, 1, h.dosePattern, line.dosesPerDay === null ? null : String(line.dosesPerDay), doseReasons, none, true);
+    const instructionRaw = [h.dosePattern, h.duration].filter(Boolean).join(', ') || null;
+    push('instruction', lineIndex, null, 1, instructionRaw, line.instruction || null,
+      [...unread(instructionRaw), ...unsure(h.unsure.dosePattern || h.unsure.duration, instructionRaw)], none, false);
+  };
+
   input.parsed.lines.forEach((line, lineIndex) => {
+    if (line.handwriting) {
+      handwritten(line, lineIndex);
+      return;
+    }
     const ocr = photoPage(line.page) ? ocrLineFor(input.ocrLines, line.page, line.sourceText) : null;
     const mismatch = referenceMismatch(line);
     push('medicine_name', lineIndex, null, line.page, line.productName, line.productName, [], locate(ocr, line.productName), false);

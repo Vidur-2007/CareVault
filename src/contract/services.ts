@@ -43,7 +43,14 @@ export interface CareVaultServices {
 
   reading: {
     // Reads a stored document. Never stores routine changes. Human field decisions are kept on re-read.
-    read(documentId: T.ID, opts: { allowCloud: boolean }): Promise<T.ExtractionCandidate>;
+    // cloudImage: the image the person prepared (cropped, name, phone number and address covered),
+    // saw and agreed to send; it is sent instead of the original, which never leaves the device.
+    // deviceOnly: the cloud reader could not be used, so what this device read is returned even
+    // when it read poorly (every value is then checked); nothing is sent.
+    read(documentId: T.ID, opts: { allowCloud: boolean; cloudImage?: Blob; deviceOnly?: boolean }): Promise<T.ExtractionCandidate>;
+    // Wakes a cloud reader that sleeps when unused, while the person prepares the photo. Sends no
+    // image and no record. Never rejects.
+    warm(): Promise<void>;
   };
 
   prescriptions: {
@@ -116,6 +123,9 @@ export interface CareVaultServices {
 
   attention: {
     list(profileId: T.ID): Promise<T.AttentionItem[]>;
+    // The shared safety findings (contract/prescriptionCheck.ts) for these confirmed lines taken
+    // with the medicines that may be taken now: only those that involve a line. Nothing is stored.
+    check(profileId: T.ID, lines: T.ExtractedLine[]): Promise<T.AttentionItem[]>;
   };
 
   records: {

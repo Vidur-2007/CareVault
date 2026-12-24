@@ -2,6 +2,7 @@
 import * as T from '../../../contract/types';
 import { ageOn } from '../../../contract/medicineSafety';
 import { safetyFindings, toPassportFindings } from '../../../contract/safetyFindings';
+import { alongside, lineFindings, linesAsMedicines } from '../../../contract/prescriptionCheck';
 import { COMPOSITION_UNKNOWN, isOwnerPending, overlapUncheckedFlag, unresolvedLines } from '../../../contract/review';
 import { localDay } from '../../../contract/today';
 import type { MockCtx } from './state';
@@ -58,6 +59,33 @@ function findingsOf(ctx: MockCtx, profileId: T.ID): T.AttentionItem[] {
       ingredient: t.ingredient, medicines: t.parts.map((p) => ({ id: p.medicineId, productName: p.productName })),
     })),
   });
+}
+
+/**
+ * attention.check: the shared findings for a prescription's confirmed lines with the medicines that
+ * may be taken now (contract/prescriptionCheck.ts). Duplicates are found as the mock's totals do:
+ * the same ingredient name in two medicines.
+ */
+export function checkLines(ctx: MockCtx, profileId: T.ID, lines: readonly T.ExtractedLine[]): T.AttentionItem[] {
+  const { state } = ctx;
+  const profile = state.profiles.find((p) => p.id === profileId);
+  const now = state.routine.filter((m) => m.profileId === profileId && (m.status === 'taking' || m.status === 'uncertain'));
+  const medicines = [...alongside(now, lines), ...linesAsMedicines(profileId, lines, ctx.now())];
+  const byIngredient = new Map<string, T.RoutineMedicine[]>();
+  for (const m of medicines) {
+    for (const name of new Set(m.ingredients.map((i) => i.name.toLowerCase().trim()).filter(Boolean))) {
+      byIngredient.set(name, [...(byIngredient.get(name) ?? []), m]);
+    }
+  }
+  return lineFindings(safetyFindings({
+    routine: medicines,
+    health: state.health.filter((h) => h.profileId === profileId),
+    age: ageOn(profile?.birthYear ?? null, ctx.today(profileId)),
+    labs: state.labResults.filter((r) => r.profileId === profileId),
+    duplicates: [...byIngredient.entries()].filter(([, group]) => group.length > 1)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([ingredient, group]) => ({ ingredient, medicines: group.map((m) => ({ id: m.id, productName: m.productName })) })),
+  }));
 }
 
 /** passport.live: computed now, never stored. */

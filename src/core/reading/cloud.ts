@@ -1,7 +1,7 @@
 // Client for POST /api/extract. Called only after the caregiver has agreed to send this
 // one image. The answer is checked field by field before any of it is used.
 import { z } from 'zod';
-import { ServiceError, type ExtractedLine, type Ingredient, type ISODate, type MedicineForm } from '../../contract/types';
+import { READER_PROBLEMS, ServiceError, type ExtractedLine, type Ingredient, type ISODate, type MedicineForm, type ReaderProblem } from '../../contract/types';
 import { errorFor, fromServer, unreachable } from '../v2/http';
 import { cleanSchedule, MEAL_SLOTS, WEEKDAYS } from '../../contract/schedule';
 import type { MealSlot, MedicineSchedule, Weekday } from '../../contract/types';
@@ -15,8 +15,33 @@ export type CloudDocumentType = 'prescription' | 'lab_report' | 'test' | 'discha
 /** One medicine line as the cloud reader returns it; the reader gives it its line number. */
 export type CloudLine = Omit<ExtractedLine, 'lineIndex'>;
 
+/** One field of a handwritten line as the handwriting reader gave it: the text as written, or null, and whether it was sure. */
+export interface HandwrittenField<T extends string = string> {
+  text: T | null;
+  unsure: boolean;
+}
+
+/** One medicine line read from handwriting (server/readHandwriting.ts), every field with its own mark. */
+export interface HandwrittenLine {
+  rawText: string;
+  name: HandwrittenField;
+  strength: HandwrittenField;
+  form: HandwrittenField<MedicineForm>;
+  dosePattern: HandwrittenField;
+  duration: HandwrittenField;
+}
+
+/** The handwriting reader's answer, checked again on the device against the same strict shape. */
+export interface HandwritingRead {
+  documentDate: HandwrittenField;
+  prescriberName: HandwrittenField;
+  lines: HandwrittenLine[];
+}
+
 /** The cloud reader's answer, checked field by field. Every value in it is then verified by the user. */
 export interface CloudCandidate {
+  /** Present when the handwriting reader read it: then every line is read from these fields. */
+  handwriting?: HandwritingRead;
   documentType: CloudDocumentType;
   documentDate: ISODate | null;
   prescriberName: string | null;
@@ -42,6 +67,44 @@ const responseSchema = z.object({
   rawText: z.unknown().optional(),
   lines: z.array(z.unknown()).optional(),
 });
+
+const blankToNull = (v: string | null) => (v === null || v.trim() === '' ? null : v.trim());
+const handField = z.object({ text: z.string().max(200).nullable().transform(blankToNull), unsure: z.boolean() }).strict();
+const handLine = z.object({
+  rawText: z.string().max(300),
+  name: handField,
+  strength: handField,
+  form: z.object({ text: z.enum(['tablet', 'capsule', 'syrup', 'other']).nullable(), unsure: z.boolean() }).strict(),
+  dosePattern: handField,
+  duration: handField,
+}).strict();
+const handwritingSchema = z.object({
+  reader: z.literal('handwriting'),
+  documentType: z.literal('prescription'),
+  documentDate: handField,
+  prescriberName: handField,
+  rawText: z.string().max(20 * 300 + 20),
+  lines: z.array(handLine).max(20),
+  engine: z.literal('cloud'),
+  needsCloud: z.literal(false),
+}).strict();
+
+/** The handwriting reader's answer, or a refusal: nothing of an answer that does not match is used. */
+function candidateFromHandwriting(body: unknown): CloudCandidate {
+  const parsed = handwritingSchema.safeParse(body);
+  if (!parsed.success) throw new ServiceError('unknown', 'The reader’s answer was not in the expected form, so none of it was used. Try again, or type the values beside the photo.', undefined, 'malformed');
+  const { documentDate, prescriberName, lines, rawText } = parsed.data;
+  return {
+    handwriting: { documentDate, prescriberName, lines },
+    documentType: 'prescription',
+    documentDate: null,
+    prescriberName: prescriberName.text,
+    lines: [],
+    engine: 'cloud',
+    rawText,
+    needsCloud: false,
+  };
+}
 
 async function toBase64(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -113,6 +176,7 @@ function timingOf(value: unknown): MedicineSchedule | null | undefined {
 
 /** Turns the server's answer into a candidate. Anything invalid is dropped and reported. */
 export function candidateFromCloud(body: unknown): CloudCandidate {
+  if (typeof body === 'object' && body !== null && (body as { reader?: unknown }).reader === 'handwriting') return candidateFromHandwriting(body);
   const parsed = responseSchema.safeParse(body);
   if (!parsed.success) throw new ServiceError('unknown', 'The cloud reader returned something unreadable.');
   const data = parsed.data;
@@ -157,6 +221,12 @@ export async function extractInCloud(image: Blob, fetcher: typeof fetch = fetch,
   }
   // The proxy or a gateway answered instead of the server: it is not running or not reachable.
   if (response.status >= 500 && !fromServer(response)) throw unreachable();
+  // The handwriting reader says what is wrong with it: asleep, over budget, offline, or its answer
+  // did not match. Its own words are passed on, and the screen offers the device's reading instead.
+  const problem = response.ok ? null : await response.clone().json().then((b: { reason?: unknown; error?: unknown }) => b, () => null);
+  if (problem && typeof problem.reason === 'string' && READER_PROBLEMS.includes(problem.reason as ReaderProblem) && typeof problem.error === 'string') {
+    throw new ServiceError('network', problem.error.slice(0, 300), undefined, problem.reason as ReaderProblem);
+  }
   // Messages are for the caregiver: no status codes in the text.
   if (response.status === 503) throw new ServiceError('not_configured', 'Cloud reading is not set up on this server yet.');
   if (response.status === 401) throw new ServiceError('not_configured', 'Cloud reading is unavailable. You can still type the details.');
