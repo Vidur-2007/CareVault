@@ -239,12 +239,57 @@ describe('Emergency card', () => {
     expect(card).toHaveTextContent('Scan for the full passport 2');
   });
 
+  it('puts the numbers and the emergency contact first, as whole-row call links above Print and QR', async () => {
+    renderAt('/passport/emergency', make());
+    const card = await screen.findByRole('article', { name: 'Emergency card for Ramesh Iyer' });
+    const numbers = within(card).getByRole('list', { name: 'Emergency numbers' });
+    const calls = within(numbers).getAllByRole('link');
+    expect(calls.map((a) => a.getAttribute('href'))).toEqual(['tel:112', 'tel:108', 'tel:911']);
+    expect(calls.map((a) => a.textContent)).toEqual(['Call 112 Emergency, India', 'Call 108 Ambulance, India', 'Call 911 Emergency, US and Canada']);
+    // Each row is one link (the whole row), never a button that dials by itself.
+    for (const a of calls) expect(a.closest('li')?.children).toHaveLength(1);
+    expect(within(card).queryByRole('button', { name: /^Call/ })).toBeNull();
+
+    const contact = within(card).getByRole('link', { name: 'Call the emergency contact, Anjali Iyer, +91 90000 00000' });
+    expect(contact).toHaveAttribute('href', 'tel:+919000000000');
+    expect(contact).toHaveTextContent('Emergency contactAnjali Iyer, +91 90000 00000');
+
+    const before = (a: Element, b: Element) => expect(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const print = screen.getByRole('button', { name: 'Print the card' });
+    const qr = screen.getByRole('button', { name: 'Add a QR code' });
+    before(within(card).getByText('Allergies'), calls[0]);
+    before(calls[2], contact);
+    before(contact, print);
+    before(contact, qr);
+    before(print, within(card).getByText('Medicines reported as taken'));
+    // Print and QR are not part of the printed card.
+    expect(print.closest('[data-print-hide]')).not.toBeNull();
+  });
+
+  it('shows an emergency contact without a phone number as text, not a link', async () => {
+    const s = make();
+    await s.profiles.update(IDS.ramesh, { emergencyContact: 'Anjali Iyer (daughter)' });
+    renderAt('/passport/emergency', s);
+    const card = await screen.findByRole('article', { name: 'Emergency card for Ramesh Iyer' });
+    expect(card).toHaveTextContent('Emergency contactAnjali Iyer (daughter)');
+    expect(within(card).queryByRole('link', { name: /emergency contact/ })).toBeNull();
+    expect(within(card).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['tel:112', 'tel:108', 'tel:911']);
+  });
+
   it('says what is not recorded', async () => {
     localStorage.setItem('cv.profileId', IDS.lakshmi);
     renderAt('/passport/emergency', make());
     const card = await screen.findByRole('article', { name: 'Emergency card for Lakshmi Iyer' });
     expect(card).toHaveTextContent('Blood groupNot recorded');
     expect(card).toHaveTextContent('AllergiesNo known allergies');
+  });
+
+  it('says when no emergency contact is added', async () => {
+    const s = make();
+    await s.profiles.update(IDS.ramesh, { emergencyContact: null });
+    renderAt('/passport/emergency', s);
+    const card = await screen.findByRole('article', { name: 'Emergency card for Ramesh Iyer' });
+    expect(card).toHaveTextContent('Emergency contactNot added');
   });
 });
 
