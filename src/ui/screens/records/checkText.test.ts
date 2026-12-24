@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { samplePrescribers } from '../../../contract/fixtures/sampleCase';
 import type { ExtractedLine, FieldEvidence } from '../../../contract/types';
-import { carryDecisions, checkRows, editRow, groupFields, isPack, linesWithChecks, matchPrescriber, lineTitle, needsCheck, parseCorrection, rowPrinted, rowText } from './checkText';
+import { lineReviewed } from '../../../contract/review';
+import {
+  carryDecisions, checkCounts, checkRows, editRow, groupFields, isPack, lineCheck, lineChecks, linesWithChecks, matchPrescriber, lineTitle, needsCheck, parseCorrection, rowPrinted, rowText,
+} from './checkText';
 
 function ev(field: FieldEvidence['field'], status: FieldEvidence['status'], value: string | null, extra: Partial<FieldEvidence> = {}): FieldEvidence {
   return {
@@ -99,5 +102,41 @@ describe('check helpers', () => {
     expect(matchPrescriber('Dr. K. Rao', samplePrescribers)?.name).toBe('Dr. Kavita Rao');
     expect(matchPrescriber('Dr. Iqbal', samplePrescribers)).toBeNull();
     expect(matchPrescriber(null, samplePrescribers)).toBeNull();
+  });
+});
+
+describe('checked and kept as unknown are counted apart', () => {
+  const line = (i: number, strength: FieldEvidence['status']) => [
+    ev('medicine_name', 'user_confirmed', 'Aspirin', { lineIndex: i, id: `n${i}` }),
+    ev('ingredient', 'user_confirmed', 'aspirin', { lineIndex: i, id: `i${i}` }),
+    ev('strength', strength, strength === 'unknown' ? null : '75', { lineIndex: i, id: `s${i}` }),
+    ev('unit', 'user_confirmed', 'mg', { lineIndex: i, id: `u${i}` }),
+  ];
+
+  it('an answered but unknown strength stays unknown, never checked', () => {
+    expect(lineCheck(line(0, 'user_confirmed'))).toEqual({ state: 'checked' });
+    expect(lineCheck(line(0, 'unknown'))).toEqual({ state: 'unknown', what: 'strength' });
+    expect(lineCheck(line(0, 'needs_verification'))).toEqual({ state: 'waiting' });
+    // The answers on screen count before they are saved.
+    expect(lineCheck(line(0, 'needs_verification'), { s0: { action: 'leave_unknown' } })).toEqual({ state: 'unknown', what: 'strength' });
+    expect(lineCheck(line(0, 'needs_verification'), { s0: { action: 'correct', value: '75' } })).toEqual({ state: 'checked' });
+    // An ingredient left unknown is reviewed (the medicine keeps its printed name), as lineReviewed says.
+    const noIngredient = line(0, 'user_confirmed').map((e) => (e.field === 'ingredient' ? { ...e, status: 'unknown' as const, value: null } : e));
+    expect(lineCheck(noIngredient)).toEqual({ state: 'checked' });
+    expect(lineReviewed(noIngredient, 0)).toBe(true);
+    // More than one kind of value kept as unknown.
+    const both = line(0, 'unknown').map((e) => (e.field === 'medicine_name' ? { ...e, status: 'unknown' as const, value: null } : e));
+    expect(lineCheck(both)).toEqual({ state: 'unknown', what: 'other' });
+  });
+
+  it('says "3 checked · 1 strength unknown", and agrees with lineReviewed once saved', () => {
+    const fields = [...line(0, 'user_confirmed'), ...line(1, 'user_corrected'), ...line(2, 'user_confirmed'), ...line(3, 'unknown')];
+    const checks = lineChecks([0, 1, 2, 3, 4].map((lineIndex) => ({ lineIndex })), fields);
+    expect(checks.has(4)).toBe(false); // nothing to check on it
+    expect(checkCounts([...checks.values()]).map((c) => c.label)).toEqual(['3 checked', '1 strength unknown']);
+    for (const [i, c] of checks) expect(c.state === 'checked').toBe(lineReviewed(fields, i));
+    expect(checkCounts([{ state: 'waiting' }, { state: 'unknown', what: 'strength' }, { state: 'unknown', what: 'strength' }, { state: 'unknown', what: 'name' }]).map((c) => c.label))
+      .toEqual(['2 strengths unknown', '1 name unknown', '1 not checked yet']);
+    expect(checkCounts([])).toEqual([]);
   });
 });

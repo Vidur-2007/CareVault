@@ -5,7 +5,7 @@
 import type {
   CriticalField, DocumentKind, DoseUnit, ExtractedLine, FieldDecision, FieldEvidence, FieldStatus, ISODate, Prescriber,
 } from '../../../contract/types';
-import { checkedValue } from '../../../contract/review';
+import { checkedValue, isReviewed } from '../../../contract/review';
 import { formatDate } from '../../lib/format';
 
 export const FIELD_LABEL: Record<CriticalField, string> = {
@@ -43,6 +43,66 @@ export function valueNow(e: FieldEvidence | undefined, decisions: Decisions = {}
   if (!e) return null;
   const d = decisions[e.id];
   return d?.action === 'correct' ? d.value ?? null : d?.action === 'leave_unknown' ? null : e.value;
+}
+
+// ---------- checked, unknown, not checked yet ----------
+
+/** What was kept as unknown on a medicine, as it is counted. */
+export type UnknownWhat = 'strength' | 'name' | 'frequency' | 'other';
+
+/**
+ * Where one medicine stands. A value kept as unknown has an answer, but it is not checked: the
+ * medicine stays unverified and off the list (only an ingredient may be left unknown, see isReviewed).
+ */
+export type LineCheck = { state: 'checked' } | { state: 'unknown'; what: UnknownWhat } | { state: 'waiting' };
+
+const UNKNOWN_OF: Partial<Record<CriticalField, UnknownWhat>> = { strength: 'strength', unit: 'strength', medicine_name: 'name', frequency: 'frequency' };
+
+export const UNKNOWN_TEXT: Record<UnknownWhat, { one: string; many: string; pill: string }> = {
+  strength: { one: 'strength unknown', many: 'strengths unknown', pill: 'Strength unknown' },
+  name: { one: 'name unknown', many: 'names unknown', pill: 'Name unknown' },
+  frequency: { one: 'with how often unknown', many: 'with how often unknown', pill: 'How often unknown' },
+  other: { one: 'kept as unknown', many: 'kept as unknown', pill: 'Kept as unknown' },
+};
+
+/** The status a value has with the answer on screen applied. */
+function statusNow(e: FieldEvidence, decisions: Decisions): FieldStatus {
+  const d = decisions[e.id];
+  if (!d) return e.status;
+  return d.action === 'confirm' ? 'user_confirmed' : d.action === 'correct' ? 'user_corrected' : 'unknown';
+}
+
+/** One medicine's fields, with the answers on screen. Matches lineReviewed once they are saved. */
+export function lineCheck(fields: FieldEvidence[], decisions: Decisions = {}): LineCheck {
+  const now = fields.map((e) => ({ field: e.field, status: statusNow(e, decisions) }));
+  if (now.length === 0 || now.some(isWaiting)) return { state: 'waiting' };
+  const unknown = [...new Set(now.filter((e) => !isReviewed(e)).map((e) => UNKNOWN_OF[e.field] ?? 'other'))];
+  if (unknown.length === 0) return { state: 'checked' };
+  return { state: 'unknown', what: unknown.length === 1 ? unknown[0] : 'other' };
+}
+
+export interface CheckCount { kind: LineCheck['state']; label: string }
+
+/** "3 checked", "1 strength unknown", "1 not checked yet": a value kept as unknown is never counted as checked. */
+export function checkCounts(lines: readonly LineCheck[]): CheckCount[] {
+  const out: CheckCount[] = [];
+  const checked = lines.filter((l) => l.state === 'checked').length;
+  if (checked) out.push({ kind: 'checked', label: `${checked} checked` });
+  for (const what of Object.keys(UNKNOWN_TEXT) as UnknownWhat[]) {
+    const n = lines.filter((l) => l.state === 'unknown' && l.what === what).length;
+    if (n) out.push({ kind: 'unknown', label: `${n} ${n === 1 ? UNKNOWN_TEXT[what].one : UNKNOWN_TEXT[what].many}` });
+  }
+  const waiting = lines.filter((l) => l.state === 'waiting').length;
+  if (waiting) out.push({ kind: 'waiting', label: `${waiting} not checked yet` });
+  return out;
+}
+
+/** Each medicine line of the saved fields. A line with no values to check is left out, as before. */
+export function lineChecks(lines: readonly Pick<ExtractedLine, 'lineIndex'>[], fields: FieldEvidence[]): Map<number, LineCheck> {
+  return new Map(lines.flatMap((l) => {
+    const mine = fields.filter((e) => e.lineIndex === l.lineIndex);
+    return mine.length ? [[l.lineIndex, lineCheck(mine)] as const] : [];
+  }));
 }
 
 // ---------- the rows of a card ----------

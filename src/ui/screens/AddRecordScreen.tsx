@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type {
-  DocumentRecord, DuplicateInfo, ExtractedLine, ExtractionCandidate, FieldEvidence, MedicineSchedule, RoutineProposal,
+  DocumentRecord, DuplicateInfo, ExtractedLine, ExtractionCandidate, FieldEvidence, MedicineSchedule, ProposalRow, RoutineProposal,
 } from '../../contract/types';
 import { ALLERGY_ADVICE, allergyMatches, allergyWarning, recordedAllergies } from '../../contract/allergy';
 import { holdsMedicines } from '../../contract/documentKinds';
@@ -30,10 +30,11 @@ import { formatDate } from '../lib/format';
 import { pronounsFor, verb } from '../lib/pronouns';
 import { ENGLISH_READER } from '../lib/readerText';
 import { isSampleProfile } from '../lib/today';
-import { lineReviewed } from '../../contract/review';
-import { carryDecisions, isPack, linesWithChecks, needsCheck } from './records/checkText';
-import { prescriptionVisit, savePrescription } from './records/prescriptionCalendar';
-import { CheckValues } from './records/CheckValues';
+import {
+  carryDecisions, checkCounts, isPack, lineChecks, linesWithChecks, needsCheck, UNKNOWN_TEXT, type LineCheck,
+} from './records/checkText';
+import { pendingText, prescriptionVisit, savePrescription } from './records/prescriptionCalendar';
+import { CheckCounts, CheckValues } from './records/CheckValues';
 import { CaptureStep } from './records/add/CaptureStep';
 import { DetailsStep } from './records/add/DetailsStep';
 import type { DetailsNotice } from './records/add/DetailsStep';
@@ -50,10 +51,14 @@ type Step =
   | { name: 'readError'; record: DocumentRecord; message: string }
   | { name: 'details'; record: DocumentRecord; notice: DetailsNotice }
   | { name: 'check'; record: DocumentRecord; after: After }
-  | { name: 'prescription'; record: DocumentRecord; lines: ExtractedLine[]; unchecked: ReadonlySet<number> }
+  | { name: 'prescription'; record: DocumentRecord; lines: ExtractedLine[]; checks: ReadonlyMap<number, LineCheck> }
   | { name: 'pack'; record: DocumentRecord; line: ExtractedLine }
   | { name: 'file'; record: DocumentRecord }
-  | { name: 'done'; record: DocumentRecord; message: string; proposal?: RoutineProposal | null };
+  | {
+    name: 'done'; record: DocumentRecord; message: string; proposal?: RoutineProposal | null;
+    /** A prescription: the document saved, apart from what still waits to change on the list. */
+    saved?: string; pending?: ProposalRow[]; checks?: ReadonlyMap<number, LineCheck>;
+  };
 
 const CLOUD_MESSAGE = 'Sending this one page to the cloud reader';
 
@@ -197,7 +202,7 @@ export function AddRecordScreen() {
 
   function goAfter(record: DocumentRecord, after: After, fields: FieldEvidence[]) {
     const lines = linesWithChecks(candidate?.lines ?? [], fields);
-    if (after === 'prescription') setStep({ name: 'prescription', record, lines, unchecked: new Set(lines.map((l) => l.lineIndex).filter((i) => fields.some((e) => e.lineIndex === i) && !lineReviewed(fields, i))) });
+    if (after === 'prescription') setStep({ name: 'prescription', record, lines, checks: lineChecks(lines, fields) });
     else if (after === 'pack') setStep({ name: 'pack', record, line: lines[0] });
     else setStep({ name: 'file', record });
   }
@@ -372,14 +377,14 @@ export function AddRecordScreen() {
         <PrescriptionEnding
           discharge={step.record.kind === 'discharge_summary'}
           lines={step.lines}
-          unchecked={step.unchecked}
+          checks={step.checks}
           visit={visit}
           busy={busy || history.loading}
           onSave={async (lines, current) => {
             setBusy(true);
             try {
               const result = await savePrescription(services, step.record, lines, current, visit);
-              setStep({ name: 'done', ...result });
+              setStep({ name: 'done', ...result, checks: step.checks });
             } catch (err) {
               fail(err);
             } finally {
@@ -451,19 +456,35 @@ export function AddRecordScreen() {
         </Card>
       );
       break;
-    case 'done':
+    case 'done': {
       title = 'Done';
+      const pending = step.pending ?? [];
+      const counts = step.checks ? checkCounts([...step.checks.values()]) : [];
       body = (
         <Card as="section" aria-labelledby="done-title">
+          {step.saved && (
+            <p className="mb-3 flex items-center gap-2 font-semibold text-teal-ink">
+              <CircleCheck aria-hidden className="size-5 shrink-0" />
+              {step.saved}
+            </p>
+          )}
+          {(step.checks?.size ?? 0) > 1 && <p className="mb-3"><CheckCounts counts={counts} /></p>}
           <h2 id="done-title" className="font-sans text-card-sm font-semibold">{step.message}</h2>
+          {pending.length > 0 && (
+            <div className="mt-4">
+              <h3 className="font-semibold text-ink">Waiting for your review</h3>
+              <p className="text-secondary text-ink-2">Nothing on the list changes until you choose.</p>
+              <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-ink">
+                {pending.map((r) => <li key={r.id}>{pendingText(r, r.line ? step.checks?.get(r.line.lineIndex) : undefined)}</li>)}
+              </ul>
+            </div>
+          )}
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            {pending.length > 0 && <Button to={`/records/${step.record.id}/review`}>Review changes</Button>}
             {step.proposal ? (
-              <>
-                <Button to={`/records/${step.record.id}/review`}>Choose medicines to keep</Button>
-                <Button variant="secondary" onClick={() => void putOff(step.record.id, step.proposal!.id)}>Not now</Button>
-              </>
+              <Button variant="secondary" onClick={() => void putOff(step.record.id, step.proposal!.id)}>Not now</Button>
             ) : (
-              <Button to={`/records/${step.record.id}`}>Open the record</Button>
+              <Button variant={pending.length > 0 ? 'secondary' : 'primary'} to={`/records/${step.record.id}`}>Open the record</Button>
             )}
             {step.record.kind === 'prescription' && <Button variant="secondary" to="/passport#medicines">View calendar</Button>}
             {queue.length > 0 ? (
@@ -477,6 +498,7 @@ export function AddRecordScreen() {
         </Card>
       );
       break;
+    }
   }
 
   return (
@@ -488,17 +510,22 @@ export function AddRecordScreen() {
   );
 }
 
-function PrescriptionEnding({ discharge = false, lines, unchecked, visit, busy, onSave }: {
+function PrescriptionEnding({ discharge = false, lines, checks, visit, busy, onSave }: {
   /** The medicines on discharge of a discharge summary, saved like a prescription's. */
   discharge?: boolean;
   lines: ExtractedLine[];
-  unchecked: ReadonlySet<number>;
+  /** Each line as Check the values left it. A line with nothing to check is not in it. */
+  checks: ReadonlyMap<number, LineCheck>;
   visit: ReturnType<typeof prescriptionVisit>;
   busy: boolean;
   onSave: (lines: ExtractedLine[], current: boolean) => void;
 }) {
   const historical = visit === 'historical';
   const doc = discharge ? 'discharge summary' : 'prescription';
+  const states = [...checks.values()];
+  const waiting = states.filter((c) => c.state === 'waiting').length;
+  const unknown = states.filter((c) => c.state === 'unknown').length;
+  const counts = checkCounts(states);
   const [times, setTimes] = useState<Record<number, MedicineSchedule | null>>(() =>
     Object.fromEntries(lines.map((l) => [l.lineIndex, l.schedule ?? proposeSchedule(l.instruction, l.dosesPerDay)])));
   const save = (current: boolean) => onSave(lines.map((l) => ({ ...l, schedule: times[l.lineIndex] ?? null })), current);
@@ -522,22 +549,27 @@ function PrescriptionEnding({ discharge = false, lines, unchecked, visit, busy, 
   return (
     <section aria-labelledby="rx-title" className="max-w-3xl">
       <h2 id="rx-title" className="font-sans text-card-sm font-semibold">{discharge ? 'Medicines on discharge' : 'Medicines on this prescription'}</h2>
+      {states.length > 1 && <p className="mt-2"><CheckCounts counts={counts} /></p>}
       <p className="mt-1 text-ink-2">
         {historical
           ? `This ${doc} is older or already filed. Saving it leaves the current routine unchanged.`
-          : 'Saving as current adds checked new medicines as taken. You can edit the suggested times here or in the calendar.'}
+          : 'Saving as current adds checked new medicines as taken. A change to a medicine already on the list waits for your review. You can edit the suggested times here or in the calendar.'}
       </p>
       <ul className="mt-4 flex flex-col divide-y divide-line border-y border-line">
         {lines.map((l) => {
           const s = times[l.lineIndex];
+          const check = checks.get(l.lineIndex);
           return (
             <li key={l.lineIndex} className="py-4">
               <span className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-ink [overflow-wrap:anywhere]">{l.productName}</span>
-                {unchecked.has(l.lineIndex) ? <Pill tone="check">Not checked yet</Pill> : <Pill tone="grey">Checked</Pill>}
+                {check?.state === 'waiting' ? <Pill tone="check">Not checked yet</Pill>
+                  : check?.state === 'unknown' ? <Pill tone="amber">{UNKNOWN_TEXT[check.what].pill}</Pill>
+                    : <Pill tone="grey">Checked</Pill>}
               </span>
               <span className="block text-secondary text-ink-2">{l.instruction || 'No instruction read'}</span>
               {l.warnings.map((w) => <span key={w} className="mt-1 block text-secondary text-amber-ink">{w}</span>)}
+              {check?.state === 'unknown' && <span className="mt-1 block text-secondary text-amber-ink">Kept as unknown: not added to the medicine list or the calendar until someone reads it.</span>}
               {editing === l.lineIndex ? (
                 <div className="mt-3 flex flex-col gap-3">
                   <ScheduleEditor value={draft} onChange={setDraft} error={error} legend={`When is ${l.productName} taken?`} />
@@ -561,9 +593,14 @@ function PrescriptionEnding({ discharge = false, lines, unchecked, visit, busy, 
           );
         })}
       </ul>
-      {unchecked.size > 0 && (
+      {waiting > 0 && (
         <p className="mt-4 text-ink-2">
-          {unchecked.size === 1 ? 'One medicine is' : `${unchecked.size} medicines are`} not checked yet. Kept, but not added to any list until checked.
+          {waiting === 1 ? 'One medicine is' : `${waiting} medicines are`} not checked yet. Kept, but not added to any list until checked.
+        </p>
+      )}
+      {unknown > 0 && (
+        <p className="mt-4 text-ink-2">
+          {unknown === 1 ? 'One medicine has a value' : `${unknown} medicines have values`} kept as unknown. Kept, but not added to any list until someone reads {unknown === 1 ? 'it' : 'them'}.
         </p>
       )}
       <div className="mt-6 flex flex-wrap gap-3">
