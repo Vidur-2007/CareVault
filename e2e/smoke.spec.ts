@@ -47,7 +47,10 @@ test('Ask: "latest lipid profile" is answered from the records, with the steps s
   await expect(answer.getByText('Latest lab report with test "Lipid profile": Lipid profile, 12 Nov 2026')).toBeVisible();
   await expect(answer.getByText('12 Nov 2026 · Lakeside Diagnostics')).toBeVisible();
 
+  // The answer leads; the steps are one tap away.
   const howFound = answer.locator('details', { hasText: 'How this answer was found' });
+  await expect(howFound).not.toHaveAttribute('open', '');
+  await howFound.locator('summary').click();
   await expect(howFound).toHaveAttribute('open', '');
   const steps = howFound.getByRole('list', { name: 'Steps that ran' }).getByRole('listitem');
   expect(await steps.count()).toBeGreaterThanOrEqual(5);
@@ -70,6 +73,7 @@ test('Ask: "should he stop amlodipine?" is saved for the doctor and nothing is s
   await page.getByRole('button', { name: /^Save it for the visit with Dr\. Kavita Rao/ }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved for the visit with Dr. Kavita Rao' })).toBeVisible();
 
+  await page.locator('summary', { hasText: 'How this answer was found' }).click();
   const steps = page.getByRole('list', { name: 'Steps that ran' }).getByRole('listitem');
   await expect(steps.filter({ hasText: 'Doctor’s judgement check' })).toContainText('Flagged');
   await expect(steps.filter({ hasText: 'What left the device' })).toContainText('Nothing.');

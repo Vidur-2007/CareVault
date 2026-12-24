@@ -124,9 +124,9 @@ describe('Ask with follow-ups', () => {
     await ask(FOLLOW_UP);
     await screen.findByRole('list', { name: 'Earlier in this chat' });
     expect(screen.queryByRole('button', { name: /new conversation/i })).toBeNull();
-    // The greeting and the examples stay at the top of the chat.
-    expect(screen.getByText(/How do I approach this\?/)).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Examples' })).toBeInTheDocument();
+    // Once the conversation starts, the greeting steps aside: the chat is the page.
+    expect(screen.queryByText('How can I help?')).toBeNull();
+    expect(screen.getByRole('searchbox')).toHaveValue('');
   });
 
   it('turned off in Settings › Extra features: one question at a time, with no history given', async () => {

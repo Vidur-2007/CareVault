@@ -40,8 +40,8 @@ import { HowFound } from './ask/HowFound';
 import { GeneralAssistant, GeneralUnavailable, RecordsAssistant } from './ask/RoutedAnswer';
 // ask-followups: the conversation, kept in this tab only (features/ask-followups/).
 import { followUpNeedsDoctor, useConversation } from '../features/ask-followups';
-import { AssistantAvatar, AssistantBubble, AssistantSays, Greeting, PastTurn, UserBubble, type PastExchange } from './ask/ChatParts';
-import { ASK_FOOTER, examples, kindLabel, lookingFor, NOT_UNDERSTOOD, resultMeta } from './ask/askText';
+import { AnswerTag, AssistantBubble, AssistantSays, Greeting, PastTurn, PrivacyLine, UserBubble, type PastExchange } from './ask/ChatParts';
+import { examples, GENERAL_EXAMPLES, kindLabel, lookingFor, NOT_UNDERSTOOD, resultMeta } from './ask/askText';
 import { useLocalModel } from './ask/useLocalModel';
 
 /** How long the question asked before still counts for the emergency check. */
@@ -92,7 +92,13 @@ export function AskScreen() {
   // The names on this person's medicine list: the doctor's-judgement check counts them as medicines.
   const routine = useServiceQuery((s) => s.routine.list(pid), [pid]);
   const medicines = useMemo(() => (routine.data ?? []).flatMap((m) => [m.productName, ...m.ingredients.map((i) => i.name)]), [routine.data]);
-  const chips = examples(profile!);
+  // A person with no records yet gets examples the library can answer, until the first record.
+  const documents = useServiceQuery((s) => s.documents.list(pid), [pid]);
+  const noRecords = documents.data?.length === 0 && (routine.data?.length ?? 0) === 0;
+  const chips = noRecords ? GENERAL_EXAMPLES : examples(profile!);
+  // The full "what the cloud sees" is shown once in a visit to Ask, for each destination; after
+  // that, one line with the same text a tap away. Kept in this screen only.
+  const [previewSeen, setPreviewSeen] = useState({ records: false, general: false });
   const localModel = useLocalModel();
   // ask-followups: the last few questions and answers, in memory in this tab; off: one at a time.
   const conversation = useConversation();
@@ -293,6 +299,8 @@ export function AskScreen() {
         setShown({ id: turn, text });
         followUps.onAnswered?.(text);
       },
+      previewSeen: kind === 'record' ? previewSeen.records : previewSeen.general,
+      onPreviewSent: () => setPreviewSeen((seen) => ({ ...seen, [kind === 'record' ? 'records' : 'general']: true })),
     };
   };
 
@@ -318,13 +326,10 @@ export function AskScreen() {
   return (
     <div className="page-gutter pt-6 md:pt-9">
       <div className="mx-auto flex max-w-3xl flex-col gap-5">
-        <header className="flex items-center justify-between gap-3 rounded-card border border-line bg-surface p-4 shadow-card md:p-5">
-          <div className="flex min-w-0 items-center gap-3">
-            <AssistantAvatar />
-            <div className="min-w-0">
-              <h1 className="section-title">Ask</h1>
-              <p className="text-secondary text-ink-2">About {firstName}&rsquo;s records, medicines, doctors and dates.</p>
-            </div>
+        <header className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="section-title">Ask</h1>
+            <p className="mt-1 text-secondary text-ink-2">About {firstName}&rsquo;s records, medicines, doctors and dates.</p>
           </div>
           {assistantOn && (
             <Button variant="secondary" size="sm" loading={disable.pending} onClick={() => {
@@ -335,7 +340,8 @@ export function AskScreen() {
         </header>
 
         <section aria-label="Conversation" className="flex flex-col gap-4">
-          <Greeting firstName={firstName} examples={suggestions} />
+          {/* The greeting steps aside once the conversation starts (it comes back with a new one). */}
+          {!question && past.length === 0 && <Greeting firstName={firstName} examples={suggestions} empty={noRecords} />}
           {past.length > 0 && (
             <ol aria-label="Earlier in this chat" className="flex flex-col gap-4">
               {past.map((p) => <PastTurn key={p.id} turn={p} />)}
@@ -389,7 +395,15 @@ export function AskScreen() {
                   fallback={libraryAnswers(answer.data) ? <LibraryCards cards={answer.data!.library!.cards} separate={false} /> : <GeneralUnavailable />}
                 />
               ) : question ? (
-                <div className="rounded-card rounded-tl-sm border border-line bg-surface p-5 shadow-card md:p-6">{localResults}</div>
+                <div className="rounded-card rounded-tl-sm border border-line bg-surface p-5 shadow-card md:p-6">
+                  {answer.data && answer.data.kind !== 'clarify' && answer.data.understood && !unavailable && (
+                    <div className="mb-3"><AnswerTag kind={answer.data.kind === 'library' ? 'general' : 'records'} firstName={firstName} /></div>
+                  )}
+                  {localResults}
+                  {answer.data && !answer.loading && (
+                    <PrivacyLine>{answer.data.kind === 'library' ? 'Answered on this device. No records used, nothing sent.' : 'Answered on this device. Nothing was sent.'}</PrivacyLine>
+                  )}
+                </div>
               ) : localResults}
             </AssistantSays>
           )}
@@ -397,10 +411,10 @@ export function AskScreen() {
         </section>
 
         {/* The message box stays at the bottom of the screen, above the menu on a phone. */}
-        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 -mx-1 mt-auto flex flex-col gap-2 rounded-card border border-line bg-surface p-3 shadow-card md:bottom-4 md:p-4">
+        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 -mx-1 mt-auto flex flex-col gap-2 rounded-card border border-line bg-surface p-2.5 shadow-card md:bottom-4 md:p-3">
           {legacy && !asked && draft === legacy && <p className="text-secondary text-ink-3">Press Ask to search for this question. Nothing was searched yet.</p>}
-          <QuestionForm inputRef={input} text={showReply && draft === sent ? '' : draft} onEdit={edit} another={showReply} onAsk={ask} />
-          <p className="text-center text-secondary text-ink-3">{ASK_FOOTER}</p>
+          {/* What was sent stays in the chat above; the box is ready for the next question. */}
+          <QuestionForm inputRef={input} text={draft === sent ? '' : draft} onEdit={edit} another={showReply} onAsk={ask} />
         </div>
         <div aria-hidden className="h-4" />
       </div>
@@ -494,13 +508,15 @@ function QuestionForm({ inputRef, text, onEdit, another, onAsk }: {
           type="search"
           value={text}
           onChange={(e) => onEdit(e.target.value)}
-          placeholder={another ? 'Ask a follow-up or a new question…' : 'Type your question…'}
+          placeholder={another ? 'Ask another question…' : 'Type your question…'}
           maxLength={500}
           autoComplete="off"
           className="min-h-12 w-full rounded-full border border-line-strong bg-surface-muted px-5 text-body-sm text-ink placeholder:text-ink-3 focus:border-teal focus:bg-surface focus:outline-none focus:ring-2 focus:ring-teal/30"
         />
       </label>
-      <Button type="submit" disabled={!text.trim()} icon={<SendHorizontal aria-hidden className="size-5" />}>Ask</Button>
+      <Button type="submit" aria-label="Ask" disabled={!text.trim()} className="shrink-0 px-4" icon={<SendHorizontal aria-hidden className="size-5" />}>
+        <span className="sr-only sm:not-sr-only">Ask</span>
+      </Button>
     </form>
   );
 }
@@ -513,7 +529,7 @@ function Chips({ chips, onAsk, className }: { chips: string[]; onAsk: (text: str
           <button
             type="button"
             onClick={() => onAsk(c)}
-            className="flex min-h-11 w-full items-center justify-between gap-3 rounded-button border border-line bg-surface-muted px-3 py-2 text-left font-medium text-teal-ink transition-colors hover:border-teal hover:bg-teal-tint focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
+            className="flex min-h-11 w-full scroll-mb-48 items-center justify-between gap-3 rounded-button border border-line bg-surface px-3 py-2 text-left font-medium text-teal-ink transition-colors hover:border-teal hover:bg-teal-tint focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
           >
             {c}
             <ArrowUpRight aria-hidden className="size-4 shrink-0" />
@@ -545,7 +561,7 @@ function Clarify({ answer: a, onAsk }: { answer: AskAnswer; onAsk: (text: string
       {a.otherProfile && (
         <Link to="/profiles" className="self-start font-semibold text-teal-ink underline underline-offset-4">Choose a profile</Link>
       )}
-      <p className="text-secondary text-ink-2">{choices.length > 0 ? 'None of these? Change the question above.' : 'You can change the question above.'}</p>
+      <p className="text-secondary text-ink-2">{choices.length > 0 ? 'None of these? Type a different question below.' : 'You can type a different question below.'}</p>
     </div>
   );
 }

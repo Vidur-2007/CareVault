@@ -11,7 +11,7 @@ import type { CareVaultServices } from '../../contract/services';
 import { App } from '../app/App';
 import { routes } from '../app/routes';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
-import { ASK_FOOTER, ASSISTANT_SLOW_MS, ASSISTANT_STARTING, examples, lookingFor, NOT_UNDERSTOOD, telHref } from './ask/askText';
+import { ASSISTANT_SLOW_MS, GENERAL_EXAMPLES, ASSISTANT_STARTING, examples, lookingFor, NOT_UNDERSTOOD, telHref } from './ask/askText';
 import { PREVIEW_KEYS } from './ask/previewPrefs';
 import { setFeatureOn } from '../features/flags';
 
@@ -36,6 +36,11 @@ async function askHere(text: string) {
 }
 const examplesList = () => screen.getByRole('region', { name: 'Examples' });
 const chip = (name: string) => within(examplesList()).getByRole('button', { name });
+/** An example: tapped while the greeting shows it, typed once the conversation has started (the greeting is gone). */
+async function pick(name: string) {
+  if (screen.queryByRole('region', { name: 'Examples' })) await userEvent.click(chip(name));
+  else await askHere(name);
+}
 
 // These suites are about the answers: the "what the cloud sees" preview was already seen and
 // "Don't show this again" ticked. Its own tests are in AskRouter.test.tsx.
@@ -64,7 +69,9 @@ describe('Ask', () => {
     expect(within(examplesList()).getAllByRole('button').map((b) => b.textContent)).toEqual([
       'Latest lipid profile', 'Prescriptions from the cardiologist', 'Last three HbA1c reports', 'What questions did I save?', 'What medicines does he take?',
     ]);
-    expect(screen.getByText(ASK_FOOTER)).toBeInTheDocument();
+    // No footer claiming every answer comes from the records: each answer says where it is from.
+    expect(screen.queryByText(/Answers come only from this profile/)).toBeNull();
+    expect(screen.getByText('How can I help?')).toBeInTheDocument();
     expect(answer()).toBeEmptyDOMElement();
   });
 
@@ -76,11 +83,13 @@ describe('Ask', () => {
     for (const question of examples({ relation: 'Father' })) {
       const expected = await s.records.ask(IDS.ramesh, question);
       expect(expected.understood).toBe(true);
-      await userEvent.click(chip(question));
+      await pick(question);
       expect(router.state.location.search).toBe('');
       await within(answer()).findByText(expected.text);
       expect(within(answer()).getByText(lookingFor(expected.interpretedAs))).toBeInTheDocument();
-      expect(screen.getByRole('searchbox', { name: 'Your question' })).toHaveValue(question);
+      // The question stays in the chat; the box is ready for the next one.
+      expect(screen.getByRole('searchbox', { name: 'Your question' })).toHaveValue('');
+      expect(screen.getAllByText(question).length).toBeGreaterThan(0);
 
       if (expected.kind === 'documents') {
         const links = within(within(answer()).getByRole('list', { name: 'Records found' })).getAllByRole('link');
@@ -107,20 +116,20 @@ describe('Ask', () => {
     expect(lipid).toHaveTextContent(/uploaded PDF/);
     expect(lipid).toHaveTextContent('Matched: test name');
 
-    await userEvent.click(chip('Prescriptions from the cardiologist'));
+    await pick('Prescriptions from the cardiologist');
     await waitFor(() => expect(within(answer()).getAllByRole('link').map((l) => l.getAttribute('href')))
       .toEqual([`/records/${D.raoLatest}`, `/records/${D.raoPrevious}`]));
     expect(within(answer()).getByText(/^Looking for: prescriptions from Dr\. Kavita Rao/)).toBeInTheDocument();
 
     // The HbA1c report has no date: it says so instead of inventing one.
-    await userEvent.click(chip('Last three HbA1c reports'));
+    await pick('Last three HbA1c reports');
     const hba1c = await within(answer()).findByRole('link', { name: /HbA1c report/ });
     expect(hba1c).toHaveAttribute('href', `/records/${D.hba1c}`);
     expect(hba1c).toHaveTextContent(/^HbA1c reportLab reportDate not known · Lakeside Diagnostics · PDF from email/);
 
     const expected6 = (await s.routine.list(IDS.ramesh)).filter((m) => m.status === 'taking');
     expect(expected6).toHaveLength(6);
-    await userEvent.click(chip('What medicines does he take?'));
+    await pick('What medicines does he take?');
     const meds = await within(answer()).findByRole('list', { name: 'Medicines taken' });
     expect(within(meds).getAllByRole('link')).toHaveLength(expected6.length);
   });
@@ -142,7 +151,8 @@ describe('Ask', () => {
     expect(within(answer()).getAllByRole('button').map((b) => b.textContent)).toEqual(['latest lipid profile', 'prescriptions from the cardiologist']);
     await userEvent.click(within(answer()).getByRole('button', { name: 'latest lipid profile' }));
     expect(await within(answer()).findByRole('link', { name: /Lipid profile/ })).toBeInTheDocument();
-    expect(screen.getByRole('searchbox', { name: 'Your question' })).toHaveValue('Latest lipid profile');
+    expect(screen.getByRole('searchbox', { name: 'Your question' })).toHaveValue('');
+    expect(screen.getByText('Latest lipid profile')).toBeInTheDocument();
     expect(router.state.location.search).toBe('');
   });
 
@@ -183,7 +193,21 @@ describe('Ask', () => {
     expect(none.documents).toEqual([]);
     expect(await within(answer()).findByText(none.text)).toBeInTheDocument();
     expect(within(answer()).queryAllByRole('link')).toHaveLength(0);
-    expect(within(examplesList()).getByRole('button', { name: 'What medicines does she take?' })).toBeInTheDocument();
+    // The conversation has started: the greeting and its examples step aside.
+    expect(screen.queryByRole('region', { name: 'Examples' })).toBeNull();
+  });
+
+  it('a person with no records yet gets examples the library can answer, and the way to add a record (20)', async () => {
+    const s = make();
+    const p = await s.profiles.create({ name: 'Meera Nair', relation: 'Myself', birthYear: null, caregiverName: '', caregiverRelation: '', emergencyContact: null });
+    localStorage.setItem('cv.profileId', p.id);
+    await renderAsk(s);
+    await waitFor(() => expect(within(examplesList()).getAllByRole('button').map((b) => b.textContent)).toEqual(GENERAL_EXAMPLES));
+    expect(screen.getByText(/even before adding the first record/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Add the first record/ })).toHaveAttribute('href', '/records/add');
+    await userEvent.click(chip('What is HbA1c?'));
+    expect((await within(answer()).findAllByText(/HbA1c/)).length).toBeGreaterThan(0);
+    expect(screen.getByText('General information')).toBeInTheDocument();
   });
 
   it('example wording follows the profile', () => {
@@ -227,7 +251,7 @@ describe('Ask: the assistant', () => {
     const spy = vi.spyOn(s.records, 'askAssistant');
     await renderAsk(s, q('How is Amlodipine taken?'));
     await userEvent.click(await screen.findByRole('button', { name: 'Search this device only' }));
-    await userEvent.click(chip('Latest lipid profile'));
+    await pick('Latest lipid profile');
     expect(spy).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Use AI' }));
     await userEvent.click(screen.getByRole('button', { name: 'Allow and ask' }));
@@ -243,7 +267,7 @@ describe('Ask: the assistant', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Turn off AI' }));
     await screen.findByRole('button', { name: 'Use AI' });
     expect((await s.settings.get()).assistantAllowed).toBe(false);
-    await userEvent.click(chip('What medicines does he take?'));
+    await pick('What medicines does he take?');
     await within(answer()).findByRole('list', { name: 'Medicines taken' });
     expect(spy).toHaveBeenCalledTimes(2);
   });
@@ -475,7 +499,7 @@ describe('Ask: emergencies and questions for the doctor, checked on this device 
     const later = vi.spyOn(Date, 'now').mockReturnValue(now + 61_000);
     await userEvent.clear(screen.getByRole('searchbox'));
     await userEvent.type(screen.getByRole('searchbox'), 'The whole bottle{Enter}');
-    await waitFor(() => expect(screen.getByRole('searchbox')).toHaveValue('The whole bottle'));
+    await waitFor(() => expect(screen.getAllByText('The whole bottle').length).toBeGreaterThan(0));
     expect(router.state.location.search).toBe('');
     await screen.findByRole('region', { name: 'Get an answer with AI?' });
     expect(alert()).toBeNull();
@@ -546,8 +570,9 @@ describe('Ask: which one did you mean?', () => {
     const choices = await screen.findByRole('list', { name: 'Choices' });
     expect(answer()).toHaveTextContent('“Sugar” can mean two different tests. Which one?');
     expect(within(choices).getAllByRole('button').map((b) => b.textContent)).toEqual(['Blood sugar (glucose)', 'HbA1c (average sugar over about 3 months)']);
-    expect(screen.getByText('None of these? Change the question above.')).toBeInTheDocument();
-    expect(screen.getByRole('searchbox', { name: 'Your question' })).toHaveValue('Latest sugar test');
+    expect(screen.getByText('None of these? Type a different question below.')).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'Your question' })).toHaveValue('');
+    expect(screen.getAllByText('Latest sugar test').length).toBeGreaterThan(0);
     expect(spy).not.toHaveBeenCalled();
 
     await userEvent.click(within(choices).getByRole('button', { name: /^HbA1c/ }));
@@ -716,7 +741,9 @@ describe('Ask: privacy of the question', () => {
     expect(screen.getByRole('searchbox')).toBeInTheDocument();
     await userEvent.click(within(help).getByRole('button', { name: /not happening now/ }));
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(await screen.findByRole('region', { name: 'Examples' })).toBeInTheDocument();
+    // The chat is back: the question, and the message box at the bottom.
+    expect(await screen.findByText('Dad has severe chest pain right now')).toBeInTheDocument();
+    expect(screen.getByRole('searchbox')).toBeInTheDocument();
   });
 
   it('emergency help stays when the conversation expires, without the question (M06)', async () => {

@@ -1,6 +1,7 @@
 // "What the cloud sees": exactly the masked text that goes to the server, before it goes. Shown
-// open with Send and Don't send until the family ticks "Don't show this again" for that
-// destination; after that it is sent straight away and the same text stays one tap away.
+// open the first time in a visit to Ask; after that, one line with Send and Don't send, and the
+// same text one tap away. "Don't show this again" sends straight away next time (previewPrefs.ts);
+// what was sent stays one tap away in the answer's Details.
 // Nothing is sent from here: the buttons only say what the family chose.
 import { Eye, Send } from 'lucide-react';
 import { useState } from 'react';
@@ -52,15 +53,41 @@ function Payload({ preview }: { preview: Preview }) {
   );
 }
 
-/** Before sending: the masked text, open, with Send and Don't send. */
-export function CloudPreview({ preview, destination, onSend, onCancel }: {
+const summaryOf = (preview: Preview) => (preview.to === 'records' ? `The masked question and ${plural(preview.records.length, 'record')}` : 'The masked question')
+  + (preview.history?.length ? `, with ${plural(preview.history.length, 'earlier turn')}` : '');
+
+/** Before sending: the masked text, open (or one line, when it was seen in full already), with Send and Don't send. */
+export function CloudPreview({ preview, destination, onSend, onCancel, compact = false }: {
   preview: Preview;
   /** "the private model on Modal", "Gemini". */
   destination: string;
   onSend: (dontShowAgain: boolean) => void;
   onCancel: () => void;
+  /** Seen in full earlier in this visit: one line, with the same text one tap away. */
+  compact?: boolean;
 }) {
   const [dontShow, setDontShow] = useState(false);
+  if (compact) {
+    return (
+      <section aria-labelledby="cloud-preview-title" className="mt-3 rounded-panel border border-teal/40 bg-teal-tint/40 px-4 py-3">
+        <h3 id="cloud-preview-title" className="sr-only">What the cloud sees</h3>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="flex items-center gap-2 text-ink">
+            <Eye aria-hidden className="size-5 shrink-0 text-teal-ink" />
+            Send the masked question to {destination}?
+          </p>
+          <div className="flex gap-2">
+            <Button size="sm" icon={<Send aria-hidden className="size-4" />} onClick={() => onSend(false)}>Send</Button>
+            <Button size="sm" variant="secondary" onClick={onCancel}>Don’t send</Button>
+          </div>
+        </div>
+        <details className="group mt-1">
+          <summary className="min-h-11 cursor-pointer py-2 text-secondary font-semibold text-teal-ink">See exactly what is sent: {summaryOf(preview).toLowerCase()}</summary>
+          <Payload preview={preview} />
+        </details>
+      </section>
+    );
+  }
   return (
     <section aria-labelledby="cloud-preview-title" className="mt-3 rounded-panel border border-teal/40 bg-teal-tint/40 p-4">
       <h3 id="cloud-preview-title" className="flex items-center gap-2 font-semibold text-teal-ink">
@@ -69,10 +96,7 @@ export function CloudPreview({ preview, destination, onSend, onCancel }: {
       </h3>
       <p className="mt-1 text-ink-2">Nothing has been sent yet. This is exactly what will go to {destination}, with names, places and numbers already masked.</p>
       <details open className="group mt-2">
-        <summary className="min-h-11 cursor-pointer py-2 font-semibold text-teal-ink">
-          {(preview.to === 'records' ? `The masked question and ${plural(preview.records.length, 'record')}` : 'The masked question')
-            + (preview.history?.length ? `, with ${plural(preview.history.length, 'earlier turn')}` : '')}
-        </summary>
+        <summary className="min-h-11 cursor-pointer py-2 font-semibold text-teal-ink">{summaryOf(preview)}</summary>
         <Payload preview={preview} />
       </details>
       <Checkbox className="mt-2" label="Don’t show this again" description="Send straight away next time. What was sent stays one tap away under the answer." checked={dontShow} onChange={(e) => setDontShow(e.target.checked)} />

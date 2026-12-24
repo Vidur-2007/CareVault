@@ -3,11 +3,13 @@
 //    (nothing is sent) or by the server's private model with the records masked;
 //  - GeneralAssistant: a general health question, with only the masked question sent to Gemini.
 // Before anything is sent, the family sees exactly what goes ("what the cloud sees") and presses
-// Send, until they tick "Don't show this again". Each step shows live in "How this answer was found",
-// with its time. One call per question: nothing is sent twice when other data changes.
+// Send, until they tick "Don't show this again". The answer itself leads, with one label for what
+// kind of answer it is, its sources and one line for where it was made; what was sent and each step
+// ("How this answer was found", with its time) are in the answer's Details. One call per question:
+// nothing is sent twice when other data changes.
 // When the model's own safety check (triage) flags the question, its answer is not shown: the
 // emergency panel or the question for the doctor is, as for the device's own checks.
-import { AlertTriangle, ChevronRight, FileText, Sparkles } from 'lucide-react';
+import { AlertTriangle, ChevronRight, FileText } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -28,6 +30,7 @@ import { statusPill } from '../passport/passportText';
 import { LabValues, LibraryCards, resultLink } from './AnswerParts';
 import { DoctorHandoff, EmergencyPanel } from './AskSafetyPanels';
 import { ASSISTANT_SENDING, ASSISTANT_SLOW_MS, ASSISTANT_STARTING, ASSISTANT_WAITING, elapsedText, GENERAL_SENDING, sourceLink } from './askText';
+import { AnswerDetails, AnswerTag, PrivacyLine, Typing } from './ChatParts';
 import { CloudPreview, CloudSent } from './CloudPreview';
 import { HowFound } from './HowFound';
 import { previewSkipped, skipPreview, type PreviewTo } from './previewPrefs';
@@ -219,6 +222,10 @@ function useTriagePanel(triage: ModelTriage | undefined, profileId: string, ques
 interface FollowUps {
   history?: readonly ConversationTurn[];
   onAnswered?: (answer: string) => void;
+  /** The full preview was seen earlier in this visit: it is shown as one line. */
+  previewSeen?: boolean;
+  /** Told when the family sends from a preview, so the next one can be one line. */
+  onPreviewSent?: () => void;
 }
 
 /** Reports the words shown for this question once, when there are any (not when withheld or flagged). */
@@ -235,7 +242,7 @@ function useReportAnswer(text: string | undefined, onAnswered: FollowUps['onAnsw
 
 type AssistantState = { status: 'loading' } | { status: 'done'; answer: AssistantAnswer } | { status: 'error'; error: ServiceError };
 
-export function RecordsAssistant({ profileId, question, decision, serverModel, localModel, localProgress, guardMs, lookup, hasResults, onBusy, children, history, onAnswered }: FollowUps & {
+export function RecordsAssistant({ profileId, question, decision, serverModel, localModel, localProgress, guardMs, lookup, hasResults, onBusy, children, history, onAnswered, previewSeen = false, onPreviewSent }: FollowUps & {
   profileId: string;
   question: string;
   decision: RouteDecision;
@@ -253,6 +260,8 @@ export function RecordsAssistant({ profileId, question, decision, serverModel, l
 }) {
   const services = useServices();
   const { run: whileSending } = useCloudNotice();
+  const { profile } = useProfile();
+  const firstName = profile?.name.split(' ')[0] ?? '';
   const routine = useServiceQuery((s) => s.routine.list(profileId), [profileId]);
   const onDevice = decision.route === 'device-model';
   const run = useRoutedRun<AssistantAnswer>({
@@ -290,61 +299,69 @@ export function RecordsAssistant({ profileId, question, decision, serverModel, l
   const flagged = useTriagePanel(answer?.triage, profileId, question);
   useReportAnswer(answer && !flagged ? answer.text : undefined, onAnswered);
 
+  const send = (dontShowAgain: boolean) => {
+    run.sendNow(dontShowAgain);
+    onPreviewSent?.();
+  };
+  // The search on this device, behind Details unless it is the answer (the AI failed, or was not asked).
+  const deviceResults = !lookup && !useDevice && !cancelled && !failed;
+  const privacy = onDevice ? 'Answered on this device. Nothing was sent.'
+    : cancelled ? 'Not sent. Searched on this device.'
+    : preview && (phase.step === 'done' || sending) ? `Sent masked to ${destination}.`
+    : null;
+
   return (
-    <>
-      <section aria-labelledby="assistant-title" aria-live="polite" aria-busy={sending && !lookup} className="rounded-card rounded-tl-sm border border-line bg-surface p-5 shadow-card md:p-6">
-        <h2 id="assistant-title" className="flex items-center gap-2 font-semibold text-teal-ink">
-          <Sparkles aria-hidden className="size-5" />
-          Assistant
-        </h2>
-        <p className="mt-1 text-secondary text-ink-3">{onDevice ? 'On this device: nothing is sent' : `Masked records, to ${destination}`}</p>
-        {phase.step === 'preparing' && <p className="mt-2 text-ink-2">Preparing what would be sent…</p>}
-        {phase.step === 'preview' && <CloudPreview preview={phase.preview} destination={destination} onSend={run.sendNow} onCancel={run.cancel} />}
-        {cancelled && (
+    <section aria-labelledby="assistant-title" aria-live="polite" aria-busy={sending && !lookup} className="rounded-card rounded-tl-sm border border-line bg-surface p-5 shadow-card md:p-6">
+      <h2 id="assistant-title" className="sr-only">Assistant</h2>
+      <AnswerTag kind="records" firstName={firstName} />
+      {phase.step === 'preparing' && <p className="mt-2 text-ink-2">Preparing what would be sent…</p>}
+      {phase.step === 'preview' && <CloudPreview compact={previewSeen} preview={phase.preview} destination={destination} onSend={send} onCancel={run.cancel} />}
+      {cancelled && (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-ink-2">Not sent. Here is what the search on this device found.</p>
+          <Button size="sm" variant="secondary" onClick={run.review}>Review and send</Button>
+        </div>
+      )}
+      {shown && (flagged ? flagged : lookup && !empty ? (
+        <RecordReply lookup={lookup} state={state} />
+      ) : useDevice ? (
+        <div className="mt-3">{children}</div>
+      ) : sending ? (
+        <Typing label={onDevice ? (localProgress ? `${localProgress}. Your question is kept.` : 'Answering on this device…') : 'Looking through the records…'} />
+      ) : failed ? (
+        empty ? (
+          <p className="mt-2">There are no records to answer from yet. <Link className="font-semibold text-teal underline" to="/records/add">Add a record</Link></p>
+        ) : (
           <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-ink-2">Not sent. Here is what the search on this device found.</p>
-            <Button size="sm" variant="secondary" onClick={run.review}>Review and send</Button>
-          </div>
-        )}
-        {shown && (flagged ? flagged : lookup && !empty ? (
-          <RecordReply lookup={lookup} state={state} />
-        ) : useDevice ? (
-          <div className="mt-3">{children}</div>
-        ) : sending ? (
-          <p className="mt-2 text-ink-2">{onDevice ? (localProgress ? `${localProgress}. Your question is kept.` : 'Answering on this device…') : 'Looking through the records…'}</p>
-        ) : failed ? (
-          empty ? (
-            <p className="mt-2">There are no records to answer from yet. <Link className="font-semibold text-teal underline" to="/records/add">Add a record</Link></p>
-          ) : (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-ink-2">{onDevice ? 'The model on this device couldn’t answer. You can try again or search this device.' : 'I couldn’t reach the AI service. You can try again or search this device.'}</p>
-              {retry}
-            </div>
-          )
-        ) : answer ? (
-          <AssistantReply answer={answer} medicines={routine.data ?? []} />
-        ) : null)}
-        {cancelled && <div className="mt-3">{children}</div>}
-        {sending && !onDevice && <Waiting elapsed={run.elapsed} model={serverModel} />}
-        {useDevice && failed && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-secondary text-ink-3">
-            <span>From this device · AI couldn’t reply</span>
+            <p className="text-ink-2">{onDevice ? 'The model on this device couldn’t answer. You can try again or search this device.' : 'I couldn’t reach the AI service. You can try again or search this device.'}</p>
             {retry}
           </div>
-        )}
+        )
+      ) : answer ? (
+        <AssistantReply answer={answer} />
+      ) : null)}
+      {cancelled && <div className="mt-3">{children}</div>}
+      {sending && !onDevice && <Waiting elapsed={run.elapsed} model={serverModel} />}
+      {useDevice && failed && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-secondary text-ink-3">
+          <span>From this device · AI couldn’t reply</span>
+          {retry}
+        </div>
+      )}
+      {privacy && <PrivacyLine sent={!onDevice && !cancelled}>{privacy}</PrivacyLine>}
+      <AnswerDetails>
+        {answer && !flagged && answer.quotes.length > 0 && <Quotes answer={answer} medicines={routine.data ?? []} />}
         {preview && (phase.step === 'done' || phase.step === 'sending' || failed) && <CloudSent preview={preview} destination={destination} />}
-        <div className="mt-4"><HowFound steps={liveSteps(trace)} /></div>
-      </section>
-      {!lookup && !useDevice && !cancelled && (failed ? children : (
-        <details className="group">
-          <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 font-semibold text-teal-ink">
-            <ChevronRight aria-hidden className="size-5 group-open:rotate-90" />
-            View search results from this device
-          </summary>
-          {children}
-        </details>
-      ))}
-    </>
+        <HowFound defaultOpen steps={liveSteps(trace)} />
+        {deviceResults && (
+          <div>
+            <p className="text-secondary font-semibold text-ink-3">What the search on this device found</p>
+            {children}
+          </div>
+        )}
+      </AnswerDetails>
+      {!lookup && failed && !useDevice && children}
+    </section>
   );
 }
 
@@ -401,51 +418,27 @@ const HELD_BACK: Partial<Record<CheckReason, string>> = {
   judgement: 'The model’s words read like a diagnosis or a judgement, so they are not shown. Here is what the records say.',
 };
 
-function AssistantReply({ answer: a, medicines }: { answer: AssistantAnswer; medicines: RoutineMedicine[] }) {
+function AssistantReply({ answer: a }: { answer: AssistantAnswer }) {
   const device = a.answeredBy?.where === 'device' ? a.answeredBy : null;
   return (
-    <div className="mt-2 flex flex-col gap-4">
+    <div className="mt-3 flex flex-col gap-3">
+      {a.triage?.urgent ? (
+        <p className="text-ink-2">The assistant flagged this as a possible emergency, so its words are not shown. Here is what the records say.</p>
+      ) : device?.check === 'not_found' ? (
+        <p className="text-ink-2">The on-device model could not find this in the records. The records don&rsquo;t say this clearly: check the records it used, or ask the doctor.</p>
+      ) : a.withheld ? (
+        <p className="text-ink-2">{HELD_BACK[a.checked?.reason ?? 'advice'] ?? HELD_BACK.advice}</p>
+      ) : a.checked && !a.checked.ok ? (
+        <p className="text-ink-2">The records don&rsquo;t say this clearly, so the model&rsquo;s words are not shown. Check the records it used, or ask the doctor.</p>
+      ) : a.text ? (
+        <p className="whitespace-pre-line text-[length:calc(18px*var(--text-scale))] leading-relaxed text-ink">{a.text}</p>
+      ) : null}
       {device && (
         <p className="rounded-panel bg-amber-tint px-3 py-2 text-secondary text-amber-ink">
           {device.check === 'records_do_not_say'
             ? 'Checked by the search on this device: no record mentions it. The model was not asked.'
-            : 'Answered by the small model on this device — check the records below.'}
+            : 'Answered by the small model on this device: check the records it used.'}
         </p>
-      )}
-      {a.triage?.urgent ? (
-        <p className="text-ink-2">The assistant flagged this as a possible emergency, so its words are not shown. Here is what the records say.</p>
-      ) : device?.check === 'not_found' ? (
-        <p className="text-ink-2">The on-device model could not find this in the records. The records don&rsquo;t say this clearly: check the records below, or ask the doctor.</p>
-      ) : a.withheld ? (
-        <p className="text-ink-2">{HELD_BACK[a.checked?.reason ?? 'advice'] ?? HELD_BACK.advice}</p>
-      ) : a.checked && !a.checked.ok ? (
-        <p className="text-ink-2">The records don&rsquo;t say this clearly, so the model&rsquo;s words are not shown. Check the records below, or ask the doctor.</p>
-      ) : a.text ? (
-        <p className="whitespace-pre-line text-[length:calc(18px*var(--text-scale))] leading-relaxed text-ink">{a.text}</p>
-      ) : null}
-
-      {a.quotes.length > 0 && (
-        <ul aria-label="What the prescriptions say" className="flex flex-col divide-y divide-line border-y border-line">
-          {a.quotes.map((q) => {
-            const medicine = medicines.find((m) => m.id === q.medicineId);
-            return (
-              <li key={`${q.medicineId ?? q.productName}:${q.documentId ?? ''}`} className="py-3">
-                <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
-                  {q.medicineId ? <Link to={`/passport/medicines/${q.medicineId}`} className="underline-offset-4 hover:underline">{q.productName}</Link> : q.productName}
-                  {medicine && (medicine.status !== 'taking' || medicine.legacyReviewPending) && <Pill spec={statusPill(medicine)} />}
-                </p>
-                {q.instruction && <p className="text-ink">&ldquo;{q.instruction}&rdquo;</p>}
-                <p className="text-secondary text-ink-3">
-                  {q.documentId ? (
-                    <Link to={`/records/${q.documentId}`} className="font-semibold text-teal underline underline-offset-4 hover:text-teal-ink">
-                      {[q.prescriberName, q.documentDate ? formatDate(q.documentDate) : null].filter(Boolean).join(' · ') || q.documentTitle || 'The prescription'}
-                    </Link>
-                  ) : 'As reported, no prescription added'}
-                </p>
-              </li>
-            );
-          })}
-        </ul>
       )}
 
       {a.duplicates.length > 0 && (
@@ -459,33 +452,56 @@ function AssistantReply({ answer: a, medicines }: { answer: AssistantAnswer; med
         </ul>
       )}
 
+      {/* The sources: each record the answer used, one line each. */}
       {a.documents.length > 0 && (
-        <ul aria-label="Records used" className="flex flex-col gap-2">
+        <ul aria-label="Records used" className="flex flex-col gap-1">
           {a.documents.map((d) => (
             <li key={d.documentId}>
-              <Link to={`/records/${d.documentId}`} className={resultLink}>
-                <span className="flex min-w-0 items-start gap-3">
-                  <FileText aria-hidden className="mt-0.5 size-5 shrink-0 text-ink-3" />
-                  <span className="min-w-0">
-                    <span className="block font-semibold text-ink">{d.title}</span>
-                    <span className="block text-secondary text-ink-2">{d.clinicalDate ? formatDate(d.clinicalDate) : 'Date not known'}</span>
-                  </span>
-                </span>
-                <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
+              <Link to={`/records/${d.documentId}`} className="inline-flex min-h-11 items-center gap-2 font-semibold text-teal-ink underline-offset-4 hover:underline">
+                <FileText aria-hidden className="size-4 shrink-0" />
+                <span>{d.title} · {d.clinicalDate ? formatDate(d.clinicalDate) : 'Date not known'}</span>
+                <ChevronRight aria-hidden className="size-4 shrink-0" />
               </Link>
             </li>
           ))}
         </ul>
       )}
 
-      <p className="font-semibold text-ink">{a.closing}</p>
+      {a.closing && <p className="text-secondary text-ink-2">{a.closing}</p>}
     </div>
+  );
+}
+
+/** What each prescription says, word for word, with the prescription it is from. */
+function Quotes({ answer: a, medicines }: { answer: AssistantAnswer; medicines: RoutineMedicine[] }) {
+  return (
+    <ul aria-label="What the prescriptions say" className="flex flex-col divide-y divide-line border-y border-line">
+      {a.quotes.map((q) => {
+        const medicine = medicines.find((m) => m.id === q.medicineId);
+        return (
+          <li key={`${q.medicineId ?? q.productName}:${q.documentId ?? ''}`} className="py-3">
+            <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
+              {q.medicineId ? <Link to={`/passport/medicines/${q.medicineId}`} className="underline-offset-4 hover:underline">{q.productName}</Link> : q.productName}
+              {medicine && (medicine.status !== 'taking' || medicine.legacyReviewPending) && <Pill spec={statusPill(medicine)} />}
+            </p>
+            {q.instruction && <p className="text-ink">&ldquo;{q.instruction}&rdquo;</p>}
+            <p className="text-secondary text-ink-3">
+              {q.documentId ? (
+                <Link to={`/records/${q.documentId}`} className="font-semibold text-teal underline underline-offset-4 hover:text-teal-ink">
+                  {[q.prescriberName, q.documentDate ? formatDate(q.documentDate) : null].filter(Boolean).join(' · ') || q.documentTitle || 'The prescription'}
+                </Link>
+              ) : 'As reported, no prescription added'}
+            </p>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
 // ---------- a general health question ----------
 
-export function GeneralAssistant({ profileId, question, decision, guardMs, library, onBusy, fallback, history, onAnswered }: FollowUps & {
+export function GeneralAssistant({ profileId, question, decision, guardMs, library, onBusy, fallback, history, onAnswered, previewSeen = false, onPreviewSent }: FollowUps & {
   profileId: string;
   question: string;
   decision: RouteDecision;
@@ -519,16 +535,21 @@ export function GeneralAssistant({ profileId, question, decision, guardMs, libra
   const flagged = useTriagePanel(answer?.triage, profileId, question);
   useReportAnswer(answer && !flagged ? answer.text : undefined, onAnswered);
 
+  const send = (dontShowAgain: boolean) => {
+    run.sendNow(dontShowAgain);
+    onPreviewSent?.();
+  };
+  const privacy = cancelled ? 'Not sent. No records used.'
+    : preview && (phase.step === 'done' || sending) ? 'No records used. Only the masked question went to Gemini.'
+    : null;
+
   return (
     <section aria-labelledby="general-title" aria-live="polite" aria-busy={sending} className="rounded-card rounded-tl-sm border border-line bg-surface p-5 shadow-card md:p-6">
-      <h2 id="general-title" className="flex items-center gap-2 font-semibold text-teal-ink">
-        <Sparkles aria-hidden className="size-5" />
-        General answer
-      </h2>
-      <p className="mt-1 text-secondary text-ink-3">{preview?.history?.length ? 'Only the masked question and earlier general questions, to Gemini. No records.' : 'Only the masked question, to Gemini. No records.'}</p>
+      <h2 id="general-title" className="sr-only">General answer</h2>
+      <AnswerTag kind="general" firstName="" />
       {phase.step === 'preparing' && <p className="mt-2 text-ink-2">Preparing what would be sent…</p>}
-      {phase.step === 'preview' && <CloudPreview preview={phase.preview} destination="Gemini" onSend={run.sendNow} onCancel={run.cancel} />}
-      {sending && <p className="mt-2 text-ink-2">Asking Gemini…</p>}
+      {phase.step === 'preview' && <CloudPreview compact={previewSeen} preview={phase.preview} destination="Gemini" onSend={send} onCancel={run.cancel} />}
+      {sending && <Typing label="Asking Gemini…" />}
       {sending && <Waiting elapsed={run.elapsed} model="gemini" />}
       {answer && (flagged ?? <GeneralReply answer={answer} library={cards.length > 0} />)}
       {answer && !flagged && cards.length > 0 && <div className="mt-4"><LibraryCards cards={cards} separate /></div>}
@@ -541,8 +562,11 @@ export function GeneralAssistant({ profileId, question, decision, guardMs, libra
           {fallback}
         </div>
       )}
-      {preview && (phase.step === 'done' || sending || failed) && <CloudSent preview={preview} destination="Gemini" />}
-      <div className="mt-4"><HowFound steps={liveSteps(trace)} /></div>
+      {privacy && <PrivacyLine sent={!cancelled}>{privacy}</PrivacyLine>}
+      <AnswerDetails>
+        {preview && (phase.step === 'done' || sending || failed) && <CloudSent preview={preview} destination="Gemini" />}
+        <HowFound defaultOpen steps={liveSteps(trace)} />
+      </AnswerDetails>
     </section>
   );
 }

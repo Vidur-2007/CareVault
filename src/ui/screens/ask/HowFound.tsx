@@ -1,5 +1,5 @@
-// "How this answer was found": the steps that ran for one answer (contract/agentTrace.ts), open by
-// default and live: a step still running shows as such, and each shows its time when known.
+// "How this answer was found": the steps that ran for one answer (contract/agentTrace.ts), closed
+// until asked for (open inside an answer's Details, which is closed itself) and live: a step still running shows as such, and each shows its time when known.
 // Labels and counts only; nothing in it is sent or stored.
 import { Ban, Check, ChevronRight, CircleAlert, Hourglass, LoaderCircle, Minus, Wrench } from 'lucide-react';
 import { useState } from 'react';
@@ -19,9 +19,9 @@ const STATUS = {
   waiting: { icon: Hourglass, label: 'Waiting for you', tone: 'text-amber-ink' },
 } as const;
 
-export function HowFound({ steps }: { steps: (TraceStep | LiveStep)[] }) {
-  // Open from the start; the family can close it, and it stays closed for this answer.
-  const [open, setOpen] = useState(true);
+export function HowFound({ steps, defaultOpen = false }: { steps: (TraceStep | LiveStep)[]; defaultOpen?: boolean }) {
+  // Closed from the start unless it sits in Details; the family's choice stays for this answer.
+  const [open, setOpen] = useState(defaultOpen);
   const running = steps.some((s) => 'status' in s && s.status !== 'done');
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="group rounded-panel border border-line px-4 py-1">
