@@ -225,7 +225,7 @@ function TodayCard({ today, current, loading, error, onRetry }: { today: ISODate
           Today&apos;s medicines
         </h2>
         {!loading && !error && current.length > 0 && (
-          <ReadAloudButton label="Read aloud" lines={() => scheduleSpeech("Today's medicines.", { slots, asNeeded, unset })} />
+          <ReadAloudButton label="Read aloud" lines={() => scheduleSpeech("Today's medicines.", { slots, asNeeded, unset }, undefined, { suggested: true })} />
         )}
       </div>
       <div className="divide-y divide-line px-5 md:px-6">

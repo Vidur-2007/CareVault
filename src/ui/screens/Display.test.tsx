@@ -61,7 +61,9 @@ describe('display', () => {
     await userEvent.click(button);
     expect(said[0].text).toBe("Today's medicines.");
     expect(said.map((u) => u.text)).toContain('After breakfast.');
-    expect(said.some((u) => u.text.startsWith('Metformin 500 mg'))).toBe(true);
+    expect(said.map((u) => u.text)).toContain('Metformin 500 mg, 1 tablet.');
+    // As on screen, a time that was only suggested is read as one.
+    expect(said.map((u) => u.text)).toContain('Dolo 650, 1 tablet, suggested time.');
     await userEvent.click(screen.getByRole('button', { name: 'Stop reading' }));
     expect(synth.cancel).toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Read aloud' })).toBeInTheDocument();
@@ -76,6 +78,8 @@ describe('display', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Read aloud' }));
     expect(said[0].text).toBe('Today.');
     expect(said.map((u) => u.text)).toContain('Metformin 500 mg, 1 tablet, skipped.');
+    // A time that was only suggested is read as one.
+    expect(said.map((u) => u.text)).toContain('Dolo 650, 1 tablet, suggested time, not logged yet.');
     expect(said.some((u) => u.text.endsWith('not logged yet.'))).toBe(true);
     said[said.length - 1].onend?.(new Event('end') as SpeechSynthesisEvent);
     expect(await screen.findByRole('button', { name: 'Read aloud' })).toBeInTheDocument();

@@ -5,6 +5,7 @@ import { createMemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IDS, SAMPLE_TODAY } from '../../contract/fixtures/sampleCase';
 import type { CareVaultServices } from '../../contract/services';
+import { ServiceError } from '../../contract/types';
 import { App } from '../app/App';
 import { routes } from '../app/routes';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
@@ -43,6 +44,86 @@ describe('doses', () => {
     await waitFor(() => expect(within(metformin).getByRole('button', { name: 'Taken' })).toHaveAttribute('aria-pressed', 'false'));
     expect(await s.doses.list(IDS.ramesh, SAMPLE_TODAY, SAMPLE_TODAY)).toEqual([]);
     expect(await s.routine.list(IDS.ramesh)).toEqual(before);
+  });
+
+  it('a suggested time keeps its label before and after logging and after a reload, with the shared ingredient said first', async () => {
+    const s = make();
+    const router = createMemoryRouter(routes, { initialEntries: ['/doses'] });
+    const { unmount } = render(<App services={s} router={router} />);
+    const crocin = await screen.findByRole('group', { name: 'Crocin Advance 500, after breakfast, suggested time' });
+    const row = crocin.closest('li')!;
+    expect(within(row).getByText('Suggested time')).toBeInTheDocument();
+    // Metformin's time is confirmed, so it carries no label.
+    const metformin = screen.getByRole('group', { name: 'Metformin 500 mg, after breakfast' });
+    expect(within(metformin.closest('li')!).queryByText('Suggested time')).toBeNull();
+
+    // The shared-ingredient notice comes before the first time of the day.
+    const notice = screen.getByRole('group', { name: 'Shared ingredient' });
+    expect(notice).toHaveTextContent('Dolo 650 and Crocin Advance 500 contain paracetamol.');
+    const firstSlot = screen.getAllByRole('heading', { level: 3 }).find((h) => h.textContent === 'After breakfast')!;
+    expect(notice.compareDocumentPosition(firstSlot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await userEvent.click(within(crocin).getByRole('button', { name: 'Taken' }));
+    const taken = () => within(screen.getByRole('group', { name: 'Crocin Advance 500, after breakfast, suggested time' })).getByRole('button', { name: 'Taken' });
+    await waitFor(() => expect(taken()).toHaveAttribute('aria-pressed', 'true'));
+    // Marked with a check as well as its words; the others have no check.
+    expect(taken().querySelector('svg')).not.toBeNull();
+    expect(within(crocin).getByRole('button', { name: 'Skipped' }).querySelector('svg')).toBeNull();
+    expect(within(row).getByText('Suggested time')).toBeInTheDocument();
+
+    unmount();
+    renderAt('/doses', s);
+    const again = await screen.findByRole('group', { name: 'Crocin Advance 500, after breakfast, suggested time' });
+    expect(within(again).getByRole('button', { name: 'Taken' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(again.closest('li')!).getByText('Suggested time')).toBeInTheDocument();
+  });
+
+  it('when the shared ingredients cannot be checked it says so, offers a retry, and doses still log', async () => {
+    const s = make();
+    let failing = true;
+    const totals = s.routine.ingredientTotals;
+    const services: CareVaultServices = {
+      ...s,
+      routine: { ...s.routine, ingredientTotals: async (id) => { if (failing) throw new ServiceError('network', 'Offline'); return totals(id); } },
+    };
+    renderAt('/doses', services);
+    const metformin = await screen.findByRole('group', { name: 'Metformin 500 mg, after breakfast' });
+    const warning = await screen.findByRole('alert');
+    expect(warning).toHaveTextContent('Shared ingredients could not be checked.');
+    expect(screen.queryByRole('group', { name: 'Shared ingredient' })).toBeNull();
+    const firstSlot = screen.getAllByRole('heading', { level: 3 }).find((h) => h.textContent === 'After breakfast')!;
+    expect(warning.compareDocumentPosition(firstSlot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await userEvent.click(within(metformin).getByRole('button', { name: 'Taken' }));
+    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Metformin 500 mg, after breakfast' })).getByRole('button', { name: 'Taken' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(await s.doses.list(IDS.ramesh, SAMPLE_TODAY, SAMPLE_TODAY)).toEqual([expect.objectContaining({ medicineId: M.metformin500, status: 'taken' })]);
+
+    failing = false;
+    await userEvent.click(within(warning).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('group', { name: 'Shared ingredient' })).toHaveTextContent('Dolo 650 and Crocin Advance 500 contain paracetamol.');
+    expect(screen.queryByText('Shared ingredients could not be checked.')).toBeNull();
+  });
+
+  it('a second tap clears the mark and says so in that row; logging again takes the note away', async () => {
+    const s = make();
+    renderAt('/doses', s);
+    const group = () => screen.getByRole('group', { name: 'Dolo 650, after breakfast, suggested time' });
+    await screen.findByRole('group', { name: 'Dolo 650, after breakfast, suggested time' });
+    await userEvent.click(within(group()).getByRole('button', { name: 'Taken late' }));
+    await waitFor(() => expect(within(group()).getByRole('button', { name: 'Taken late' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(screen.queryByText(/Log removed/)).toBeNull();
+
+    await userEvent.click(within(group()).getByRole('button', { name: 'Taken late' }));
+    const note = await within(group().closest('li')!).findByRole('status');
+    expect(note).toHaveTextContent('Log removed for Dolo 650 after breakfast.');
+    expect(within(group()).getByRole('button', { name: 'Taken late' })).toHaveAttribute('aria-pressed', 'false');
+    expect(await s.doses.list(IDS.ramesh, SAMPLE_TODAY, SAMPLE_TODAY)).toEqual([]);
+    // Only that row says so.
+    expect(screen.getAllByText(/Log removed/)).toHaveLength(1);
+
+    await userEvent.click(within(group()).getByRole('button', { name: 'Skipped' }));
+    await waitFor(() => expect(within(group()).getByRole('button', { name: 'Skipped' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(screen.queryByText(/Log removed/)).toBeNull();
   });
 
   it('logs an earlier day, and the week summary counts what was logged', async () => {
