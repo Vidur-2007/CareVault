@@ -14,7 +14,9 @@
 # fails or runs out of credit. Gemini (GEMINI_*) answers general health questions only, with no
 # records. Cloud reading (handwritten prescriptions) stays off until CLOUD_READING=modal and the
 # READ_MODEL_* settings below point at deploy/modal/read_vision.py (DEPLOY.md, "Handwriting reader").
-# .github/workflows/keepalive.yml pings the site every 10 minutes so the free plan does not sleep.
+# Nothing keeps the service awake: it sleeps when idle and the first visit waits for it. Dose
+# reminders by push are sent by a scheduled function on Modal (deploy/modal/push_cron.py), which reads
+# Supabase directly, so they do not need this service awake. It also deletes expired share links.
 services:
   - type: web
     name: carevault
@@ -90,4 +92,8 @@ services:
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      # Dose reminders by push: the public VAPID key only (scripts/push-keys.ts writes it to .env).
+      # The private key stays in the Modal secret carevault-push. Empty: reminders only while open.
+      - key: VAPID_PUBLIC_KEY
         sync: false

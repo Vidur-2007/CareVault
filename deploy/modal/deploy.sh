@@ -3,6 +3,7 @@
 #   deploy/modal/deploy.sh web    the app and its server (CPU, scales to zero)
 #   deploy/modal/deploy.sh qwen   the open model for Ask (GPU, scales to zero)
 #   deploy/modal/deploy.sh read   the open vision model that reads handwritten prescriptions
+#   deploy/modal/deploy.sh push   the dose-reminder sender, once a minute (CPU, a few seconds each)
 #   deploy/modal/deploy.sh warm   wakes the model a few minutes before a demo
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -56,6 +57,22 @@ case "${1:-}" in
     echo "  READ_MODEL_NAME=carevault-read"
     echo "  CLOUD_READING=modal      (turns handwriting reading on; CLOUD_READING=off turns it off)"
     ;;
+  push)
+    # The dose-reminder sender, once a minute. Its secret is made from five lines of .env (Supabase
+    # and the VAPID keys from scripts/push-keys.ts); only those lines are read, and nothing is printed.
+    env_value() { [ -f .env ] && grep -m1 "^$1=" .env | cut -d= -f2- | sed -e 's/^["'"'"']//' -e 's/["'"'"']$//'; }
+    for name in SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY VAPID_SUBJECT; do
+      [ -n "$(env_value "$name")" ] || { echo "Set $name in .env first (VAPID_*: npx tsx scripts/push-keys.ts mailto:you@example.org)."; exit 1; }
+    done
+    modal secret create --force carevault-push \
+      SUPABASE_URL="$(env_value SUPABASE_URL)" \
+      SUPABASE_SERVICE_ROLE_KEY="$(env_value SUPABASE_SERVICE_ROLE_KEY)" \
+      VAPID_PUBLIC_KEY="$(env_value VAPID_PUBLIC_KEY)" \
+      VAPID_PRIVATE_KEY="$(env_value VAPID_PRIVATE_KEY)" \
+      VAPID_SUBJECT="$(env_value VAPID_SUBJECT)" >/dev/null
+    modal deploy deploy/modal/push_cron.py
+    echo "The sender runs every minute. Set VAPID_PUBLIC_KEY on Render to the same public key."
+    ;;
   warm)
     # Only these two lines of .env are read: the rest of the file is not run as shell.
     env_value() { [ -f .env ] && grep -m1 "^$1=" .env | cut -d= -f2- | sed -e 's/^["'"'"']//' -e 's/["'"'"']$//'; }
@@ -66,7 +83,7 @@ case "${1:-}" in
     curl -sf -m 900 -H "Authorization: Bearer $ASK_MODEL_KEY" "$ASK_MODEL_URL/models" >/dev/null && echo "The model is awake."
     ;;
   *)
-    echo "Usage: $0 web|qwen|read|warm"
+    echo "Usage: $0 web|qwen|read|push|warm"
     exit 2
     ;;
 esac

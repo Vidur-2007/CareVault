@@ -49,8 +49,8 @@ export interface ShareStore {
   /** Deletes the rows that expired before this time. */
   prune?(before: string): Promise<void>;
   /**
-   * One cheap query, so the free Supabase project is not paused for inactivity. The keep-alive job
-   * calls it every ten minutes (through /api/health), so it also deletes expired rows now and then.
+   * One cheap query, for /api/health. It also deletes expired rows, at most every ten minutes. (The
+   * reminder sender, server/pushRun.ts, deletes them every minute and keeps Supabase active.)
    */
   ping(): Promise<boolean>;
 }

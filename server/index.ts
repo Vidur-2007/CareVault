@@ -10,6 +10,7 @@
 //   GET    /api/health       liveness, one cheap share-store query, and what AI this server offers
 //   POST   /api/ask/warm     start the open model if it is asleep (sends no records)
 //   POST   /api/ai-session   sign in with the AI access code (AI_ACCESS_CODE); DELETE signs out
+//   /api/push/*              dose reminders by Web Push: a device's subscription, time zone and times (push.ts)
 //   everything else          the built app from dist/; a page address gets index.html, a missing file 404
 import { randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
@@ -27,7 +28,10 @@ import { answererFromEnv, type AskProvider } from './askModel.ts';
 import { extractRoutes, geminiExtractorFromEnv, MIN_ACCESS_CODE, type Extractor } from './extract.ts';
 import { modalReaderFromEnv } from './readHandwriting.ts';
 import { createLocalShareStore, DEFAULT_LOCAL_SHARE_PATH } from './localShareStore.ts';
-import { createSupabaseShareStore, SHARES_PER_CALLER_PER_DAY, shareRoutes, supabaseClientFromEnv, tracksOpening, type ShareStore } from './share.ts';
+import { pushRoutes, senderRunning, type PushStore } from './push.ts';
+import { pushStoreFromEnv } from './pushRun.ts';
+import { validPublicKey } from './pushSend.ts';
+import { createSupabaseShareStore, envSetting, SHARES_PER_CALLER_PER_DAY, shareRoutes, supabaseClientFromEnv, tracksOpening, type ShareStore } from './share.ts';
 import {
   createMemoryUsageStore, createSupabaseUsageStore, createUsage, DAY, HOUR, MINUTE, usageSecretFromEnv, type AiBudget, type Usage,
 } from './usage.ts';
@@ -57,6 +61,12 @@ export interface AppOptions {
   /** AI for every visitor (AI_PUBLIC=true), with no code: the owner accepts the model's cost. */
   aiPublic?: boolean;
   shareStore: ShareStore | null;
+  /** Dose reminders by push: where devices are kept, and the VAPID public key. Either null: off. */
+  pushStore?: PushStore | null;
+  pushPublicKey?: string | null;
+  /** New reminder devices one caller may add per day, and everyone together. */
+  pushDevicesPerCallerPerDay?: number;
+  pushDevicesPerDay?: number;
   /** Shared secret provided by the authenticated gateway for hosted AI requests. */
   accessCode?: string | null;
   /** A code visitors type to use AI, for a site with no gateway in front. */
@@ -219,6 +229,8 @@ export function createApp(options: AppOptions): Hono {
   const sharesCaller = usage.limiter('share-caller-day', options.sharesPerCallerPerDay ?? SHARES_PER_CALLER_PER_DAY, DAY);
   const sharesAll = usage.limiter('share-day', options.sharesPerDay ?? 2000, DAY);
   const shareOpens = usage.limiter('share-open-hour', options.shareOpensPerHour ?? 120, HOUR);
+  const pushCaller = usage.limiter('push-caller-day', options.pushDevicesPerCallerPerDay ?? 10, DAY);
+  const pushAll = usage.limiter('push-day', options.pushDevicesPerDay ?? 1000, DAY);
   const access = {
     accessCode: options.accessCode ?? null,
     localAi: options.localAi === true && !options.trustedProxies,
@@ -281,6 +293,9 @@ export function createApp(options: AppOptions): Hono {
       aiSignedIn: signedIn(c, access),
       // Links that open only once, and the time a link was opened (server/schema.sql).
       shareOpenOnce: options.shareStore ? await tracksOpening(options.shareStore) : false,
+      // Dose reminders by push, while the app is closed (/api/push).
+      // Offered only while the sender on Modal is running: without it nothing would be sent.
+      push: Boolean(options.pushStore && options.pushPublicKey) && await senderRunning(options.pushStore!, now()),
     });
   });
 
@@ -362,6 +377,17 @@ export function createApp(options: AppOptions): Hono {
     openBudget: async (c) => {
       const result = await shareOpens.take(address(c));
       return result.ok ? null : result.retryAfter;
+    },
+  }));
+  app.route('/api/push', pushRoutes({
+    store: options.pushStore ?? null,
+    publicKey: options.pushPublicKey ?? null,
+    now,
+    newDeviceBudget: async (c) => {
+      const caller = await pushCaller.take(address(c));
+      if (!caller.ok) return caller.retryAfter;
+      const all = await pushAll.take('all');
+      return all.ok ? null : all.retryAfter;
     },
   }));
   app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
@@ -463,7 +489,11 @@ function start() {
   const limits = limitsFromEnv(process.env);
   // The limits' counts survive a restart in Supabase's usage_counts table (server/schema.sql).
   const usage = createUsage(supabase ? createSupabaseUsageStore(supabase) : createMemoryUsageStore(), { secret: usageSecretFromEnv(process.env) });
+  // Only the public key: the private one is the sender's, on Modal (pushRun.ts).
+  const pushPublicKey = validPublicKey(envSetting(process.env.VAPID_PUBLIC_KEY)) ? envSetting(process.env.VAPID_PUBLIC_KEY) : null;
+  const pushStore = pushPublicKey ? pushStoreFromEnv(process.env, supabase) : null;
   const app = createApp({
+    pushStore, pushPublicKey,
     extractor, cloudReader: cloudReader ?? undefined, warmReader: modal?.warm ?? null, extractTimeoutMs: modal?.timeoutMs,
     answerer, askProvider: provider, warmAsk, general, shareStore, ...limits, usage, askTimeoutMs, staticRoot: './dist',
   });
@@ -488,6 +518,7 @@ function start() {
     }
     if (!limits.trustedProxies) console.log('Limits count the address that connects here. Behind a proxy, set TRUSTED_PROXIES to the number of proxies (usually 1).');
     if (kind === 'local') console.log(`Sharing uses the local file store (${process.env.SHARE_STORE_PATH || DEFAULT_LOCAL_SHARE_PATH}): for this machine only.`);
+    console.log(pushStore ? 'Dose reminders by push are on; the sender runs on its own (server/pushRun.ts).' : 'Dose reminders by push are off: set VAPID_PUBLIC_KEY and Supabase (or SHARE_STORE=local).');
     if (!shareStore) console.log('Sharing is off: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY, or SHARE_STORE=local on your own machine.');
     console.log(usage.kind === 'supabase'
       ? 'AI and share limits are counted in Supabase (usage_counts), so they survive a restart.'

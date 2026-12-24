@@ -363,7 +363,7 @@ describe('share routes', () => {
     expect(await response.json()).toEqual({ error: 'This link does not exist, was revoked, or has expired.' });
     expect(db.rows).toHaveLength(0);
 
-    // The keep-alive job asks /api/health every ten minutes: that sweeps too, with no share request at all.
+    // A health check sweeps too, with no share request at all.
     const second = (await (await json('POST', '/api/share', share('2026-11-14T10:45:00.000Z'))).json()) as { id: string };
     await json('POST', '/api/share', share('2026-11-14T10:50:00.000Z'));
     setTime('2026-11-14T10:46:00.000Z');
@@ -543,13 +543,13 @@ describe('health, rate limit and unknown routes', () => {
     const { app, db } = setup();
     const response = await app.request('/api/health');
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true, shareStore: true, cloudReading: false, cloudReader: null, assistant: false, assistantModel: null, assistantBackup: false, general: false, aiSignIn: false, aiSignedIn: false, shareOpenOnce: true });
+    expect(await response.json()).toEqual({ ok: true, shareStore: true, cloudReading: false, cloudReader: null, assistant: false, assistantModel: null, assistantBackup: false, general: false, aiSignIn: false, aiSignedIn: false, shareOpenOnce: true, push: false });
     db.fail(true);
     const down = await app.request('/api/health');
     expect(down.status).toBe(200);
     expect(await down.json()).toMatchObject({ ok: true, shareStore: false });
     const bare = createApp({ extractor: async () => ({}), shareStore: null, accessCode: CODE, staticRoot: null });
-    expect(await (await bare.request('/api/health')).json()).toEqual({ ok: true, shareStore: false, cloudReading: true, cloudReader: 'gemini', assistant: false, assistantModel: null, assistantBackup: false, general: false, aiSignIn: false, aiSignedIn: false, shareOpenOnce: false });
+    expect(await (await bare.request('/api/health')).json()).toEqual({ ok: true, shareStore: false, cloudReading: true, cloudReader: 'gemini', assistant: false, assistantModel: null, assistantBackup: false, general: false, aiSignIn: false, aiSignedIn: false, shareOpenOnce: false, push: false });
     const noCode = createApp({ extractor: async () => ({}), shareStore: null, staticRoot: null });
     expect(await (await noCode.request('/api/health')).json()).toMatchObject({ cloudReading: false });
   });
