@@ -25,6 +25,13 @@ describe('the privacy page', () => {
     for (const s of PRIVACY_SECTIONS) for (const f of s.facts) expect(f.from.length, f.text).toBeGreaterThan(0);
   });
 
+  it('does not say the records have no copy anywhere, when backups and share links are copies', () => {
+    const device = PRIVACY_SECTIONS.find((s) => s.id === 'device')!.facts[0].text;
+    expect(device).not.toMatch(/no copy/i);
+    expect(device).toMatch(/backup file/);
+    expect(device).toMatch(/share link/);
+  });
+
   it('covers the device, Render, Modal, Hugging Face and deleting, and says what is not confirmed', async () => {
     renderAt('/privacy');
     expect(await screen.findByRole('heading', { level: 1, name: 'Privacy' })).toBeInTheDocument();

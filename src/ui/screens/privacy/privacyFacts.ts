@@ -20,7 +20,7 @@ export const PRIVACY_SECTIONS: readonly PrivacySection[] = [
     id: 'device',
     title: 'What stays on this device',
     facts: [
-      { text: 'Every person, record, photo, medicine and test result is kept in this browser’s own storage on this device. CareVault has no account and no copy of them anywhere else.', from: ['src/core/v2/db/schema.ts'] },
+      { text: 'Every person, record, photo, medicine and test result is kept in this browser’s own storage on this device. CareVault has no account. The only copies are the ones you make: a backup file, and the encrypted passport of a share link.', from: ['src/core/v2/db/schema.ts', 'src/core/v2/backup/backup.ts', 'src/core/v2/share/client.ts'] },
       { text: 'Home readings and handover notes are kept in this browser too, and are part of a backup.', from: ['src/ui/features/readings/readings.ts', 'src/ui/features/handoff/notes.ts', 'src/core/v2/backup/backup.ts'] },
       { text: 'Reading a photo on this device, the default, sends nothing anywhere.', from: ['src/ui/lib/readerText.ts'] },
       { text: 'A backup is a file made on this device and encrypted with your passphrase. It goes only where you save it.', from: ['src/core/v2/backup/backup.ts'] },
