@@ -1,4 +1,5 @@
-// Edit a record's details (UI spec 4.5). A date typed here becomes "Date set by you".
+// Edit a record's details (UI spec 4.5). A date typed here becomes "Date set by you". Opened to add
+// a missing date (from the Visit brief), it starts at the date.
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { DocumentRecord } from '../../../contract/types';
@@ -14,16 +15,16 @@ import type { DetailsErrors, DetailsValues } from './recordsText';
 const ORDER: (keyof DetailsValues)[] = ['kind', 'title', 'clinicalDate', 'prescriberId', 'facility', 'testNames', 'tags'];
 const fieldId = (key: keyof DetailsValues) => `record-${key}`;
 
-export function EditDetailsDialog({ doc, open, onClose }: { doc: DocumentRecord; open: boolean; onClose: () => void }) {
+export function EditDetailsDialog({ doc, open, atDate = false, onClose }: { doc: DocumentRecord; open: boolean; atDate?: boolean; onClose: () => void }) {
   return (
     <Dialog open={open} onClose={onClose} title="Edit the details" size="lg">
       {/* Remounted on each open, so the form starts from the saved record. */}
-      {open && <DetailsForm doc={doc} onDone={onClose} />}
+      {open && <DetailsForm doc={doc} atDate={atDate} onDone={onClose} />}
     </Dialog>
   );
 }
 
-function DetailsForm({ doc, onDone }: { doc: DocumentRecord; onDone: () => void }) {
+function DetailsForm({ doc, atDate, onDone }: { doc: DocumentRecord; atDate: boolean; onDone: () => void }) {
   const { prescribers, today } = useProfile();
   const [values, setValues] = useState<DetailsValues>(() => detailsFrom(doc));
   const [errors, setErrors] = useState<DetailsErrors>({});
@@ -61,6 +62,7 @@ function DetailsForm({ doc, onDone }: { doc: DocumentRecord; onDone: () => void 
         <Field id={fieldId('title')} label="Title" value={values.title} onChange={set('title')} error={errors.title} autoComplete="off" />
         <Field
           id={fieldId('clinicalDate')}
+          data-autofocus={atDate || undefined}
           type="date"
           label="Date on the document"
           hint="Leave it empty when the document shows no date."

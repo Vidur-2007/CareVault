@@ -1,6 +1,8 @@
 // Record detail, UI spec 4.5: the original with pages and zoom, the metadata (date source, patient
 // match, pages read), edit, star, file and delete, Check the values, and for prescriptions
 // "Review changes to the current medicine list", which reopens a skipped or put-off review.
+// "#results", "#date" and "#filing" in the address open it at that control; a record opened from the
+// Visit brief links back to the brief.
 import { ArrowLeft, CircleCheck, Pencil, Star, Trash2 } from 'lucide-react';
 import { holdsMedicines } from '../../contract/documentKinds';
 import { useEffect, useState } from 'react';
@@ -29,6 +31,7 @@ import { EditDetailsDialog } from './records/EditDetailsDialog';
 import { LabResultsSection } from './records/LabResultsSection';
 import { GlossaryList } from './GlossaryScreen';
 import { previousPrescription } from './insights/compare';
+import { cameFromBrief } from './passport/completeness';
 import { termsIn } from './insights/glossary';
 import { offeredRows } from './review/reviewText';
 
@@ -50,8 +53,9 @@ export function RecordDetailScreen() {
   const { profile, prescribers, today } = useProfile();
   const navigate = useNavigate();
   const toast = useToast();
-  const { hash } = useLocation();
-  const [editing, setEditing] = useState(false);
+  const { hash, state } = useLocation();
+  // "#date" (from the Visit brief) opens the details at the date once the record is shown.
+  const [editing, setEditing] = useState<false | 'details' | 'date'>(hash === '#date' ? 'date' : false);
   const [deleting, setDeleting] = useState(false);
 
   const doc = useServiceQuery((s) => s.documents.get(id), [id]);
@@ -76,16 +80,25 @@ export function RecordDetailScreen() {
   useEffect(() => {
     if (hasResults && hash === '#results') document.getElementById('results')?.scrollIntoView?.({ block: 'start' });
   }, [hasResults, hash]);
+  // "#filing" (from the Visit brief) opens at the way to add it, once its values are known.
+  const fieldsKnown = mine !== null && !fields.loading;
+  useEffect(() => {
+    if (!fieldsKnown || hash !== '#filing') return;
+    const at = document.getElementById('filing');
+    at?.scrollIntoView?.({ block: 'start' });
+    at?.querySelector<HTMLElement>('a[href], button:not([disabled])')?.focus({ preventScroll: true });
+  }, [fieldsKnown, hash]);
 
   const star = useServiceAction((s, on: boolean) => s.documents.update(id, { starred: on }), {
     success: (d) => (d.starred ? 'Starred' : 'Removed the star'),
   });
   const fileIt = useServiceAction((s) => s.documents.fileRecord(id), { success: 'Added to the records' });
 
+  const toBrief = cameFromBrief(state);
   const back = (
-    <Link to="/records" className="inline-flex min-h-11 items-center gap-2 font-semibold text-teal hover:text-teal-ink">
+    <Link to={toBrief ? '/passport/visit-brief' : '/records'} className="inline-flex min-h-11 items-center gap-2 font-semibold text-teal hover:text-teal-ink">
       <ArrowLeft aria-hidden className="size-5" />
-      Records
+      {toBrief ? 'Visit brief' : 'Records'}
     </Link>
   );
 
@@ -166,7 +179,7 @@ export function RecordDetailScreen() {
             <Star aria-hidden className={cx('size-5', d.starred && 'fill-amber-ink')} />
             {d.starred ? 'Starred' : 'Star'}
           </button>
-          <Button variant="secondary" icon={<Pencil aria-hidden className="size-5" />} onClick={() => setEditing(true)}>
+          <Button variant="secondary" icon={<Pencil aria-hidden className="size-5" />} onClick={() => setEditing('details')}>
             Edit the details
           </Button>
         </div>
@@ -193,7 +206,7 @@ export function RecordDetailScreen() {
           )}
 
           {d.ownerPending ? null : flagged > 0 || uncheckedLines > 0 ? (
-            <Card tone="action">
+            <Card tone="action" id={resumable ? 'filing' : undefined} className="scroll-mt-24">
               <h2 className="font-sans text-card-sm font-semibold">
                 {flagged === 1 ? 'One value is not clear' : flagged > 1 ? `${flagged} values are not clear` : uncheckedLines === 1 ? 'One medicine is not checked yet' : `${uncheckedLines} medicines are not checked yet`}
               </h2>
@@ -205,7 +218,7 @@ export function RecordDetailScreen() {
               </Button>
             </Card>
           ) : resumable ? (
-            <Card tone="action">
+            <Card tone="action" id="filing" className="scroll-mt-24">
               <h2 className="font-sans text-card-sm font-semibold">Not added yet</h2>
               <p className="mt-2 text-ink-2">Go through the last steps to add it. The answers you gave are kept.</p>
               <Button className="mt-4" to={`/records/add?resume=${d.id}`}>Finish adding it</Button>
@@ -217,7 +230,7 @@ export function RecordDetailScreen() {
           ) : null}
 
           {pending && !resumable && !d.ownerPending && (
-            <Card tone="action">
+            <Card tone="action" id="filing" className="scroll-mt-24">
               <h2 className="font-sans text-card-sm font-semibold">Not added yet</h2>
               <p className="mt-2 text-ink-2">
                 {d.source === 'email' ? 'It came from email. ' : ''}Check the details, then add it to the records.
@@ -321,7 +334,7 @@ export function RecordDetailScreen() {
         </div>
       </div>
 
-      <EditDetailsDialog doc={d} open={editing} onClose={() => setEditing(false)} />
+      <EditDetailsDialog doc={d} open={editing !== false} atDate={editing === 'date'} onClose={() => setEditing(false)} />
       <DeleteRecordDialog doc={d} open={deleting} onClose={() => setDeleting(false)} onDeleted={() => navigate('/records')} />
     </div>
   );

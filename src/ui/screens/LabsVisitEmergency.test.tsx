@@ -188,7 +188,7 @@ describe('Visit brief', () => {
     expect(reports).toHaveTextContent('Lipid profile, Lab report, 12 Nov 2026');
     expect(reports).toHaveTextContent('ECG report, Test, 15 Sep 2026');
     const missing = screen.getByRole('region', { name: 'Missing from the record' });
-    expect(within(missing).getByRole('link', { name: 'Fix: Every record has a date' })).toHaveAttribute('href', '/records');
+    expect(within(missing).getByRole('link', { name: 'Add the date to HbA1c report' })).toHaveAttribute('href', `/records/${D.hba1c}#date`);
     expect(screen.getByRole('button', { name: 'Print the brief' })).toBeInTheDocument();
   });
 
@@ -298,7 +298,8 @@ describe('Passport: completeness and tools', () => {
     renderAt('/passport', make());
     const card = await screen.findByRole('region', { name: /^How complete it is/ });
     await waitFor(() => expect(card).toHaveTextContent('6 of 10 complete (60%)'));
-    expect(within(card).getByRole('link', { name: 'Fix: Current use of every medicine confirmed' })).toHaveAttribute('href', '/#attention');
+    expect(within(card).getByRole('link', { name: 'Review Atorvastatin 10 mg' })).toHaveAttribute('href', `/passport/medicines/${IDS.medicines.atorvastatin10}`);
+    expect(within(card).getByRole('link', { name: 'Check HbA1c report' })).toHaveAttribute('href', `/records/${D.hba1c}#results`);
     const tools = screen.getByRole('navigation', { name: 'Passport tools' });
     expect(within(tools).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/passport/visit-brief', '/passport/emergency', '/passport/results', '/passport/conflicts', '/passport/journey', '/passport/second-opinion']);
   });
