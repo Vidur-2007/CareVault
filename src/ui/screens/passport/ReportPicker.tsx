@@ -40,7 +40,7 @@ export function ReportPicker({ reports, chosen, onChange, size, visitAt }: Repor
       {reports.length === 0 ? (
         <p className="mt-2 text-ink-3">No reports yet. The link shows the passport and the visit brief.</p>
       ) : (
-        <div className="mt-2 max-h-64 overflow-y-auto rounded-panel border border-line px-3" tabIndex={0} role="group" aria-labelledby="share-reports-title">
+        <div className="mt-2 max-h-[min(16rem,45dvh)] overflow-y-auto rounded-panel border border-line px-3" tabIndex={0} role="group" aria-labelledby="share-reports-title">
           {reports.map((r) => (
             <Checkbox
               key={r.id}

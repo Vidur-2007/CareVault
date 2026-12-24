@@ -10,7 +10,7 @@ import { buildSharedReports, defaultReportIds, initialReportIds, LINK_USED_MESSA
 import { App } from '../app/App';
 import { routes } from '../app/routes';
 import { createMockServicesV2 } from '../mock/v2/createMockServicesV2';
-import { sharedContents } from './passport/shareLinks';
+import { sharedContents, SHARE_EXPLANATION } from './passport/shareLinks';
 import { reportSummary, resultsOf } from './share/visitShareText';
 
 const make = () => createMockServicesV2({ delayMs: 0, fail: () => null });
@@ -132,6 +132,45 @@ describe('the size check', () => {
     expect(sealedChars('')).toBe(Math.ceil(((2 + 16) * 4) / 3));
     expect(sealedChars({ a: 'é' })).toBe(Math.ceil(((new TextEncoder().encode('{"a":"é"}').length + 16) * 4) / 3));
     expect(sizeText(84 * 1024)).toBe('84 KB of 200 KB');
+  });
+});
+
+describe('the layout on small screens', () => {
+  it('only the title row and Create link stay fixed; the explanation scrolls with every choice', async () => {
+    const s = make();
+    const create = vi.spyOn(s.sharing, 'create');
+    const dialog = await openDialog(s);
+    const header = dialog.querySelector<HTMLElement>('[data-dialog-header]')!;
+    const body = dialog.querySelector<HTMLElement>('[data-dialog-body]')!;
+    const footer = dialog.querySelector<HTMLElement>('[data-dialog-footer]')!;
+
+    // The fixed header is short: the title and the close button, nothing else.
+    expect(within(header).getByRole('heading', { name: 'Share with a QR code' })).toBeInTheDocument();
+    expect(within(header).getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(header).not.toHaveTextContent(SHARE_EXPLANATION);
+
+    // One scrolling body holds the explanation, the patient, what is shared, the reports, the expiry and open-once.
+    expect(body).toHaveClass('overflow-y-auto', 'min-h-0', 'flex-1');
+    expect(body).toHaveTextContent(SHARE_EXPLANATION);
+    expect(dialog).toHaveAccessibleDescription(SHARE_EXPLANATION);
+    expect(within(body).getByText('Passport 1 · prepared 14 Nov 2026')).toBeInTheDocument();
+    const contents = within(body).getByRole('region', { name: 'What the link shows' });
+    expect(within(contents).getByText('Patient')).toBeInTheDocument();
+    expect(within(body).getByRole('group', { name: 'Reports to include' })).toBeInTheDocument();
+    expect(within(body).getByRole('radiogroup', { name: 'The link expires after' })).toBeInTheDocument();
+    expect(within(body).getByRole('checkbox', { name: /Can be opened only once/ })).toBeInTheDocument();
+    // On a short screen, as in landscape, expiry and open-once can sit side by side when the dialog is wide enough.
+    expect(body.querySelector('[data-share-expiry]')).toHaveClass('[@media(max-height:37.5rem)]:@md:grid-cols-2');
+
+    // The footer holds Create link, out of the scrolling body, and it waits for a duration.
+    const button = within(footer).getByRole('button', { name: 'Create link' });
+    expect(body).not.toContainElement(button);
+    for (const r of within(body).getAllByRole('radio')) expect(r).not.toBeChecked();
+    expect(button).toBeDisabled();
+    expect(create).not.toHaveBeenCalled();
+    await userEvent.click(within(body).getByRole('radio', { name: '30 minutes' }));
+    expect(button).toBeEnabled();
+    expect(create).not.toHaveBeenCalled();
   });
 });
 
