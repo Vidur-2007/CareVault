@@ -76,8 +76,10 @@ describe('Ask with follow-ups', () => {
     expect(askAssistant).toHaveBeenLastCalledWith(IDS.ramesh, FIRST, expect.objectContaining({ history: [] }));
 
     await ask(FOLLOW_UP);
-    const earlier = await screen.findByRole('region', { name: /Earlier in this conversation \(1\)/ });
+    // The first exchange stays above, as a chat.
+    const earlier = await screen.findByRole('list', { name: 'Earlier in this chat' });
     expect(earlier).toHaveTextContent(FIRST);
+    expect(earlier).toHaveTextContent(/the record says/);
     const turns = await screen.findByRole('list', { name: 'Earlier turns to send' });
     expect(turns).toHaveTextContent('How does Patient A take Amlodipine?');
     expect(turns).toHaveTextContent(/the record says/);
@@ -94,7 +96,7 @@ describe('Ask with follow-ups', () => {
     cleanup();
     renderAsk(s);
     expect(await screen.findByRole('searchbox')).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: /Earlier in this conversation/ })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Earlier in this chat' })).toBeNull();
   });
 
   it('runs the emergency and doctor’s-judgement checks on every follow-up, and sends nothing for them', async () => {
@@ -113,18 +115,18 @@ describe('Ask with follow-ups', () => {
     expect(preview).toHaveBeenCalledTimes(1);
   });
 
-  it('starts a new conversation on request: the next question goes alone', async () => {
+  it('has no new-conversation button: it is one chat, cleared only by Ask’s usual rules', async () => {
     const s = await setup();
     renderAsk(s);
     await ask(FIRST);
     await sendPreview();
     await within(await screen.findByRole('region', { name: 'Assistant' })).findByText(/the record says/);
     await ask(FOLLOW_UP);
-    await userEvent.click(within(await screen.findByRole('region', { name: /Earlier in this conversation/ })).getByRole('button', { name: 'Start a new conversation' }));
-    expect(screen.queryByRole('region', { name: /Earlier in this conversation/ })).toBeNull();
-    await ask(FOLLOW_UP);
-    await screen.findByRole('region', { name: 'What the cloud sees' });
-    expect(screen.queryByRole('list', { name: 'Earlier turns to send' })).toBeNull();
+    await screen.findByRole('list', { name: 'Earlier in this chat' });
+    expect(screen.queryByRole('button', { name: /new conversation/i })).toBeNull();
+    // The greeting and the examples stay at the top of the chat.
+    expect(screen.getByText(/How do I approach this\?/)).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Examples' })).toBeInTheDocument();
   });
 
   it('turned off in Settings › Extra features: one question at a time, with no history given', async () => {
@@ -138,7 +140,8 @@ describe('Ask with follow-ups', () => {
     await ask(FOLLOW_UP);
     await screen.findByRole('region', { name: 'What the cloud sees' });
     expect(screen.queryByRole('list', { name: 'Earlier turns to send' })).toBeNull();
-    expect(screen.queryByRole('region', { name: /Earlier in this conversation/ })).toBeNull();
+    // The chat still shows the first exchange; only nothing of it is sent.
+    expect(screen.getByRole('list', { name: 'Earlier in this chat' })).toHaveTextContent(FIRST);
     expect(askAssistant.mock.calls.every(([, , options]) => !options || !('history' in options))).toBe(true);
   });
 });

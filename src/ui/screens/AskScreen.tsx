@@ -1,19 +1,21 @@
-// Ask, UI spec 4.12: one question box with example chips. Where a question is answered is decided
-// on this device by the privacy router (contract/askRouter.ts), and said in plain words:
+// Ask, UI spec 4.12, laid out as a chat: the assistant's greeting with example chips, the questions
+// on the right and the answers on the left, newest at the bottom, and the message box kept at the
+// bottom of the screen. Earlier exchanges stay as plain text, never sent or searched again. Where a
+// question is answered is decided on this device by the privacy router (contract/askRouter.ts), and said in plain words:
 //  - about this person's records: the model on this device when it is on and ready (nothing is
 //    sent); otherwise, once the family agrees, the matching records, masked, to the server's
 //    private model (Modal); otherwise records.ask, the search on this device;
 //  - a general health question: once the family agrees, only the masked question to Gemini;
 //    otherwise the library bundled with the app, or a plain "not available here".
 // Before anything leaves the device, the family sees exactly what goes and presses Send.
-// One question at a time, held only in this screen: never in the address, the browser's history or
+// The question and the chat are held only in this screen: never in the address, the browser's history or
 // storage. It is gone when Ask is left, the profile changes, or the tab is away for over a minute,
 // except that an answer still on its way keeps it: the minute starts when the answer arrives.
 // Before any answer, two checks run on the device (contract/askSafety.ts): a possible emergency
 // interrupts everything, and a request for the doctor's judgement becomes a question for the visit.
 // Neither is ever sent to the AI. The question asked just before, within a minute and in this tab
 // only, is read together with the new one for the emergency check; it is never stored.
-import { ArrowRight, ArrowUpRight, ChevronRight, FileText, MessageCircleQuestion, Pill as PillIcon, Search, Sparkles } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, FileText, MessageCircleQuestion, Pill as PillIcon, SendHorizontal, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, RefObject } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -37,12 +39,16 @@ import { DoctorHandoff, EmergencyPanel } from './ask/AskSafetyPanels';
 import { HowFound } from './ask/HowFound';
 import { GeneralAssistant, GeneralUnavailable, RecordsAssistant } from './ask/RoutedAnswer';
 // ask-followups: the conversation, kept in this tab only (features/ask-followups/).
-import { ConversationSoFar, followUpNeedsDoctor, useConversation } from '../features/ask-followups';
+import { followUpNeedsDoctor, useConversation } from '../features/ask-followups';
+import { AssistantAvatar, AssistantBubble, AssistantSays, Greeting, PastTurn, UserBubble, type PastExchange } from './ask/ChatParts';
 import { ASK_FOOTER, examples, kindLabel, lookingFor, NOT_UNDERSTOOD, resultMeta } from './ask/askText';
 import { useLocalModel } from './ask/useLocalModel';
 
 /** How long the question asked before still counts for the emergency check. */
 export const FOLLOW_UP_MS = 60_000;
+
+/** How many earlier exchanges the chat shows. */
+const MAX_PAST = 20;
 
 /** The question on screen, and the one asked just before it when it was a follow-up. */
 interface Asked {
@@ -69,6 +75,11 @@ export function AskScreen() {
   const [asked, setAsked] = useState<Asked | null>(null);
   // Emergency help stays on screen when the conversation expires; the question itself does not.
   const [keptEmergency, setKeptEmergency] = useState<ReturnType<typeof urgentTopic>>(null);
+  // The chat: earlier questions and what was said, as plain text, in memory in this tab only. They
+  // go with the conversation: a minute idle, the tab away, a new profile or leaving Ask.
+  const [past, setPast] = useState<PastExchange[]>([]);
+  // The model's words shown for the question on screen, for the chat once the next one is asked.
+  const [shown, setShown] = useState<{ id: number; text: string } | null>(null);
   const question = asked?.text ?? '';
   // The search on this device, timed for the trace.
   const searched = useServiceQuery(async (s) => {
@@ -122,6 +133,7 @@ export function AskScreen() {
   const end = (dropDraft: boolean) => {
     setKeptEmergency(emergencyTopic);
     conversation.clear(); // ask-followups
+    setPast([]);
     setAsked(null);
     setNotNow(null);
     if (dropDraft || draft === sent) setDraft('');
@@ -133,6 +145,8 @@ export function AskScreen() {
     lastActive.current = now;
     setDraft(text);
   };
+  // What the chat keeps of the question on screen once the next one is asked: what was said.
+  const saidNow = useRef('');
   const ask = (raw: string) => {
     const text = raw.trim();
     if (!text) return;
@@ -141,6 +155,11 @@ export function AskScreen() {
     const previous = !expired && asked && asked.text !== text ? asked.text : null;
     lastActive.current = now;
     setKeptEmergency(null);
+    // The question on screen joins the chat above, as it was answered.
+    if (!expired && asked) {
+      const said = { id: asked.id, question: asked.text, reply: saidNow.current };
+      setPast((all) => [...all, said].slice(-MAX_PAST));
+    }
     const started = performance.now();
     urgentTopic(text, previous);
     if (conversation.on) followUpNeedsDoctor(text, previous, { medicines });
@@ -168,6 +187,7 @@ export function AskScreen() {
       if (away !== null && !waiting.current && Date.now() - Math.max(away, lastActive.current) > FOLLOW_UP_MS) {
         setKeptEmergency(emergencyNow.current);
         clearConversation(); // ask-followups
+        setPast([]);
         setAsked(null);
         setNotNow(null);
         setDraft('');
@@ -192,6 +212,14 @@ export function AskScreen() {
   }, [assistantOn, assistantAvailable, services]);
   const turn = asked?.id ?? 0;
   const forDoctor = !emergency && checks.doctor;
+  const said = emergency ? 'I showed the emergency numbers and what to do now.'
+    : forDoctor ? 'This is one for the doctor, so I suggested asking it at the visit.'
+      : shown?.id === turn ? shown.text
+        : answer.data && (answer.data.understood || answer.data.kind === 'clarify') && answer.data.text ? answer.data.text
+          : 'No answer was shown for this question.';
+  useEffect(() => {
+    saidNow.current = said;
+  });
   // "Which one did you mean?" is answered on this device: a question asked back is never guessed
   // by the AI, so the AI waits for the search here to say whether it is one.
   const clarify = answer.data?.kind === 'clarify';
@@ -217,11 +245,12 @@ export function AskScreen() {
   const offerRef = useRef<HTMLElement>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    // A question chosen near the bottom may leave the next action above the mobile viewport.
-    const target = showReply ? resultStart.current : offerRef.current;
+    // The newest exchange is at the bottom of the chat: bring the offer, or else the question just
+    // asked, into view above the message box.
+    const target = (showReply ? null : offerRef.current) ?? resultStart.current;
     if (!target) return;
     target.focus({ preventScroll: true });
-    if (target.getBoundingClientRect().top < 80 || target.getBoundingClientRect().bottom > window.innerHeight - 90) {
+    if (target.getBoundingClientRect().top < 80 || target.getBoundingClientRect().bottom > window.innerHeight - 220) {
       target.scrollIntoView?.({ block: 'start' });
     }
   }, [turn, showReply, deviceOnly, settings.loading]);
@@ -247,104 +276,119 @@ export function AskScreen() {
       ) : null}
     </section>
   );
+  const firstName = profile!.name.split(' ')[0];
   const suggestions = (
     <section aria-labelledby="examples-title">
-      <h2 id="examples-title" className="font-sans font-semibold text-ink-2">Examples</h2>
-      <Chips chips={chips} onAsk={ask} className="mt-3" />
+      <h2 id="examples-title" className="text-secondary font-semibold text-ink-3">Examples</h2>
+      <Chips chips={chips} onAsk={ask} className="mt-2" />
     </section>
   );
-  const bubble = (
-    <p ref={resultStart} tabIndex={-1} className="max-w-[92%] scroll-mt-24 self-end rounded-card rounded-br-sm bg-teal px-5 py-3 text-[length:calc(18px*var(--text-scale))] text-white outline-none [overflow-wrap:anywhere]">{question}</p>
-  );
-  const another = (
-    <Button variant="secondary" onClick={() => {
-      input.current?.focus();
-      input.current?.scrollIntoView?.({ block: 'center' });
-    }}>Ask another question</Button>
-  );
+  // What the assistant is told for this question: the follow-ups' history, and where the answer
+  // shown is reported (for the chat, and for the follow-ups when they are on).
+  const forTurn = (kind: 'record' | 'general') => {
+    const followUps = conversation.forQuestion(turn, kind, question); // ask-followups
+    return {
+      ...(followUps.history ? { history: followUps.history } : {}),
+      onAnswered: (text: string) => {
+        setShown({ id: turn, text });
+        followUps.onAnswered?.(text);
+      },
+    };
+  };
 
   return (
-    <div className="page-gutter py-6 md:py-9">
+    <div className="page-gutter pt-6 md:pt-9">
       <div className="mx-auto flex max-w-3xl flex-col gap-5">
-        <header>
-          <div className="flex items-center justify-between gap-3">
-            <h1 className="section-title">Ask</h1>
-            {assistantOn && (
-              <Button variant="secondary" size="sm" loading={disable.pending} onClick={() => {
-                setDeviceOnly(true);
-                void disable.run();
-              }}>Turn off AI</Button>
-            )}
+        <header className="flex items-center justify-between gap-3 rounded-card border border-line bg-surface p-4 shadow-card md:p-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <AssistantAvatar />
+            <div className="min-w-0">
+              <h1 className="section-title">Ask</h1>
+              <p className="text-secondary text-ink-2">About {firstName}&rsquo;s records, medicines, doctors and dates.</p>
+            </div>
           </div>
-          <p className="mt-2 text-ink-2">About {profile!.name.split(' ')[0]}&rsquo;s records, medicines, doctors and dates.</p>
+          {assistantOn && (
+            <Button variant="secondary" size="sm" loading={disable.pending} onClick={() => {
+              setDeviceOnly(true);
+              void disable.run();
+            }}>Turn off AI</Button>
+          )}
         </header>
 
-        <div className="flex flex-col gap-5 rounded-card border border-line bg-surface p-5 shadow-card md:p-6">
-          <QuestionForm inputRef={input} text={showReply && draft === sent ? '' : draft} onEdit={edit} another={showReply} onAsk={ask} />
-          {legacy && !asked && draft === legacy && <p className="text-secondary text-ink-3">Press Ask to search for this question. Nothing was searched yet.</p>}
-          {!question && suggestions}
-          {offer && settings.data && (
-            deviceOnly ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-                <p className="text-ink-2">Searching this device only</p>
-                <Button size="sm" variant="secondary" onClick={() => setDeviceOnly(false)}>Use AI</Button>
-              </div>
-            ) : <AssistantOffer offerRef={offerRef} kind={offer} model={settings.data.assistantModel} signIn={signInNeeded} onDecline={() => setDeviceOnly(true)} />
+        <section aria-label="Conversation" className="flex flex-col gap-4">
+          <Greeting firstName={firstName} examples={suggestions} />
+          {past.length > 0 && (
+            <ol aria-label="Earlier in this chat" className="flex flex-col gap-4">
+              {past.map((p) => <PastTurn key={p.id} turn={p} />)}
+            </ol>
           )}
-        </div>
+          {question && !emergency && <UserBubble bubbleRef={resultStart}>{question}</UserBubble>}
+          {(emergency || question || offer) && (
+            <AssistantSays>
+              {offer && settings.data && (
+                deviceOnly ? (
+                  <AssistantBubble>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-ink-2">Searching this device only</p>
+                      <Button size="sm" variant="secondary" onClick={() => setDeviceOnly(false)}>Use AI</Button>
+                    </div>
+                  </AssistantBubble>
+                ) : <AssistantOffer offerRef={offerRef} kind={offer} model={settings.data.assistantModel} signIn={signInNeeded} onDecline={() => setDeviceOnly(true)} />
+              )}
+              {emergency ? (
+                <EmergencyPanel topic={emergencyTopic} profile={profile!} onNotNow={() => {
+                  if (asked) setNotNow(asked.id);
+                  setKeptEmergency(null);
+                }} />
+              ) : forDoctor ? (
+                <>
+                  <DoctorHandoff key={turn} profileId={pid} question={question} prescribers={prescribers} />
+                  {answer.data?.understood && localResults}
+                </>
+              ) : viaModel ? (
+                <RecordsAssistant
+                  key={turn}
+                  profileId={pid}
+                  question={question}
+                  decision={decision}
+                  serverModel={settings.data?.assistantModel ?? null}
+                  localModel={localModel.model}
+                  localProgress={localModel.progress}
+                  guardMs={checks.ms}
+                  lookup={lookup}
+                  hasResults={!!answer.data?.understood}
+                  onBusy={onBusy}
+                  {...forTurn('record')}
+                >
+                  {localResults}
+                </RecordsAssistant>
+              ) : viaGemini ? (
+                <GeneralAssistant
+                  key={turn}
+                  profileId={pid}
+                  question={question}
+                  decision={decision}
+                  guardMs={checks.ms}
+                  library={libraryAnswers(answer.data) ? answer.data! : null}
+                  onBusy={onBusy}
+                  {...forTurn('general')}
+                  fallback={libraryAnswers(answer.data) ? <LibraryCards cards={answer.data!.library!.cards} separate={false} /> : <GeneralUnavailable />}
+                />
+              ) : question ? (
+                <div className="rounded-card rounded-tl-sm border border-line bg-surface p-5 shadow-card md:p-6">{localResults}</div>
+              ) : localResults}
+            </AssistantSays>
+          )}
+          {!question && !emergency && !offer && localResults}
+        </section>
 
-        {/* ask-followups: the earlier questions, and Start a new conversation. */}
-        {!emergency && <ConversationSoFar turns={conversation.earlier(asked ? turn : Number.MAX_SAFE_INTEGER)} onClear={() => end(true)} />}
-        {emergency ? (
-          <EmergencyPanel topic={emergencyTopic} profile={profile!} onNotNow={() => {
-            if (asked) setNotNow(asked.id);
-            setKeptEmergency(null);
-          }} />
-        ) : forDoctor ? (
-          <>
-            <DoctorHandoff key={turn} profileId={pid} question={question} prescribers={prescribers} />
-            {answer.data?.understood && localResults}
-          </>
-        ) : viaModel ? (
-          <>
-            {bubble}
-            <RecordsAssistant
-              key={turn}
-              profileId={pid}
-              question={question}
-              decision={decision}
-              serverModel={settings.data?.assistantModel ?? null}
-              localModel={localModel.model}
-              localProgress={localModel.progress}
-              guardMs={checks.ms}
-              lookup={lookup}
-              hasResults={!!answer.data?.understood}
-              onBusy={onBusy}
-              {...conversation.forQuestion(turn, 'record', question)}
-            >
-              {localResults}
-            </RecordsAssistant>
-            {another}
-          </>
-        ) : viaGemini ? (
-          <>
-            {bubble}
-            <GeneralAssistant
-              key={turn}
-              profileId={pid}
-              question={question}
-              decision={decision}
-              guardMs={checks.ms}
-              library={libraryAnswers(answer.data) ? answer.data! : null}
-              onBusy={onBusy}
-              {...conversation.forQuestion(turn, 'general', question)}
-              fallback={libraryAnswers(answer.data) ? <LibraryCards cards={answer.data!.library!.cards} separate={false} /> : <GeneralUnavailable />}
-            />
-            {another}
-          </>
-        ) : localResults}
-        {question && suggestions}
-        <footer className="text-center text-secondary text-ink-3">{ASK_FOOTER}</footer>
+        {/* The message box stays at the bottom of the screen, above the menu on a phone. */}
+        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 -mx-1 mt-auto flex flex-col gap-2 rounded-card border border-line bg-surface p-3 shadow-card md:bottom-4 md:p-4">
+          {legacy && !asked && draft === legacy && <p className="text-secondary text-ink-3">Press Ask to search for this question. Nothing was searched yet.</p>}
+          <QuestionForm inputRef={input} text={showReply && draft === sent ? '' : draft} onEdit={edit} another={showReply} onAsk={ask} />
+          <p className="text-center text-secondary text-ink-3">{ASK_FOOTER}</p>
+        </div>
+        <div aria-hidden className="h-4" />
       </div>
     </div>
   );
@@ -380,7 +424,7 @@ function AssistantOffer({ offerRef, kind, model, signIn, onDecline }: {
     void allow.run(signIn ? code : null);
   };
   return (
-    <section ref={offerRef} tabIndex={-1} aria-labelledby="assistant-offer" className="scroll-mt-24 border-t border-line pt-5 outline-none">
+    <section ref={offerRef} tabIndex={-1} aria-labelledby="assistant-offer" className="scroll-mt-24 rounded-card rounded-tl-sm border border-line bg-surface p-5 shadow-card outline-none md:p-6">
       <h2 id="assistant-offer" className="flex items-center gap-2 text-[length:calc(19px*var(--text-scale))] font-semibold">
         <Sparkles aria-hidden className="size-5 text-teal" />
         Get an answer with AI?
@@ -428,24 +472,21 @@ function QuestionForm({ inputRef, text, onEdit, another, onAsk }: {
     onAsk(text);
   };
   return (
-    <form role="search" aria-label="Ask a question" onSubmit={submit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-      <label className="flex min-w-0 flex-1 flex-col gap-2">
-        <span className="font-semibold text-ink">{another ? 'Ask another question' : 'Your question'}</span>
-        <span className="relative">
-          <Search aria-hidden className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-ink-3" />
-          <input
-            ref={inputRef}
-            type="search"
-            value={text}
-            onChange={(e) => onEdit(e.target.value)}
-            placeholder="Type your question here"
-            maxLength={500}
-            autoComplete="off"
-            className="min-h-12 w-full rounded-button border border-line-strong bg-surface pl-11 pr-2 text-body-sm sm:pr-4 text-ink placeholder:text-ink-3 focus:border-teal focus:outline-none focus:ring-2 focus:ring-teal/30"
-          />
-        </span>
+    <form role="search" aria-label="Ask a question" onSubmit={submit} className="flex items-center gap-2">
+      <label className="min-w-0 flex-1">
+        <span className="sr-only">{another ? 'Ask another question' : 'Your question'}</span>
+        <input
+          ref={inputRef}
+          type="search"
+          value={text}
+          onChange={(e) => onEdit(e.target.value)}
+          placeholder={another ? 'Ask a follow-up or a new question…' : 'Type your question…'}
+          maxLength={500}
+          autoComplete="off"
+          className="min-h-12 w-full rounded-full border border-line-strong bg-surface-muted px-5 text-body-sm text-ink placeholder:text-ink-3 focus:border-teal focus:bg-surface focus:outline-none focus:ring-2 focus:ring-teal/30"
+        />
       </label>
-      <Button type="submit" disabled={!text.trim()} icon={<ArrowRight aria-hidden className="size-5" />}>Ask</Button>
+      <Button type="submit" disabled={!text.trim()} icon={<SendHorizontal aria-hidden className="size-5" />}>Ask</Button>
     </form>
   );
 }
