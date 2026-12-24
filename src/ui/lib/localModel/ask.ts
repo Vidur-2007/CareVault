@@ -36,8 +36,8 @@ export const ASK_INSTRUCTION = [
   'Use short sentences and plain language. Write at most 60 words, with no headings or formatting.',
   'For a general list of current medicines, give a short summary. Distinguish reported medicines from uncertain ones.',
   'Include the record ID for every relevant medicine in usedRecordIds. The app shows the exact instructions and sources below your summary, so omit dosing details for this general question.',
-  'When asked to find records, name the doctor when known and give the dates in plain language, like 28 October 2026. Cite the matching document IDs. Leave out medicine instructions unless asked.',
-  'usedRecordIds: the ids of the records your answer relies on.',
+  'When asked to find records, name the doctor when known and give the dates in plain language, like 28 October 2026. Put the matching record IDs in usedRecordIds. Leave out medicine instructions unless asked.',
+  'usedRecordIds: the ids of the records your answer relies on. Never write a record ID in the answer itself: the app shows the records.',
 ].join(' ');
 
 export const ASK_SCHEMA = {
