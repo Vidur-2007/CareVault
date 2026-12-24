@@ -240,6 +240,7 @@ export function AskScreen() {
     allowed,
     deviceOnly,
     library: libraryAnswers(answer.data),
+    savedQuestions: answer.data?.kind === 'questions' && answer.data.questions.length > 0,
   });
   const routable = !!question && !emergency && !forDoctor && !answer.loading && !answer.error && !clarify && !!settings.data;
   const viaModel = routable && (decision.route === 'device-model' || decision.route === 'server-records');
