@@ -15,7 +15,7 @@ export const SAMPLE_DATES_KEY = 'sampleDatesRelative';
  * (src/contract/sampleDates.ts).
  */
 export async function loadSampleProfiles(repos: ReposV2, loadDay: ISODate): Promise<Profile> {
-  return repos.transaction(async () => {
+  return repos.transaction(async (repos) => {
     const c = shiftSampleDates(structuredClone({
       profiles: sampleCase.profiles,
       prescribers: sampleCase.prescribers,
@@ -60,7 +60,7 @@ export async function loadSampleProfiles(repos: ReposV2, loadDay: ISODate): Prom
 export async function moveLoadedSampleDates(repos: ReposV2, today: ISODate): Promise<boolean> {
   const days = sampleShiftDays(today);
   if (days === 0) return false;
-  return repos.transaction(async () => {
+  return repos.transaction(async (repos) => {
     if (await repos.settings.get(SAMPLE_DATES_KEY)) return false;
     const loaded = await Promise.all(sampleCase.profiles.map((p) => repos.profiles.get(p.id)));
     if (!loaded.some(Boolean)) return false;

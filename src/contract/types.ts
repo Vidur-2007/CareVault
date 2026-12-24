@@ -737,7 +737,7 @@ export class ServiceError extends Error {
     public code:
       | 'not_found' | 'cloud_consent_required' | 'network' | 'expired' | 'revoked'
       | 'bad_passphrase' | 'unsupported_file' | 'locked_pdf' | 'not_configured'
-      | 'verification_required' | 'stale' | 'unknown',
+      | 'verification_required' | 'stale' | 'records_locked' | 'unknown',
     message: string,
     /** For an Ask call the server could not answer: each try it made, when it says. */
     public route?: ServerRoute,

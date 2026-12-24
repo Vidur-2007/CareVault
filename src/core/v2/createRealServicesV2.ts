@@ -212,7 +212,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   // The privacy activity log (contract/activity.ts). Writing it never stops the work it records.
   const logActivity = async (input: ActivityInput) => {
     try {
-      await repos.transaction(async () => {
+      await repos.transaction(async (repos) => {
         await repos.settings.set(ACTIVITY_KEY, addActivity(await repos.settings.get(ACTIVITY_KEY), activityEntry(input, newId(), nowIso())));
       });
     } catch {
@@ -241,7 +241,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     return found;
   }
 
-  const prescriberOf = async (profileId: ID, prescriberId: ID): Promise<Prescriber> => {
+  const prescriberOf = async (repos: ReposV2, profileId: ID, prescriberId: ID): Promise<Prescriber> => {
     const prescriber = await repos.prescribers.get(prescriberId);
     if (!prescriber || prescriber.profileId !== profileId) throw notFound('doctor');
     return prescriber;
@@ -265,7 +265,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   }
 
   /** A result on a stored report carries the report's clinical date, which the user may change later. */
-  async function withReportDates(rows: LabResult[]): Promise<LabResult[]> {
+  async function withReportDates(repos: ReposV2, rows: LabResult[]): Promise<LabResult[]> {
     const dates = new Map<ID, string | null>();
     for (const id of new Set(rows.map((r) => r.documentId).filter((d): d is ID => d !== null))) {
       dates.set(id, (await repos.documents.get(id))?.clinicalDate ?? null);
@@ -285,31 +285,31 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     Date.parse(b.createdAt ?? b.expiresAt) - Date.parse(a.createdAt ?? a.expiresAt) || a.id.localeCompare(b.id);
 
   /** Records with the question of whose they are answered or marked as open. */
-  async function withOwner(documents: DocumentRecord[], evidence?: FieldEvidence[]): Promise<DocumentRecord[]> {
+  async function withOwner(repos: ReposV2, documents: DocumentRecord[], evidence?: FieldEvidence[]): Promise<DocumentRecord[]> {
     const asked = documents.filter((d) => d.patientMatch === 'mismatch' || d.patientMatch === 'uncertain');
     if (asked.length === 0) return documents;
     const fields = evidence ?? (await Promise.all(asked.map((d) => repos.fieldEvidence.byDocument(d.id)))).flat();
     return documents.map((d) => (isOwnerPending(d, fields) ? { ...d, ownerPending: true } : d));
   }
-  const withOwnerOne = async (doc: DocumentRecord) => (await withOwner([doc]))[0];
+  const withOwnerOne = async (repos: ReposV2, doc: DocumentRecord) => (await withOwner(repos, [doc]))[0];
   /** The profile's records that are known to be this person's. */
-  const ownDocuments = async (profileId: ID) => (await withOwner(await repos.documents.byProfile(profileId))).filter((d) => !d.ownerPending);
+  const ownDocuments = async (repos: ReposV2, profileId: ID) => (await withOwner(repos, await repos.documents.byProfile(profileId))).filter((d) => !d.ownerPending);
   /** Snapshots a link was made from, even one since revoked or expired. */
-  const sharedSnapshotIds = async (profileId: ID) => new Set((await repos.shares.byProfile(profileId)).map((l) => l.snapshotId).filter((id): id is ID => id !== null));
+  const sharedSnapshotIds = async (repos: ReposV2, profileId: ID) => new Set((await repos.shares.byProfile(profileId)).map((l) => l.snapshotId).filter((id): id is ID => id !== null));
 
-  async function assertOwned(doc: DocumentRecord): Promise<void> {
-    if ((await withOwnerOne(doc)).ownerPending) throw new ServiceError('verification_required', 'Say whose record this is first.');
+  async function assertOwned(repos: ReposV2, doc: DocumentRecord): Promise<void> {
+    if ((await withOwnerOne(repos, doc)).ownerPending) throw new ServiceError('verification_required', 'Say whose record this is first.');
   }
 
-  async function livePassport(profileId: ID) {
+  async function livePassport(repos: ReposV2, profileId: ID) {
     const profile = await need(repos.profiles.get(profileId), 'profile');
-    const documents = await ownDocuments(profileId);
+    const documents = await ownDocuments(repos, profileId);
     const lines = await repos.prescriptionLines.byDocuments(documents.map((d) => d.id));
     const stored = ((await repos.proposals.byProfile(profileId)) as StoredProposal[]).filter((p) => documents.some((d) => d.id === p.documentId));
     const proposals: StoredProposal[] = [];
     for (const p of stored) {
       const doc = documents.find((d) => d.id === p.documentId)!;
-      proposals.push(await currentProposal(doc, lines.filter((l) => l.documentId === doc.id).sort((a, b) => a.lineIndex - b.lineIndex), p));
+      proposals.push(await currentProposal(repos, doc, lines.filter((l) => l.documentId === doc.id).sort((a, b) => a.lineIndex - b.lineIndex), p));
     }
     return buildPassport({
       lines,
@@ -322,12 +322,12 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       events: await repos.routineEvents.byProfile(profileId),
       health: await repos.healthEntries.byProfile(profileId),
       documents,
-      visit: await nextVisit(profileId),
+      visit: await nextVisit(repos, profileId),
       labs: await repos.labResults.byProfile(profileId),
     });
   }
 
-  const visitOf = (id: ID) => need(repos.visits.get(id), 'visit');
+  const visitOf = (repos: ReposV2, id: ID) => need(repos.visits.get(id), 'visit');
 
   /**
    * Stores an original and its record together, before any reading (overview 9.1). An email
@@ -351,7 +351,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     const sha256 = await sha256Hex(bytes);
     const blob = file.type === mimeType ? file : new Blob([bytes], { type: mimeType });
 
-    return repos.transaction(async () => {
+    return repos.transaction(async (repos) => {
       await need(repos.profiles.get(profileId), 'profile');
       const earlier = (await repos.documents.bySha256(profileId, sha256)).sort(byTime((d) => d.addedAt))[0];
       const record: DocumentRecord = {
@@ -405,7 +405,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     const row = await repos.gmailImports.get(profileId, messageId, attachmentId);
     const record = row ? await repos.documents.get(row.documentId) : undefined;
     // A record that was moved to another person is not handed back to this one.
-    return record && record.profileId === profileId ? withOwnerOne(record) : null;
+    return record && record.profileId === profileId ? withOwnerOne(repos, record) : null;
   }
   const deviceToday = (): ISODate => {
     const d = clock();
@@ -416,33 +416,33 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   void moveLoadedSampleDates(repos, deviceToday()).catch(() => undefined);
 
   /** The first number to continue from on a history stored before events were numbered. */
-  const countBefore = async (profileId: ID) => (await repos.routineEvents.byProfile(profileId)).length;
+  const countBefore = async (repos: ReposV2, profileId: ID) => (await repos.routineEvents.byProfile(profileId)).length;
 
   /** Stores a routine plan; bumps the revision once when the routine was written. Inside a batch. */
-  async function applyPlan(profileId: ID, plan: RoutinePlan): Promise<number> {
+  async function applyPlan(repos: ReposV2, profileId: ID, plan: RoutinePlan): Promise<number> {
     if (plan.deleteIds.length > 0) await repos.routine.bulkDelete(plan.deleteIds);
     if (plan.upserts.length > 0) await repos.routine.bulkPut(plan.upserts);
     if (plan.events.length > 0) {
       const last = (await repos.routineEvents.byProfile(profileId)).sort(byOrder).at(-1);
-      const from = last?.seq ?? (last ? await countBefore(profileId) : 0);
+      const from = last?.seq ?? (last ? await countBefore(repos, profileId) : 0);
       await repos.routineEvents.bulkPut(plan.events.map((e, i) => ({ ...e, seq: from + i + 1 })));
     }
     return writesRoutine(plan) ? repos.routineRevision.bump(profileId) : repos.routineRevision.get(profileId);
   }
 
   /** The first visit on or after the profile's today. */
-  async function nextVisit(profileId: ID): Promise<Visit | null> {
+  async function nextVisit(repos: ReposV2, profileId: ID): Promise<Visit | null> {
     const today = todayFor(profileId, deviceToday());
     return (await repos.visits.byProfile(profileId)).find((v) => v.at.slice(0, 10) >= today) ?? null;
   }
 
-  const storedProposalOf = async (documentId: ID) =>
+  const storedProposalOf = async (repos: ReposV2, documentId: ID) =>
     ((await repos.proposals.byDocument(documentId)) as StoredProposal[]).sort(byTime((p) => p.createdAt))[0] ?? null;
 
   const wholeRead = (doc: DocumentRecord) => doc.pageCount === null || doc.pagesRead === null || doc.pagesRead >= doc.pageCount;
 
   /** The proposal for a document, recomputed against the current medicine list and lines. Inside a batch. */
-  async function currentProposal(doc: DocumentRecord, lines: PrescriptionLine[], previous: StoredProposal | null): Promise<StoredProposal> {
+  async function currentProposal(repos: ReposV2, doc: DocumentRecord, lines: PrescriptionLine[], previous: StoredProposal | null): Promise<StoredProposal> {
     return buildProposal({
       proposalId: previous?.id ?? newId(),
       profileId: doc.profileId,
@@ -458,7 +458,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   }
 
   /** Stores the proposal (or removes it when nothing is left to ask) and returns what the caller sees. */
-  async function keepProposal(next: StoredProposal, previous: StoredProposal | null) {
+  async function keepProposal(repos: ReposV2, next: StoredProposal, previous: StoredProposal | null) {
     if (hasNothingToAsk(next)) {
       if (previous) await repos.proposals.delete(previous.id);
       return null;
@@ -468,7 +468,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
   }
 
   /** The verification gate for values taken from a document (a pack photo). */
-  async function gateDocument(documentId: ID): Promise<void> {
+  async function gateDocument(repos: ReposV2, documentId: ID): Promise<void> {
     const evidence = await repos.fieldEvidence.byDocument(documentId);
     for (const lineIndex of new Set(evidence.map((e) => e.lineIndex).filter((i): i is number => i !== null))) {
       assertLineReviewable(evidence, lineIndex);
@@ -522,7 +522,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       emergencyContact: profile.emergencyContact,
       // The other people on this device, with their caregivers and emergency contacts.
       otherNames: otherPeople((await repos.profiles.all()).filter((p) => p.id !== profileId)),
-      facilities: (documents ?? await ownDocuments(profileId)).map((d) => d.facility ?? '').filter(Boolean),
+      facilities: (documents ?? await ownDocuments(repos, profileId)).map((d) => d.facility ?? '').filter(Boolean),
       prescribers: (prescribers ?? await repos.prescribers.byProfile(profileId)).map((p) => p.name),
     };
   };
@@ -552,7 +552,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         return { text, data, sent, duplicates: [], identity: await identityOf(profileId, data.documents, data.prescribers) };
       }
     }
-    const documents = await ownDocuments(profileId);
+    const documents = await ownDocuments(repos, profileId);
     const own = new Set(documents.map((d) => d.id));
     const routine = await repos.routine.byProfile(profileId);
     const data = {
@@ -622,7 +622,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         if (!name) throw new ServiceError('unknown', "Please enter the doctor's name.");
         assertLength(name, LIMITS.name, 'The name');
         assertLength(input.specialty.trim(), LIMITS.name, 'The specialty');
-        return repos.transaction(async () => {
+        return repos.transaction(async (repos) => {
           await need(repos.profiles.get(profileId), 'profile');
           const existing = (await repos.prescribers.byProfile(profileId)).find((p) => p.name.toLowerCase() === name.toLowerCase());
           if (existing) return existing;
@@ -634,12 +634,12 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     documents: {
       add: guarded((profileId, file, meta) => storeDocument(profileId, file, meta)),
 
-      get: guarded(async (id) => withOwnerOne(await need(repos.documents.get(id), 'record'))),
+      get: guarded(async (id) => withOwnerOne(repos, await need(repos.documents.get(id), 'record'))),
 
-      list: guarded(async (profileId) => (await withOwner(await repos.documents.byProfile(profileId))).sort(newestDocumentFirst)),
+      list: guarded(async (profileId) => (await withOwner(repos, await repos.documents.byProfile(profileId))).sort(newestDocumentFirst)),
 
       update: guarded(async (id, patch) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           const doc = await need(repos.documents.get(id), 'record');
           const next: DocumentRecord = { ...doc };
           if (patch.title !== undefined) {
@@ -679,25 +679,25 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
             }
           }
           if (patch.prescriberId !== undefined) {
-            if (patch.prescriberId !== null) await prescriberOf(doc.profileId, patch.prescriberId);
+            if (patch.prescriberId !== null) await prescriberOf(repos, doc.profileId, patch.prescriberId);
             next.prescriberId = patch.prescriberId;
           }
-          return withOwnerOne(await repos.documents.put(next));
+          return withOwnerOne(repos, await repos.documents.put(next));
         }),
       ),
 
       file: guarded(loadFile),
 
       fileRecord: guarded(async (id) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           const doc = await need(repos.documents.get(id), 'record');
-          await assertOwned(doc);
+          await assertOwned(repos, doc);
           return doc.state === 'filed' ? doc : repos.documents.put({ ...doc, state: 'filed' });
         }),
       ),
 
       remove: guarded(async (id) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           const doc = await need(repos.documents.get(id), 'record');
           const removedAt = nowIso();
 
@@ -735,7 +735,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       ),
 
       assignProfile: guarded(async (id, profileId) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           const doc = await need(repos.documents.get(id), 'record');
           await need(repos.profiles.get(profileId), 'profile');
           const reviewedAt = nowIso();
@@ -743,11 +743,11 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           if (doc.profileId === profileId) {
             // "It is theirs" answers the question; the name on the paper stays what it is.
             for (const e of await repos.fieldEvidence.byDocument(id)) if (e.field === 'patient_name') await repos.fieldEvidence.put({ ...e, ...answered(e) });
-            return withOwnerOne(doc);
+            return withOwnerOne(repos, doc);
           }
           // Whatever the previous person's data took from this record is put right in the same step.
           for (const entry of (await repos.routine.byProfile(doc.profileId)).filter((m) => m.sourceDocumentId === id)) {
-            await applyPlan(doc.profileId, planSourceMoved(entry, id, ruleCtx()));
+            await applyPlan(repos, doc.profileId, planSourceMoved(entry, id, ruleCtx()));
           }
           for (const visit of await repos.visits.byProfile(doc.profileId)) {
             if (visit.sharedDocumentIds.includes(id)) await repos.visits.put({ ...visit, sharedDocumentIds: visit.sharedDocumentIds.filter((d) => d !== id) });
@@ -778,7 +778,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       }),
 
       reviewFields: guarded(async (id, decisions) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           const doc = await need(repos.documents.get(id), 'record');
           const current = await repos.fieldEvidence.byDocument(id);
           const next = decideFields(current, decisions, nowIso(), todayFor(doc.profileId, deviceToday()));
@@ -815,7 +815,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         const patientNameRead = readPatientName(result.parsed.text);
         const classification = classify(result.parsed.text);
 
-        const { fields, patientMatch } = await repos.transaction(async () => {
+        const { fields, patientMatch } = await repos.transaction(async (repos) => {
           const doc = await need(repos.documents.get(documentId), 'record');
           // Reading takes a while: the record may have been moved to another person meanwhile, so
           // whose it is now decides what is stored.
@@ -866,9 +866,9 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     },
     prescriptions: {
       save: guarded(async (documentId, prescriberId, input) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           const doc = await need(repos.documents.get(documentId), 'record');
-          await prescriberOf(doc.profileId, prescriberId);
+          await prescriberOf(repos, doc.profileId, prescriberId);
           if (new Set(input.map((l) => l.lineIndex)).size !== input.length) {
             throw new ServiceError('unknown', 'Each line of the prescription must have its own number.');
           }
@@ -908,11 +908,11 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           }
           const filedDoc = doc.prescriberId === prescriberId ? doc : await repos.documents.put({ ...doc, prescriberId });
 
-          const previous = await storedProposalOf(documentId);
+          const previous = await storedProposalOf(repos, documentId);
           // Saving again is a fresh look: a dismissed review opens again, for this prescriber.
           const base = previous ? { ...previous, prescriberId, status: previous.status === 'dismissed' ? ('open' as const) : previous.status } : null;
-          const next = await currentProposal(filedDoc, lines, base);
-          return { lines, proposal: await keepProposal(next, previous) };
+          const next = await currentProposal(repos, filedDoc, lines, base);
+          return { lines, proposal: await keepProposal(repos, next, previous) };
         }),
       ),
 
@@ -948,45 +948,45 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       }),
 
       add: guarded(async (profileId, input, opts) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           await need(repos.profiles.get(profileId), 'profile');
           if (opts.documentId !== null) {
             const doc = await need(repos.documents.get(opts.documentId), 'record');
             if (doc.profileId !== profileId) throw notFound('record');
-            await assertOwned(doc);
-            await gateDocument(doc.id);
+            await assertOwned(repos, doc);
+            await gateDocument(repos, doc.id);
           }
           const plan = planAdd(profileId, input, opts, ruleCtx());
-          await applyPlan(profileId, plan);
+          await applyPlan(repos, profileId, plan);
           return plan.upserts[0];
         }),
       ),
 
       update: guarded(async (id, patch) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           const entry = await need(repos.routine.get(id), 'medicine');
           const plan = planUpdate(entry, patch, ruleCtx());
-          await applyPlan(entry.profileId, plan);
+          await applyPlan(repos, entry.profileId, plan);
           return plan.upserts[0] ?? entry;
         }),
       ),
 
       setStatus: guarded(async (id, status) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           const entry = await need(repos.routine.get(id), 'medicine');
           const plan = planSetStatus(entry, status, ruleCtx());
-          await applyPlan(entry.profileId, plan);
+          await applyPlan(repos, entry.profileId, plan);
           return plan.upserts[0] ?? entry;
         }),
       ),
 
       undo: guarded(async (eventId) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           const target = await need(repos.routineEvents.get(eventId), 'change');
           const events = await repos.routineEvents.byProfile(target.profileId);
           const entries = new Map((await repos.routine.byProfile(target.profileId)).map((m) => [m.id, m]));
           const plan = planUndo(target, events, entries, ruleCtx());
-          await applyPlan(target.profileId, plan);
+          await applyPlan(repos, target.profileId, plan);
 
           // The review row whose decision made this change can be answered again.
           if (target.proposalId !== null) {
@@ -1009,23 +1009,23 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       ),
 
       proposalFor: guarded(async (documentId) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           const doc = await need(repos.documents.get(documentId), 'record');
           const lines = await repos.prescriptionLines.byDocument(documentId);
-          const previous = await storedProposalOf(documentId);
+          const previous = await storedProposalOf(repos, documentId);
           if (lines.length === 0) return previous ? toPublic(previous) : null;
           // Opening the review from the document page reopens a dismissed one.
           const base = previous && previous.status === 'dismissed' ? { ...previous, status: 'open' as const } : previous;
-          const next = await currentProposal(doc, lines, base);
-          return keepProposal(next, previous);
+          const next = await currentProposal(repos, doc, lines, base);
+          return keepProposal(repos, next, previous);
         }),
       ),
 
       decide: guarded(async (proposalId, decisions, expectedRevision) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           const stored = (await need(repos.proposals.get(proposalId), 'review')) as StoredProposal;
           const doc = await need(repos.documents.get(stored.documentId), 'record');
-          await assertOwned(doc);
+          await assertOwned(repos, doc);
           const lines = await repos.prescriptionLines.byDocument(doc.id);
           const routine = await repos.routine.byProfile(doc.profileId);
           const currentRevision = await repos.routineRevision.get(doc.profileId);
@@ -1040,12 +1040,12 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
               expectedRevision,
               currentRevision,
               entries: new Map(routine.map((m) => [m.id, m])),
-              nextVisit: await nextVisit(doc.profileId),
+              nextVisit: await nextVisit(repos, doc.profileId),
               rebuild: rebuildWith(base),
             },
             { now, newId },
           );
-          const revision = await applyPlan(doc.profileId, result.plan);
+          const revision = await applyPlan(repos, doc.profileId, result.plan);
           if (result.visit) await repos.visits.put(result.visit);
           const proposal: StoredProposal = {
             ...result.proposal,
@@ -1058,7 +1058,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       ),
 
       dismiss: guarded(async (proposalId) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           const stored = (await need(repos.proposals.get(proposalId), 'review')) as StoredProposal;
           const next: StoredProposal = { ...stored, status: 'dismissed' };
           if (stored.status !== 'dismissed') await repos.proposals.put(next);
@@ -1067,10 +1067,10 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       ),
 
       resolveLegacy: guarded(async (profileId, takingIds, notTakingIds) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           await need(repos.profiles.get(profileId), 'profile');
           const plan = planResolveLegacy(await repos.routine.byProfile(profileId), takingIds, notTakingIds, ruleCtx());
-          await applyPlan(profileId, plan);
+          await applyPlan(repos, profileId, plan);
           return plan.upserts;
         }),
       ),
@@ -1092,7 +1092,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       }),
 
       log: guarded(async (medicineId, input) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           const medicine = await need(repos.routine.get(medicineId), 'medicine');
           const dose = checkDose(input, todayFor(medicine.profileId, deviceToday()));
           // One log per medicine, day and set time; each dose taken when needed is its own.
@@ -1113,7 +1113,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       }),
 
       setSupply: guarded(async (medicineId, input) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           const medicine = await need(repos.routine.get(medicineId), 'medicine');
           const checked = checkSupply({ unitsLeft: input.unitsLeft, countedOn: input.countedOn ?? null, expiresOn: input.expiresOn }, todayFor(medicine.profileId, deviceToday()));
           return repos.supplies.put({ id: medicineId, profileId: medicine.profileId, medicineId, ...checked, updatedAt: nowIso() });
@@ -1128,7 +1128,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       }),
 
       add: guarded(async (profileId, input) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           const profile = await need(repos.profiles.get(profileId), 'profile');
           const existing = await repos.healthEntries.byProfile(profileId);
           if (input.documentId) {
@@ -1151,13 +1151,13 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     labs: {
       list: guarded(async (profileId) => {
         // Results of a record that may be someone else's are not this person's results yet.
-        const pending = new Set((await withOwner(await repos.documents.byProfile(profileId))).filter((d) => d.ownerPending).map((d) => d.id));
-        return withReportDates((await repos.labResults.byProfile(profileId)).filter((r) => r.documentId === null || !pending.has(r.documentId)));
+        const pending = new Set((await withOwner(repos, await repos.documents.byProfile(profileId))).filter((d) => d.ownerPending).map((d) => d.id));
+        return withReportDates(repos, (await repos.labResults.byProfile(profileId)).filter((r) => r.documentId === null || !pending.has(r.documentId)));
       }),
 
       forDocument: guarded(async (documentId) => {
         await need(repos.documents.get(documentId), 'record');
-        return withReportDates(await repos.labResults.byDocument(documentId));
+        return withReportDates(repos, await repos.labResults.byDocument(documentId));
       }),
 
       read: guarded(async (documentId) => {
@@ -1165,7 +1165,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         const isPdf = file.blob.type === 'application/pdf' || file.mimeType === 'application/pdf';
         // Values are read from a PDF's text layer only. A photo or scanned page is typed in.
         const text = isPdf ? (await reading.pdfPages(file.blob)).pages.join('\n') : '';
-        return repos.transaction(async () => {
+        return repos.transaction(async (repos) => {
           const existing = await repos.labResults.byDocument(documentId);
           const doc = await need(repos.documents.get(documentId), 'record');
           const merged = mergeReadResults(existing, parseLabLines(text), {
@@ -1173,12 +1173,12 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           }, nowIso());
           await repos.labResults.bulkDelete(merged.remove);
           await repos.labResults.bulkPut(merged.add);
-          return withReportDates(await repos.labResults.byDocument(documentId));
+          return withReportDates(repos, await repos.labResults.byDocument(documentId));
         });
       }),
 
       add: guarded(async (profileId, documentId, input) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           await need(repos.profiles.get(profileId), 'profile');
           let takenOn = input.takenOn ?? null;
           if (documentId !== null) {
@@ -1195,7 +1195,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       ),
 
       review: guarded(async (decisions) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           const now = nowIso();
           const out: LabResult[] = [];
           for (const decision of decisions) {
@@ -1207,7 +1207,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
               out.push(next);
             }
           }
-          return withReportDates(out);
+          return withReportDates(repos, out);
         }),
       ),
     },
@@ -1241,7 +1241,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     records: {
       search: guarded(async (profileId, query) => {
         await need(repos.profiles.get(profileId), 'profile');
-        return searchRecords(await ownDocuments(profileId), await repos.prescribers.byProfile(profileId), query ?? {});
+        return searchRecords(await ownDocuments(repos, profileId), await repos.prescribers.byProfile(profileId), query ?? {});
       }),
 
       // The language model: on this device (options.onDevice), or on the server only with the user's
@@ -1301,7 +1301,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       // Deterministic: fixed patterns, no model. The question and the records are only data.
       ask: guarded(async (profileId, question) => {
         const profile = await need(repos.profiles.get(profileId), 'profile');
-        const documents = await ownDocuments(profileId);
+        const documents = await ownDocuments(repos, profileId);
         const prescribers = await repos.prescribers.byProfile(profileId);
         const routine = await repos.routine.byProfile(profileId);
         const lines = await repos.prescriptionLines.byDocuments(documents.map((d) => d.id));
@@ -1338,14 +1338,14 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         const withValues = async (answer: Parameters<typeof withLabValues>[0]) => withLibrary(withLabValues(
           answer,
           asked,
-          await withReportDates((await repos.labResults.byProfile(profileId)).filter((r) => r.documentId === null || own.has(r.documentId))),
+          await withReportDates(repos, (await repos.labResults.byProfile(profileId)).filter((r) => r.documentId === null || own.has(r.documentId))),
           new Map(documents.map((d) => [d.id, d.title])),
         ), asked, libraryCtx);
         if (parsed.kind === 'not_understood') {
           return tagged(await withValues({ ...empty, understood: false, kind: 'not_understood' as const, interpretedAs: '', text: `That question is not one CareVault understands. ${HINT}` }));
         }
         if (parsed.kind === 'questions') {
-          const answer = questionsAnswer(await nextVisit(profileId), prescribers);
+          const answer = questionsAnswer(await nextVisit(repos, profileId), prescribers);
           return tagged({ ...empty, understood: true, kind: 'questions' as const, interpretedAs: 'Questions saved for the next visit', questions: answer.questions, text: answer.text });
         }
         if (parsed.kind === 'routine') {
@@ -1376,13 +1376,13 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     visits: {
       next: guarded(async (profileId) => {
         await need(repos.profiles.get(profileId), 'profile');
-        return nextVisit(profileId);
+        return nextVisit(repos, profileId);
       }),
 
       save: guarded(async (input) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           await need(repos.profiles.get(input.profileId), 'profile');
-          await prescriberOf(input.profileId, input.prescriberId);
+          await prescriberOf(repos, input.profileId, input.prescriberId);
           if (typeof input.at !== 'string' || Number.isNaN(Date.parse(input.at))) {
             throw new ServiceError('unknown', 'Please enter the date and time of the visit.');
           }
@@ -1390,7 +1390,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
             const existing = await repos.visits.get(input.id);
             if (existing && existing.profileId !== input.profileId) throw notFound('visit');
           }
-          const known = new Set((await ownDocuments(input.profileId)).map((d) => d.id));
+          const known = new Set((await ownDocuments(repos, input.profileId)).map((d) => d.id));
           const seen = new Set<string>();
           const questions: Question[] = [];
           for (const q of input.questions ?? []) {
@@ -1416,8 +1416,8 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       ),
 
       addQuestion: guarded(async (visitId, text, link) =>
-        repos.transaction(async () => {
-          const visit = await visitOf(visitId);
+        repos.transaction(async (repos) => {
+          const visit = await visitOf(repos, visitId);
           const clean = (text ?? '').trim().replace(/\s+/g, ' ');
           if (!clean) throw new ServiceError('unknown', 'Please write the question.');
           if (link?.medicineId) {
@@ -1436,17 +1436,17 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       ),
 
       removeQuestion: guarded(async (visitId, questionId) =>
-        repos.transaction(async () => {
-          const visit = await visitOf(visitId);
+        repos.transaction(async (repos) => {
+          const visit = await visitOf(repos, visitId);
           if (!visit.questions.some((q) => q.id === questionId)) return visit;
           return repos.visits.put({ ...visit, questions: visit.questions.filter((q) => q.id !== questionId) });
         }),
       ),
 
       setSharedDocuments: guarded(async (visitId, documentIds) =>
-        repos.transaction(async () => {
-          const visit = await visitOf(visitId);
-          const known = new Set((await ownDocuments(visit.profileId)).map((d) => d.id));
+        repos.transaction(async (repos) => {
+          const visit = await visitOf(repos, visitId);
+          const known = new Set((await ownDocuments(repos, visit.profileId)).map((d) => d.id));
           const unknown = documentIds.filter((id) => !known.has(id));
           if (unknown.length > 0) throw notFound('record');
           return repos.visits.put({ ...visit, sharedDocumentIds: [...new Set(documentIds)] });
@@ -1455,17 +1455,17 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     },
 
     passport: {
-      live: guarded((profileId) => livePassport(profileId)),
+      live: guarded((profileId) => livePassport(repos, profileId)),
 
       snapshot: guarded(async (profileId, reason) =>
-        repos.transaction(async () => {
+        repos.transaction(async (repos) => {
           if (!['manual', 'print', 'share'].includes(reason)) throw new ServiceError('unknown', 'Unknown reason for the copy.');
-          const live = await livePassport(profileId);
+          const live = await livePassport(repos, profileId);
           const [latest] = await repos.snapshots.byProfile(profileId);
           const { snapshot, created } = planSnapshot(live, latest ?? null, reason, ruleCtx());
           if (created) await repos.snapshots.put(snapshot);
           // A copy frozen when the share dialog opened, never shared: it becomes this print or save.
-          else if (snapshot.reason === 'share' && reason !== 'share' && !(await sharedSnapshotIds(profileId)).has(snapshot.id)) {
+          else if (snapshot.reason === 'share' && reason !== 'share' && !(await sharedSnapshotIds(repos, profileId)).has(snapshot.id)) {
             const kept = { ...snapshot, reason };
             await repos.snapshots.put(kept);
             return kept;
@@ -1478,7 +1478,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
       // without a link is not listed (it stays stored, so the dialog can be opened again).
       snapshots: guarded(async (profileId) => {
         await need(repos.profiles.get(profileId), 'profile');
-        const shared = await sharedSnapshotIds(profileId);
+        const shared = await sharedSnapshotIds(repos, profileId);
         return (await repos.snapshots.byProfile(profileId)).filter((s) => s.reason !== 'share' || shared.has(s.id));
       }),
 
@@ -1591,7 +1591,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         } catch {
           // Nothing to undo: the original is stored.
         }
-        return { record: await withOwnerOne(await need(repos.documents.get(record.id), 'record')), duplicate };
+        return { record: await withOwnerOne(repos, await need(repos.documents.get(record.id), 'record')), duplicate };
       }),
     },
 

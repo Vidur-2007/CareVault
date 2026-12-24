@@ -9,6 +9,7 @@ import { todayFor } from '../../../contract/today';
 import { createRealServicesV2 } from '../createRealServicesV2';
 import { CareVaultDbV2 } from './schema';
 import { SAMPLE_DATES_KEY } from './seed';
+import { opened, patch } from './opened';
 
 let counter = 0;
 const newDb = () => new CareVaultDbV2(`sample-dates-test-${(counter += 1)}`);
@@ -31,15 +32,15 @@ describe('loading the sample on a later day', () => {
     const services = make(db, '2026-12-24T09:00:00+05:30');
     await services.profiles.loadSampleProfile();
 
-    expect((await db.visits.get(IDS.visit))!.at).toBe('2026-12-28T10:30:00+05:30');
-    const lipid = (await db.documents.get(IDS.documents.lipidProfile))!;
+    expect((await opened(db).visits.get(IDS.visit))!.at).toBe('2026-12-28T10:30:00+05:30');
+    const lipid = (await opened(db).documents.get(IDS.documents.lipidProfile))!;
     expect(lipid.clinicalDate).toBe('2026-11-12');
     expect(lipid.addedAt).toBe('2026-12-22T18:20:00+05:30');
-    const ldl = (await db.labResults.get('sample-lab-ldl-2026-11'))!;
+    const ldl = (await opened(db).labResults.get('sample-lab-ldl-2026-11'))!;
     expect(ldl.takenOn).toBe('2026-11-12');
-    expect((await db.healthEntries.get(IDS.health.sulfaAllergy))!.recordedAt).toBe('2026-07-11T09:10:00+05:30');
-    expect((await db.documents.toArray()).map((d) => d.id).sort()).toEqual(sampleCase.documents.map((d) => d.id).sort());
-    expect((await db.settings.get(SAMPLE_DATES_KEY))?.value).toBe(true);
+    expect((await opened(db).healthEntries.get(IDS.health.sulfaAllergy))!.recordedAt).toBe('2026-07-11T09:10:00+05:30');
+    expect((await opened(db).documents.toArray()).map((d) => d.id).sort()).toEqual(sampleCase.documents.map((d) => d.id).sort());
+    expect((await opened(db).settings.get(SAMPLE_DATES_KEY))?.value).toBe(true);
 
     // The next visit is still ahead, and the passport is prepared today.
     expect((await services.visits.next(IDS.ramesh))!.at).toBe('2026-12-28T10:30:00+05:30');
@@ -49,7 +50,7 @@ describe('loading the sample on a later day', () => {
   it('on the sample’s own day, nothing moves', async () => {
     const db = newDb();
     await make(db, `${SAMPLE_TODAY}T09:00:00+05:30`).profiles.loadSampleProfile();
-    expect((await db.visits.get(IDS.visit))!.at).toBe(WRITTEN_VISIT);
+    expect((await opened(db).visits.get(IDS.visit))!.at).toBe(WRITTEN_VISIT);
   });
 });
 
@@ -64,41 +65,41 @@ describe('a sample loaded before its dates were relative', () => {
     // As stored before this change: no mark that the dates are relative.
     await db.settings.delete(SAMPLE_DATES_KEY);
     // The family moved the visit, and added an entry, on the sample profile.
-    await db.visits.update(IDS.visit, { at: '2026-11-20T09:00:00+05:30' });
+    await patch(db, 'visits', IDS.visit, { at: '2026-11-20T09:00:00+05:30' });
     await db.healthEntries.put({
       id: 'mine-allergy', profileId: IDS.ramesh, kind: 'allergy', text: 'Penicillin: hives', noneKnown: false,
       source: 'caregiver_reported', documentId: null, recordedAt: '2026-11-15T08:00:00+05:30',
     });
-    return { db, mine: (await db.profiles.get(mine.id))! };
+    return { db, mine: (await opened(db).profiles.get(mine.id))! };
   }
 
   it('is moved once at start-up; real profiles and the family’s own changes stay as they were', async () => {
     const { db, mine } = await oldInstall();
     make(db, '2026-12-24T09:00:00+05:30');
-    await vi.waitFor(async () => expect((await db.settings.get(SAMPLE_DATES_KEY))?.value).toBe(true));
+    await vi.waitFor(async () => expect((await opened(db).settings.get(SAMPLE_DATES_KEY))?.value).toBe(true));
 
-    expect((await db.documents.get(IDS.documents.lipidProfile))!.addedAt).toBe('2026-12-22T18:20:00+05:30');
-    expect((await db.documents.get(IDS.documents.lipidProfile))!.clinicalDate).toBe('2026-11-12');
-    expect((await db.routineEvents.get('sample-event-pantoprazole-added'))!.at).toBe('2026-07-11T09:30:00+05:30');
+    expect((await opened(db).documents.get(IDS.documents.lipidProfile))!.addedAt).toBe('2026-12-22T18:20:00+05:30');
+    expect((await opened(db).documents.get(IDS.documents.lipidProfile))!.clinicalDate).toBe('2026-11-12');
+    expect((await opened(db).routineEvents.get('sample-event-pantoprazole-added'))!.at).toBe('2026-07-11T09:30:00+05:30');
     // Changed by the family, or added by them: kept exactly.
-    expect((await db.visits.get(IDS.visit))!.at).toBe('2026-11-20T09:00:00+05:30');
-    expect((await db.healthEntries.get('mine-allergy'))!.recordedAt).toBe('2026-11-15T08:00:00+05:30');
+    expect((await opened(db).visits.get(IDS.visit))!.at).toBe('2026-11-20T09:00:00+05:30');
+    expect((await opened(db).healthEntries.get('mine-allergy'))!.recordedAt).toBe('2026-11-15T08:00:00+05:30');
     // A real profile is never touched.
-    expect(await db.profiles.get(mine.id)).toEqual(mine);
+    expect(await opened(db).profiles.get(mine.id)).toEqual(mine);
 
     // A later start-up moves nothing again.
     make(db, '2027-02-01T09:00:00+05:30');
     const services = make(db, '2027-02-01T09:00:00+05:30');
     await services.passport.live(IDS.ramesh);
-    expect((await db.documents.get(IDS.documents.lipidProfile))!.addedAt).toBe('2026-12-22T18:20:00+05:30');
+    expect((await opened(db).documents.get(IDS.documents.lipidProfile))!.addedAt).toBe('2026-12-22T18:20:00+05:30');
   });
 
   it('is not moved on the sample’s own day, and a device with no sample is left alone', async () => {
     const { db } = await oldInstall();
     const services = make(db, `${SAMPLE_TODAY}T18:00:00+05:30`);
     await services.passport.live(IDS.ramesh);
-    expect((await db.documents.get(IDS.documents.lipidProfile))!.addedAt).toBe(sampleCase.documents.find((d) => d.id === IDS.documents.lipidProfile)!.addedAt);
-    expect(await db.settings.get(SAMPLE_DATES_KEY)).toBeUndefined();
+    expect((await opened(db).documents.get(IDS.documents.lipidProfile))!.addedAt).toBe(sampleCase.documents.find((d) => d.id === IDS.documents.lipidProfile)!.addedAt);
+    expect(await opened(db).settings.get(SAMPLE_DATES_KEY)).toBeUndefined();
 
     const empty = newDb();
     const fresh = make(empty, '2026-12-24T09:00:00+05:30');

@@ -33,16 +33,19 @@ afterEach(async () => {
 describe('schema v2', () => {
   it('has the v2 tables and indexes, and no v1-only tables', async () => {
     await db.open();
-    expect(db.verno).toBe(8);
-    expect(db.tables.map((t) => t.name).sort()).toEqual([...TABLE_NAMES_V2].sort());
+    expect(db.verno).toBe(9);
+    expect(db.tables.map((t) => t.name).sort()).toEqual([...TABLE_NAMES_V2, 'vault', 'vaultStaging'].sort());
     const indexes = (name: string) => db.table(name).schema.indexes.map((i) => i.name).sort();
-    expect(indexes('documents')).toEqual(['[profileId+sha256]', 'clinicalDate', 'profileId']);
-    expect(indexes('routine')).toEqual(['[profileId+status]', 'profileId']);
+    // Version 9: only readable fields are indexed (vault/sealing.ts).
+    expect(indexes('documents')).toEqual(['profileId']);
+    expect(indexes('routine')).toEqual(['profileId']);
+    expect(indexes('routineEvents')).toEqual(['medicineId', 'profileId']);
+    expect(indexes('visits')).toEqual(['profileId']);
     expect(indexes('fieldEvidence')).toEqual(['documentId', 'profileId']);
     expect(indexes('shares')).toEqual(['profileId']);
     expect(indexes('gmailImports')).toEqual(['documentId', 'profileId']);
     expect(indexes('labResults')).toEqual(['documentId', 'profileId']);
-    expect(indexes('doseLogs')).toEqual(['day', 'medicineId', 'profileId']);
+    expect(indexes('doseLogs')).toEqual(['medicineId', 'profileId']);
     expect(indexes('supplies')).toEqual(['profileId']);
     expect(db.table('gmailImports').schema.primKey.name).toBe('[profileId+messageId+attachmentId]');
     for (const name of TABLE_NAMES_V2) {
@@ -155,7 +158,7 @@ describe('batches and notifications', () => {
     const listener = vi.fn();
     await tick();
     notifier.subscribe(listener);
-    await expect(repos.transaction(async () => {
+    await expect(repos.transaction(async (repos) => {
       await repos.routine.put({ ...sampleCase.routine[0], status: 'stopped' });
       await repos.routineRevision.bump(IDS.ramesh);
       await repos.healthEntries.bulkDelete([IDS.health.sulfaAllergy]);
@@ -184,12 +187,12 @@ describe('batches and notifications', () => {
     await tick();
     const listener = vi.fn();
     notifier.subscribe(listener);
-    const read = await repos.transaction(async () => (await repos.routine.byProfile(IDS.ramesh)).length);
+    const read = await repos.transaction(async (repos) => (await repos.routine.byProfile(IDS.ramesh)).length);
     await tick();
     expect(read).toBeGreaterThan(0);
     expect(listener).not.toHaveBeenCalled();
     // The same kind of batch that writes does notify, once.
-    await repos.transaction(async () => {
+    await repos.transaction(async (repos) => {
       await repos.routine.byProfile(IDS.ramesh);
       await repos.routineRevision.bump(IDS.ramesh);
     });
@@ -203,8 +206,8 @@ describe('batches and notifications', () => {
     const listener = vi.fn();
     notifier.subscribe(listener);
     await Promise.all([
-      repos.transaction(async () => repos.routine.byProfile(IDS.ramesh)),
-      repos.transaction(async () => repos.routineRevision.bump(IDS.ramesh)),
+      repos.transaction(async (repos) => repos.routine.byProfile(IDS.ramesh)),
+      repos.transaction(async (repos) => repos.routineRevision.bump(IDS.ramesh)),
     ]);
     await tick();
     expect(listener).toHaveBeenCalledTimes(1);
@@ -250,7 +253,7 @@ describe('upgrading a version 6 database (lab results without a qualifier)', () 
 
     const upgraded = new CareVaultDbV2(name);
     await upgraded.open();
-    expect(upgraded.verno).toBe(8);
+    expect(upgraded.verno).toBe(9);
     const after = await upgraded.labResults.toArray();
     expect(after).toHaveLength(before.length);
     for (const row of after) {
@@ -285,7 +288,7 @@ describe('upgrading a populated v1 database in place', () => {
     let n = 0;
     const upgraded = new CareVaultDbV2(name, { now: () => new Date('2026-11-20T10:00:00Z'), newId: () => `migrated-${(n += 1)}` });
     await upgraded.open();
-    expect(upgraded.verno).toBe(8);
+    expect(upgraded.verno).toBe(9);
     expect(upgraded.tables.map((t) => t.name)).not.toContain('medicines');
 
     // Nothing lost: every v1 row has its v2 counterpart under the same id.

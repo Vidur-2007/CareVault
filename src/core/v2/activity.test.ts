@@ -10,6 +10,7 @@ import type { OcrEngineV2 } from './reading/ocr';
 import type { ReadingDepsV2 } from './reading/read';
 import { createRealServicesV2 } from './createRealServicesV2';
 import { CareVaultDbV2 } from './db/schema';
+import { opened } from './db/opened';
 
 let counter = 0;
 let db: CareVaultDbV2;
@@ -63,7 +64,7 @@ describe('what the log records', () => {
     expect(log.map((e) => [e.kind, e.profileId, e.model, e.ok])).toEqual([['ask', IDS.ramesh, 'qwen', false], ['ask', IDS.ramesh, 'qwen', true]]);
     const sent = JSON.parse(String(fetcher.mock.calls.find(([u]) => u === '/api/ask')![1].body)) as { records: unknown[] };
     expect(log[1].count).toBe(sent.records.length);
-    const stored = JSON.stringify((await db.settings.get('activityLog'))?.value);
+    const stored = JSON.stringify((await opened(db).settings.get('activityLog'))?.value);
     for (const secret of ['sugar', '182', 'Metformin', 'Ramesh', 'Patient A']) expect(stored).not.toContain(secret);
   });
 
@@ -95,11 +96,11 @@ describe('what the log records', () => {
     });
     await services.records.askAssistant(IDS.ramesh, QUESTION);
     await services.records.askGeneral(IDS.ramesh, 'What is metformin for Ramesh?');
-    const stored = JSON.stringify((await db.settings.get('activityLog'))?.value);
+    const stored = JSON.stringify((await opened(db).settings.get('activityLog'))?.value);
     for (const secret of ['sugar', '182', 'Metformin', 'metformin', 'Ramesh', 'Patient A', 'NHS']) expect(stored).not.toContain(secret);
     expect(await services.activity.list()).toHaveLength(2);
     await services.device.eraseAll({ leaveLinks: true });
-    expect(await db.settings.get('activityLog')).toBeUndefined();
+    expect(await opened(db).settings.get('activityLog')).toBeUndefined();
     expect(await services.activity.list()).toEqual([]);
   });
 });

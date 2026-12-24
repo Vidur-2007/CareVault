@@ -8,6 +8,7 @@ import type { CareVaultServices } from '../../contract/services';
 import type { ExtractedLine, FieldEvidence, ID, Ingredient, ProposalRow, RoutineProposal, ServiceError } from '../../contract/types';
 import { createRealServicesV2 } from './createRealServicesV2';
 import { CareVaultDbV2 } from './db/schema';
+import { opened } from './db/opened';
 
 const M = IDS.medicines;
 const P = IDS.prescribers;
@@ -217,7 +218,7 @@ describe('deciding', () => {
     ]);
     expect(result.questionsAdded[0]).toMatchObject({ source: 'review', medicineId: M.telmisartan40, documentId: proposal!.documentId });
     expect(result.questionsAdded[2].medicineId).toBeNull();
-    const visit = await db.visits.get(IDS.visit);
+    const visit = await opened(db).visits.get(IDS.visit);
     expect(visit!.questions.slice(-3)).toEqual(result.questionsAdded);
     // Every asked row has an answer.
     expect(result.proposal.status).toBe('reviewed');

@@ -32,9 +32,11 @@ afterEach(async () => {
 /** Every table and file, for comparing two databases. */
 async function dump(repos: ReposV2) {
   const tables: Record<string, unknown[]> = {};
-  for (const table of repos.db.tables) {
-    if (table.name === 'files') continue;
-    tables[table.name] = (await table.toArray()).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  // As put: sealed rows differ on every write (a fresh IV), so they are opened first.
+  const all = await repos.snapshot();
+  for (const name of TABLE_NAMES_V2) {
+    if (name === 'files') continue;
+    tables[name] = all[name].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
   }
   const files = await Promise.all(
     (await repos.files.all()).map(async (f) => [f.id, f.blob.type, await f.blob.text()]),

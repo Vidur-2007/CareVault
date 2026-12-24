@@ -125,13 +125,13 @@ export async function exportBackupV2(repos: ReposV2, passphrase: string, options
  */
 export async function sealBackupV2(repos: ReposV2, passphrase: string, options: BackupOptions = {}): Promise<Blob> {
 
-  // One read transaction over every table, so the copy is consistent. Blobs are turned into
-  // bytes afterwards: awaiting a Blob inside the transaction would end it early.
-  const { tables, storedFiles } = await repos.db.transaction('r', repos.db.tables, async () => {
-    const read: Partial<DataTables> = {};
-    for (const name of DATA_TABLES) read[name] = (await repos.db.table(name).toArray()) as Rows;
-    return { tables: read as DataTables, storedFiles: (await repos.db.files.toArray()) as StoredFile[] };
-  });
+  // Every table read while no write can run, so the copy is consistent; opened when the records
+  // are encrypted, as the backup has its own passphrase. Blobs are turned into bytes afterwards.
+  const all = await repos.snapshot();
+  const read: Partial<DataTables> = {};
+  for (const name of DATA_TABLES) read[name] = all[name] as Rows;
+  const tables = read as DataTables;
+  const storedFiles = all.files as StoredFile[];
   const files = await Promise.all(
     storedFiles.map(async (file) => ({ id: file.id, type: file.blob.type, data: toBase64Url(await file.blob.arrayBuffer()) })),
   );
@@ -261,9 +261,9 @@ export async function importBackupV2(repos: ReposV2, file: Blob, passphrase: str
     throw unreadable('a stored file is damaged.');
   }
 
-  await repos.transaction(async () => {
+  await repos.transaction(async (repos) => {
     await repos.clearAll();
-    for (const name of DATA_TABLES) await repos.db.table(name).bulkPut(tables[name]);
+    for (const name of DATA_TABLES) await repos.putRows(name, tables[name]);
     await repos.files.bulkPut(blobs);
   });
   // The features' data is the UI's to put back (features/backupExtras.ts): it is kept in the browser, not here.
