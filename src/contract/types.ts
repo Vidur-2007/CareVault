@@ -475,8 +475,23 @@ export interface Passport {
   procedures: string[];
   recentChanges: { kind: 'started' | 'changed' | 'stopped' | 'not_started'; text: string; on: ISODate; prescribedOn?: ISODate | null }[];
   flags: string[];                  // possible duplicate ingredients, worded as in section 9.5
+  /**
+   * Every safety finding (contract/safetyFindings.ts), allergy conflicts first. Absent on passports
+   * frozen before it was recorded: those show their flags (passportFindings).
+   */
+  findings?: PassportFinding[];
   documents: SnapshotDocument[];
   questions: string[];
+}
+
+/** One safety finding, as frozen into a passport. */
+export interface PassportFinding {
+  /** allergy, duplicate, caution: a fixed rule found it. not_checked: a medicine whose ingredients are not known. flag: an old passport's line. */
+  kind: 'allergy' | 'duplicate' | 'caution' | 'not_checked' | 'flag';
+  title: string;
+  body: string;
+  /** The published source of a caution. */
+  source?: { name: string; url: string };
 }
 
 export interface UnresolvedLine {
