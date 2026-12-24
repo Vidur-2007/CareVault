@@ -153,9 +153,9 @@ describe('sample case v2: expected values agree with the rows', () => {
 });
 
 describe('todayFor', () => {
-  it('pins the sample profiles to SAMPLE_TODAY and leaves others on the device date', () => {
-    expect(todayFor(IDS.ramesh, '2027-01-15')).toBe(SAMPLE_TODAY);
-    expect(todayFor(IDS.lakshmi, '2027-01-15')).toBe(SAMPLE_TODAY);
+  it('is the device date for every profile, the sample profiles too (one clock)', () => {
+    expect(todayFor(IDS.ramesh, '2027-01-15')).toBe('2027-01-15');
+    expect(todayFor(IDS.lakshmi, '2027-01-15')).toBe('2027-01-15');
     expect(todayFor('another-profile', '2027-01-15')).toBe('2027-01-15');
     expect(todayFor(null, '2027-01-15')).toBe('2027-01-15');
   });

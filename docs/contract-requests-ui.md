@@ -174,6 +174,16 @@ On `mismatch`, UI spec 4.4 asks "Is it for <profile name>?". For *Yes*, the UI c
 - `Passport.findings?: PassportFinding[]`, frozen with each snapshot and carried in share payloads. It is optional: passports frozen before it show their `flags` (`passportFindings()`), so old snapshots and old links open as before. `flags` is still filled, for older app versions reading a new link.
 - The share client's schema accepts `findings`; payload versions are unchanged.
 
+## v2-9. One clock: the sample's dates move to the day it is loaded (done 2026-12-24) (changed behaviour)
+
+**What was wrong.** `todayFor` pinned the sample profiles to 14 Nov 2026, while Home, the dose schedule and the readings used the device's date. One screen said "today" was one day and the next screen another, and the banner had to explain it.
+
+**Change.**
+- `todayFor(profileId, deviceToday)` returns the device date for every profile. Its signature is unchanged.
+- `src/contract/sampleDates.ts`: when the sample is loaded (core `loadSampleProfiles`, mock `seedSample`), every date in it moves by the days from 14 Nov 2026 to the load day, never back. Ids never move. Dates printed on the sample's papers stay as printed (`DocumentRecord.clinicalDate`, `LabResult.takenOn`): the sample PDFs are scans and cannot change, a record must match its original, and the tour's prescription (13 Nov 2026 on paper) must still follow Dr. Rao's latest stored one (28 Oct 2026).
+- Core, at start-up: a sample loaded before this change is moved once to that day (`moveLoadedSampleDates`, settings key `sampleDatesRelative`). Only rows with the sample's own ids move, and in them only the values still as the fixture wrote them, so real profiles and what the family changed or added on a sample profile are never touched.
+- Tests run on the sample's own calendar: UI tests start each test at 10:00 on 14 Nov 2026 (`src/ui/test/configureTesting.ts`), and core tests pass `now`.
+
 ## Notes, not requests
 
 - **Mock and core aligned in step 4:**

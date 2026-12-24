@@ -265,3 +265,12 @@ describe('one-time links in the tour', () => {
     expect(within(shareItem()).queryByText(/once only/)).toBeNull();
   });
 });
+
+describe('the sample banner', () => {
+  it('says the sample’s dates come from the day it was loaded, with no calendar of its own', async () => {
+    renderAt('/');
+    const banner = (await screen.findByText(/is fictional/)).closest('p')!;
+    expect(banner).toHaveTextContent('Its dates were set from the day the sample was loaded; the dates printed on its papers stay as printed.');
+    expect(banner).not.toHaveTextContent(/Records use/);
+  });
+});

@@ -2,14 +2,15 @@
 // FROZEN after Phase 0. Copied from docs/specs/00-overview.spec.md, section 8; change only
 // through docs/contract-requests-<side>.md. The v1 contract is in ./legacy until the merge checkpoint.
 
-import { SAMPLE_PROFILE_IDS, SAMPLE_TODAY } from './fixtures/sampleCase';
 import type { ID, ISODate, ISODateTime } from './types';
 
-/** "Today" for a profile. The sample profiles keep their own calendar so the demo never ages. */
-export function todayFor(profileId: ID | null, deviceToday: ISODate): ISODate {
-  return profileId !== null && (SAMPLE_PROFILE_IDS as readonly string[]).includes(profileId)
-    ? SAMPLE_TODAY
-    : deviceToday;
+/**
+ * "Today" for a profile: the device's date, for every profile. One clock: the sample profiles no
+ * longer keep a calendar of their own; their dates are moved to the day they are loaded instead
+ * (./sampleDates.ts). The profile is kept in the signature so callers need not change.
+ */
+export function todayFor(_profileId: ID | null, deviceToday: ISODate): ISODate {
+  return deviceToday;
 }
 
 /**

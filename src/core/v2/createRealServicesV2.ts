@@ -43,7 +43,7 @@ import { createChangeNotifier } from '../db/events';
 import { exportBackupV2, importBackupV2, LAST_BACKUP_KEY } from './backup/backup';
 import { byOrder, byTime, createReposV2, type ReposV2 } from './db/repos';
 import { CareVaultDbV2 } from './db/schema';
-import { loadSampleProfiles } from './db/seed';
+import { loadSampleProfiles, moveLoadedSampleDates } from './db/seed';
 import { defaultReadingDepsV2, readFile, type ReadingDepsV2 } from './reading/read';
 import { classify } from './rules/classify';
 import { matchPatient, readPatientName } from './rules/patient';
@@ -409,6 +409,9 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     const d = clock();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   };
+  // A sample loaded before its dates were relative moves once to today. Started here, before any
+  // screen reads, so the first read waits for it; a failure leaves the sample as it was.
+  void moveLoadedSampleDates(repos, deviceToday()).catch(() => undefined);
 
   /** The first number to continue from on a history stored before events were numbered. */
   const countBefore = async (profileId: ID) => (await repos.routineEvents.byProfile(profileId)).length;
@@ -597,7 +600,7 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         return repos.profiles.put(next);
       }),
 
-      loadSampleProfile: guarded(() => loadSampleProfiles(repos)),
+      loadSampleProfile: guarded(() => loadSampleProfiles(repos, deviceToday())),
 
       remove: guarded(async (id, opts) => {
         await need(repos.profiles.get(id), 'profile');

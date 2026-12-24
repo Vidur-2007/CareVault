@@ -12,8 +12,6 @@ import { TopNav } from '../components/TopNav';
 import { FeatureOverlays } from '../features/FeatureOverlays';
 import { useCloudNotice, useProfile } from '../hooks/useContexts';
 import { useDoseReminders } from '../hooks/useDoseReminders';
-import { SAMPLE_TODAY } from '../../contract/fixtures/sampleCase';
-import { formatLongDate } from '../lib/format';
 import { isSampleProfile } from '../lib/today';
 import { useMotionPresets } from './motion';
 import { NAV_ITEMS, sectionAfterSwitch } from './navItems';
@@ -88,7 +86,7 @@ export function AppShell() {
       {profile && isSampleProfile(profile.id) && (
         <p data-print-hide className="flex items-start justify-center gap-2 border-b border-line bg-teal-tint/60 px-5 py-2 text-min text-teal-ink">
           <Info aria-hidden className="mt-px size-4 shrink-0" />
-          <span><strong className="font-semibold">Sample profile.</strong> {profile.name} is fictional. Records use {formatLongDate(SAMPLE_TODAY)}. The medicine schedule uses today’s date.</span>
+          <span><strong className="font-semibold">Sample profile.</strong> {profile.name} is fictional. Its dates were set from the day the sample was loaded; the dates printed on its papers stay as printed.</span>
         </p>
       )}
 

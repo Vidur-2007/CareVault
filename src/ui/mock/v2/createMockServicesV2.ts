@@ -11,7 +11,7 @@
 //     'verification'   every routine write that takes values from a document rejects with
 //                      'verification_required';
 //     'assistant'      records.askAssistant and records.askGeneral reject with 'network'.
-// - "Today" is todayFor(profileId, device date): the sample profiles stay on 14 Nov 2026.
+// - "Today" is the device date for every profile; the sample's dates move to the day it is seeded.
 // Reading scenarios are chosen by file name: see ./reading.ts.
 import { activityEntry, addActivity, type ActivityEntry, type ActivityInput } from '../../../contract/activity';
 import { buildSharedReports, LINK_USED_MESSAGE, MAX_SHARE_CHARS, sealedChars, SHARE_HOURS_MESSAGE, sharePayload, tooLargeMessage, validShareHours } from '../../../contract/visitShare';
@@ -108,7 +108,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
     now: () => new Date().toISOString(),
     today: (profileId) => todayFor(profileId, deviceToday()),
   };
-  if (options.seeded ?? true) seedSample(state);
+  if (options.seeded ?? true) seedSample(state, deviceToday());
 
   // ---------- plumbing ----------
 
@@ -348,7 +348,7 @@ export function createMockServicesV2(options: MockV2Options = {}): CareVaultServ
         state.shares = state.shares.filter((s) => s.link.profileId !== id);
         state.revisions.delete(id);
       }),
-      loadSampleProfile: () => write('profiles', () => seedSample(state)),
+      loadSampleProfile: () => write('profiles', () => seedSample(state, deviceToday())),
       prescribers: (profileId) => read('profiles', () => state.prescribers.filter((p) => p.profileId === profileId)),
       addPrescriber: (profileId, input) => write('profiles', () => {
         getProfile(ctx, profileId);

@@ -2,7 +2,7 @@
 // Node's Blob survives IndexedDB's structured clone; jsdom's does not.
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { expected, IDS, sampleCase } from '../../../contract/fixtures/sampleCase';
+import { expected, IDS, SAMPLE_TODAY, sampleCase } from '../../../contract/fixtures/sampleCase';
 import { IDS as V1_IDS, sampleMedicines as v1Medicines } from './v1SampleCase';
 import { createChangeNotifier, type ChangeNotifier } from '../../db/events';
 import { openV1Database, seedV1Sample } from './v1Fixture';
@@ -55,7 +55,7 @@ describe('schema v2', () => {
 
 describe('repos v2 round-trip every type', () => {
   it('the whole sample case, per table', async () => {
-    await loadSampleProfiles(repos);
+    await loadSampleProfiles(repos, SAMPLE_TODAY);
     expect(await repos.profiles.all()).toEqual(expect.arrayContaining([...sampleCase.profiles]));
     expect(await repos.profiles.all()).toHaveLength(sampleCase.profiles.length);
     expect(await repos.prescribers.all()).toEqual(expect.arrayContaining([...sampleCase.prescribers]));
@@ -69,7 +69,7 @@ describe('repos v2 round-trip every type', () => {
   });
 
   it('profile-scoped reads never return another profile', async () => {
-    await loadSampleProfiles(repos);
+    await loadSampleProfiles(repos, SAMPLE_TODAY);
     for (const id of [IDS.ramesh, IDS.lakshmi]) {
       for (const rows of [await repos.documents.byProfile(id), await repos.routine.byProfile(id), await repos.routineEvents.byProfile(id), await repos.healthEntries.byProfile(id), await repos.prescribers.byProfile(id)]) {
         expect(rows.length).toBeGreaterThan(0);
@@ -80,7 +80,7 @@ describe('repos v2 round-trip every type', () => {
   });
 
   it('documents by hash stay within the profile', async () => {
-    await loadSampleProfiles(repos);
+    await loadSampleProfiles(repos, SAMPLE_TODAY);
     const lipid = sampleCase.documents.find((d) => d.id === IDS.documents.lipidProfile)!;
     await repos.documents.put({ ...lipid, id: 'copy-for-lakshmi', profileId: IDS.lakshmi });
     expect((await repos.documents.bySha256(IDS.ramesh, lipid.sha256)).map((d) => d.id)).toEqual([lipid.id]);
@@ -88,7 +88,7 @@ describe('repos v2 round-trip every type', () => {
   });
 
   it('routine by status, events oldest first', async () => {
-    await loadSampleProfiles(repos);
+    await loadSampleProfiles(repos, SAMPLE_TODAY);
     const status = expected.ramesh.routineStatusById;
     const taking = (await repos.routine.byStatus(IDS.ramesh, 'taking')).map((m) => m.id).sort();
     expect(taking).toEqual(Object.keys(status).filter((id) => status[id] === 'taking').sort());
@@ -151,7 +151,7 @@ describe('repos v2 round-trip every type', () => {
 
 describe('batches and notifications', () => {
   it('a failing batch rolls back every table, including the revision', async () => {
-    await loadSampleProfiles(repos);
+    await loadSampleProfiles(repos, SAMPLE_TODAY);
     const listener = vi.fn();
     await tick();
     notifier.subscribe(listener);
@@ -171,7 +171,7 @@ describe('batches and notifications', () => {
   it('subscribers hear once per batch, after it is stored', async () => {
     const listener = vi.fn();
     notifier.subscribe(listener);
-    await loadSampleProfiles(repos);
+    await loadSampleProfiles(repos, SAMPLE_TODAY);
     await tick();
     expect(listener).toHaveBeenCalledTimes(1);
     await repos.routineRevision.bump(IDS.ramesh);
@@ -180,7 +180,7 @@ describe('batches and notifications', () => {
   });
 
   it('a batch that only reads notifies nobody (a screen that re-reads on each notification would loop)', async () => {
-    await loadSampleProfiles(repos);
+    await loadSampleProfiles(repos, SAMPLE_TODAY);
     await tick();
     const listener = vi.fn();
     notifier.subscribe(listener);
@@ -198,7 +198,7 @@ describe('batches and notifications', () => {
   });
 
   it('two batches at once: a read-only one never hides the other one’s write', async () => {
-    await loadSampleProfiles(repos);
+    await loadSampleProfiles(repos, SAMPLE_TODAY);
     await tick();
     const listener = vi.fn();
     notifier.subscribe(listener);
@@ -211,7 +211,7 @@ describe('batches and notifications', () => {
   });
 
   it('clearAll empties every table', async () => {
-    await loadSampleProfiles(repos);
+    await loadSampleProfiles(repos, SAMPLE_TODAY);
     await repos.clearAll();
     for (const table of db.tables) expect(await table.count()).toBe(0);
   });
@@ -219,19 +219,19 @@ describe('batches and notifications', () => {
 
 describe('loadSampleProfiles', () => {
   it('writes both profiles, and is idempotent', async () => {
-    expect((await loadSampleProfiles(repos)).id).toBe(IDS.ramesh);
+    expect((await loadSampleProfiles(repos, SAMPLE_TODAY)).id).toBe(IDS.ramesh);
     const counts = () => Promise.all(db.tables.map((t) => t.count()));
     const before = await counts();
-    await loadSampleProfiles(repos);
+    await loadSampleProfiles(repos, SAMPLE_TODAY);
     expect(await counts()).toEqual(before);
     expect((await repos.profiles.all()).map((p) => p.id).sort()).toEqual([IDS.lakshmi, IDS.ramesh]);
   });
 
   it('keeps the user\'s changes, and adds a sample profile that was removed', async () => {
-    await loadSampleProfiles(repos);
+    await loadSampleProfiles(repos, SAMPLE_TODAY);
     await repos.routine.put({ ...sampleCase.routine[0], status: 'stopped' });
     await repos.profiles.delete(IDS.lakshmi);
-    await loadSampleProfiles(repos);
+    await loadSampleProfiles(repos, SAMPLE_TODAY);
     expect((await repos.routine.get(sampleCase.routine[0].id))!.status).toBe('stopped');
     expect(await repos.profiles.get(IDS.lakshmi)).toBeDefined();
   });
@@ -358,7 +358,7 @@ describe('upgrading a populated v1 database in place', () => {
     // The v1 and v2 sample profiles share an id. The seed is idempotent, so on an upgraded
     // device the migrated v1 sample stays as it is (the user's data), and only Lakshmi is added.
     expect(V1_IDS.profile).toBe(IDS.ramesh);
-    await loadSampleProfiles(r);
+    await loadSampleProfiles(r, SAMPLE_TODAY);
     expect((await r.profiles.all()).map((p) => p.id).sort()).toEqual([IDS.lakshmi, IDS.ramesh]);
     expect((await r.routine.byProfile(IDS.ramesh)).every((m) => m.legacyStatus !== null)).toBe(true);
     upgraded.close();

@@ -2,7 +2,7 @@
 // Node's Blob survives IndexedDB's structured clone; jsdom's does not.
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { IDS, sampleCase } from '../../../contract/fixtures/sampleCase';
+import { IDS, SAMPLE_TODAY, sampleCase } from '../../../contract/fixtures/sampleCase';
 import { IDS as V1_IDS, sampleDocuments as v1Documents, sampleMedicines as v1Medicines } from '../db/v1SampleCase';
 import type { ServiceError } from '../../../contract/types';
 import { createChangeNotifier } from '../../db/events';
@@ -44,7 +44,7 @@ async function dump(repos: ReposV2) {
 
 async function populated(): Promise<ReposV2> {
   const repos = freshV2();
-  await loadSampleProfiles(repos);
+  await loadSampleProfiles(repos, SAMPLE_TODAY);
   await repos.files.put(IDS.documents.ecg, new Blob(['%PDF-1.4 ecg'], { type: 'application/pdf' }));
   await repos.fieldEvidence.put({
     id: 'f1', profileId: IDS.ramesh, documentId: IDS.documents.lipidProfile, field: 'document_date', lineIndex: null,

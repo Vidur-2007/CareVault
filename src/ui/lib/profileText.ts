@@ -3,7 +3,7 @@ import type { Profile } from '../../contract/types';
 import { ageFrom } from './format';
 import { todayForProfile } from './today';
 
-/** "Father, 68". The age uses each profile's own "today" (todayFor): the sample profiles keep their calendar. */
+/** "Father, 68". The age uses the device date (todayFor), as for every profile. */
 export function profileSubtitle(p: Profile): string {
   const age = ageFrom(p.birthYear, todayForProfile(p.id));
   return age === null ? p.relation : `${p.relation}, ${age}`;
