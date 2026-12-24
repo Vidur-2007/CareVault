@@ -305,8 +305,11 @@ export function RecordsAssistant({ profileId, question, decision, serverModel, l
     run.sendNow(dontShowAgain);
     onPreviewSent?.();
   };
-  // The search on this device, behind Details unless it is the answer (the AI failed, or was not asked).
+  // The search on this device, behind Details unless it is the answer: the AI failed, was not
+  // asked, or its words were held back (the answer check: contract/answerCheck.ts).
+  const heldBack = !!answer && !flagged && (answer.withheld || (!!answer.checked && !answer.checked.ok) || !!answer.triage?.urgent);
   const deviceResults = !lookup && !useDevice && !cancelled && !failed;
+  const deviceOpen = deviceResults && heldBack;
   const privacy = onDevice ? 'Answered on this device. Nothing was sent.'
     : cancelled ? 'Not sent. Searched on this device.'
     : preview && (phase.step === 'done' || sending) ? `Sent masked to ${destination}.`
@@ -342,6 +345,12 @@ export function RecordsAssistant({ profileId, question, decision, serverModel, l
       ) : answer ? (
         <AssistantReply answer={answer} />
       ) : null)}
+      {shown && deviceOpen && (
+        <div className="mt-4">
+          <p className="text-secondary font-semibold text-ink-3">What the search on this device found</p>
+          {children}
+        </div>
+      )}
       {cancelled && <div className="mt-3">{children}</div>}
       {sending && !onDevice && <Waiting elapsed={run.elapsed} model={serverModel} />}
       {useDevice && failed && limit && (
@@ -358,7 +367,7 @@ export function RecordsAssistant({ profileId, question, decision, serverModel, l
         {answer && !flagged && answer.quotes.length > 0 && <Quotes answer={answer} medicines={routine.data ?? []} />}
         {preview && (phase.step === 'done' || phase.step === 'sending' || failed) && <CloudSent preview={preview} destination={destination} />}
         <HowFound defaultOpen steps={liveSteps(trace)} />
-        {deviceResults && (
+        {deviceResults && !deviceOpen && (
           <div>
             <p className="text-secondary font-semibold text-ink-3">What the search on this device found</p>
             {children}
@@ -434,7 +443,7 @@ function AssistantReply({ answer: a }: { answer: AssistantAnswer }) {
       ) : a.withheld ? (
         <p className="text-ink-2">{HELD_BACK[a.checked?.reason ?? 'advice'] ?? HELD_BACK.advice}</p>
       ) : a.checked && !a.checked.ok ? (
-        <p className="text-ink-2">The records don&rsquo;t say this clearly, so the model&rsquo;s words are not shown. Check the records it used, or ask the doctor.</p>
+        <p className="text-ink-2">The records don&rsquo;t say this clearly, so the model&rsquo;s words are not shown. Here is what the search on this device found; check the records, or ask the doctor.</p>
       ) : a.text ? (
         <p className="whitespace-pre-line text-[length:calc(18px*var(--text-scale))] leading-relaxed text-ink">{a.text}</p>
       ) : null}

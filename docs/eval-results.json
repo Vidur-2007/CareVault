@@ -1,9 +1,9 @@
 {
   "command": "npx tsx scripts/eval.ts",
-  "date": "2026-12-23",
-  "commit": "35e4d03",
-  "dirty": false,
-  "ms": 471,
+  "date": "2026-12-24",
+  "commit": "44da07a",
+  "dirty": true,
+  "ms": 1549,
   "routing": {
     "total": 188,
     "accuracy": {

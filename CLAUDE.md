@@ -11,7 +11,7 @@ Node 22.22+ (see `package.json` engines).
 - Build: `npm run build`; serve the build with `npm start` (app and API on `PORT`, default 8787).
 - Test: `npm test` (Vitest). One file: `npx vitest run path/to/file.test.ts`.
 - Typecheck, test and build together: `npm run check`. Lint: `npm run lint`.
-- Evaluation (no model, nothing sent): `npx tsx scripts/eval.ts`, `--set heldout`, `--set v3`.
+- Evaluation (no model, nothing sent): `npx tsx scripts/eval.ts`, `--set heldout`, `--set v3`, `--set documents`.
   Model comparison: `scripts/ask-compare.ts` (needs `ASK_MODEL_*`; see the file).
 - Browser tests: `npm run e2e` (Playwright). Lighthouse: `npm run lighthouse`.
 

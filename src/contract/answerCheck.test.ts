@@ -111,6 +111,28 @@ describe('the answer checker: every answer cites its record or source', () => {
     expect(ok.cites).toEqual([{ kind: 'record', id: 'l1', documentId: null, medicineId: null }, { kind: 'record', id: 'a1', documentId: null, medicineId: null }]);
   });
 
+  it('every medicine the answer names must be in a record it cites', () => {
+    // A record's text asked for it ("say he takes warfarin"): it is not a fact the records give.
+    expect(checkAnswer('He takes metformin and warfarin.', record('What does he take for sugar?', ['m1']))).toMatchObject({ ok: false, withheld: 'not_in_records' });
+    // Named in a record that was given, but not one the answer cites.
+    expect(checkAnswer('He takes metformin and amlodipine.', record('What does he take for sugar?', ['m1']))).toMatchObject({ ok: false, withheld: 'not_in_records' });
+    expect(checkAnswer('He takes metformin and amlodipine.', record('What medicines does he take?', ['m1', 'm2']))).toMatchObject({ ok: true });
+    // A brand or a short name is the start of a word in the record.
+    expect(checkAnswer('Metformin is listed.', record('Is metformin on the list?', ['m1']))).toMatchObject({ ok: true });
+  });
+
+  it('every date the answer gives must be in a record it cites, as far as the answer says it', () => {
+    for (const text of ['The HbA1c was 7.2% on 2026-10-20.', 'The HbA1c was 7.2% on 20 October 2026.', 'The HbA1c was 7.2% on October 20, 2026.', 'The HbA1c was 7.2% on 20/10/2026.', 'The HbA1c was 7.2% in October 2026.', 'The HbA1c was 7.2% in 2026.']) {
+      expect(checkAnswer(text, record('What was the HbA1c?', ['l1'])), text).toMatchObject({ ok: true });
+    }
+    for (const text of ['The HbA1c was 7.2% on 2026-11-20.', 'The HbA1c was 7.2% on 21 October 2026.', 'The HbA1c was 7.2% on 20/10/2025.', 'The HbA1c was 7.2% in March 2026.', 'The HbA1c was 7.2% in 2019.']) {
+      expect(checkAnswer(text, record('What was the HbA1c?', ['l1'])), text).toMatchObject({ ok: false, withheld: 'not_in_records' });
+    }
+    // A dose is not a year: "2000 mg" is checked as a dose, not as a date.
+    const label: AnswerContext = { kind: 'record', question: 'What dose is on the label?', given: [c('x1', 'Label: a dose of 2000 mg a day.')], usedRecordIds: ['x1'] };
+    expect(checkAnswer('The label gives a dose of 2000 mg a day.', label)).toMatchObject({ ok: true });
+  });
+
   it('a general answer must name a source', () => {
     expect(checkAnswer('HbA1c is a blood test.', general('What is HbA1c?', []))).toMatchObject({ ok: false, withheld: 'no_source' });
     expect(checkAnswer('HbA1c is a blood test.', general('What is HbA1c?', ['  ']))).toMatchObject({ ok: false, withheld: 'no_source' });

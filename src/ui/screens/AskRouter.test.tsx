@@ -371,6 +371,9 @@ describe('Ask: the answer checker', () => {
     const region = await screen.findByRole('region', { name: 'Assistant' });
     expect(await within(region).findByText(/The records don’t say this clearly, so the model’s words are not shown/)).toBeInTheDocument();
     expect(within(region).getByRole('list', { name: 'What the prescriptions say' })).toHaveTextContent('Amlodipine 10 mg');
+    // The search on this device is shown openly in its place, not behind Details.
+    const found = within(region).getByText('What the search on this device found');
+    expect(found.closest('details')).toBeNull();
     const trace = await steps(region);
     expect(trace.filter((t) => /^Answer checker · /.test(t))).toEqual([expect.stringMatching(/cited no record it was given/)]);
   });
