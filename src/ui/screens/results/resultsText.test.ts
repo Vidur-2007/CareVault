@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sampleLabResults } from '../../../contract/fixtures/sampleCase';
 import type { LabResult } from '../../../contract/types';
-import { completenessChecks, completenessSummary, suggestedReports } from '../passport/completeness';
+import { completenessChecks, completenessSummary, recordsNeeding, suggestedReports } from '../passport/completeness';
 import { baselineOf, baselineText } from './baseline';
 import { againstPrintedRange, buildSeries, changeText, formatResult, hasLimits, lastMeasured, rangeLabel, recentSeries, waitingForCheck } from './resultsText';
 
@@ -81,10 +81,10 @@ describe('completeness', () => {
   const base = {
     profile: { emergencyContact: 'Anjali', bloodGroup: 'B+' },
     passport: { allergies: { state: 'listed' as const, items: ['Sulfa'] }, unconfirmed: [] },
-    routine: [{ status: 'taking' as const, dosesPerDay: 1, productName: 'A' }],
-    documents: [{ clinicalDate: '2026-11-12', state: 'filed' as const }],
+    routine: [{ id: 'm1', status: 'taking' as const, dosesPerDay: 1, productName: 'A', legacyReviewPending: false }],
+    documents: [{ id: 'd1', title: 'Lipid profile', clinicalDate: '2026-11-12', state: 'filed' as const }],
     attention: [],
-    labs: [{ status: 'checked' as const, takenOn: '2026-11-12' }],
+    labs: [{ status: 'checked' as const, takenOn: '2026-11-12', documentId: 'd1' }],
     visit: { at: '2026-11-18T10:30:00+05:30' },
     today: '2026-11-14',
   };
@@ -98,9 +98,9 @@ describe('completeness', () => {
       ...base,
       profile: { emergencyContact: null, bloodGroup: null },
       passport: { allergies: { state: 'not_recorded', items: [] }, unconfirmed: [{ productName: 'B', reason: '' }] },
-      routine: [{ status: 'taking', dosesPerDay: null, productName: 'Dolo 650' }],
-      documents: [{ clinicalDate: null, state: 'pending_review' }],
-      labs: [{ status: 'read', takenOn: null }],
+      routine: [{ id: 'm2', status: 'taking', dosesPerDay: null, productName: 'Dolo 650', legacyReviewPending: false }],
+      documents: [{ id: 'd2', title: 'HbA1c report', clinicalDate: null, state: 'pending_review' }],
+      labs: [{ status: 'read', takenOn: null, documentId: 'd2' }],
       visit: null,
     });
     const missing = checks.filter((c) => !c.done);
@@ -108,6 +108,53 @@ describe('completeness', () => {
     expect(missing.find((c) => c.id === 'frequency')!.detail).toBe('Not entered for Dolo 650.');
     expect(missing.find((c) => c.id === 'checked')!.detail).toBe('1 record has values waiting for a check.');
     expect(completenessSummary(checks).percent).toBe(0);
+  });
+
+  it('names each fix for its task and opens the one record at that control', () => {
+    const checks = completenessChecks({
+      ...base,
+      passport: { ...base.passport, unconfirmed: [{ productName: 'Atorvastatin 10 mg', reason: '' }] },
+      routine: [
+        { id: 'm2', status: 'taking', dosesPerDay: null, productName: 'Dolo 650', legacyReviewPending: false },
+        { id: 'm3', status: 'uncertain', dosesPerDay: 1, productName: 'Atorvastatin 10 mg', legacyReviewPending: false },
+      ],
+      documents: [...base.documents, { id: 'd2', title: 'HbA1c report', clinicalDate: null, state: 'pending_review' }],
+      labs: [...base.labs, { status: 'read', takenOn: null, documentId: 'd2' }],
+    });
+    const link = (id: string) => { const c = checks.find((x) => x.id === id)!; return [c.action, c.to]; };
+    expect(link('checked')).toEqual(['Check HbA1c report', '/records/d2#results']);
+    expect(link('dated')).toEqual(['Add the date to HbA1c report', '/records/d2#date']);
+    expect(link('filed')).toEqual(['Add HbA1c report to the records', '/records/d2#filing']);
+    expect(link('confirmed')).toEqual(['Review Atorvastatin 10 mg', '/passport/medicines/m3']);
+    expect(link('frequency')).toEqual(['Enter how often Dolo 650 is taken', '/passport/medicines/m2']);
+    // No two gaps share the same words.
+    const actions = checks.map((c) => c.action);
+    expect(new Set(actions).size).toBe(actions.length);
+  });
+
+  it('a value that was not clear is checked from the top of its record', () => {
+    const checks = completenessChecks({ ...base, attention: [{ kind: 'unverified_fields', documentId: 'd1' }] });
+    const c = checks.find((x) => x.id === 'checked')!;
+    expect([c.done, c.action, c.to]).toEqual([false, 'Check Lipid profile', '/records/d1']);
+  });
+
+  it('several records lead to a list of only those, named by the action alone', () => {
+    const documents = [
+      { id: 'd1', title: 'Lipid profile', clinicalDate: null, state: 'pending_review' as const },
+      { id: 'd2', title: 'HbA1c report', clinicalDate: null, state: 'pending_review' as const },
+      { id: 'd3', title: 'ECG report', clinicalDate: '2026-09-15', state: 'filed' as const },
+    ];
+    const labs = [{ status: 'read' as const, takenOn: null, documentId: 'd2' }, { status: 'checked' as const, takenOn: '2026-11-12', documentId: 'd3' }];
+    const attention = [{ kind: 'unverified_fields' as const, documentId: 'd1' }, { kind: 'medicine_caution' as const, documentId: 'd3' }];
+    const checks = completenessChecks({ ...base, documents, labs, attention });
+    const link = (id: string) => { const c = checks.find((x) => x.id === id)!; return [c.detail, c.action, c.to]; };
+    expect(link('checked')).toEqual(['2 records have values waiting for a check.', 'Show the 2 records to check', '/records?needs=check']);
+    expect(link('dated')).toEqual(['2 records have no date.', 'Show the 2 records with no date', '/records?needs=date']);
+    expect(link('filed')).toEqual(['2 records are not added yet.', 'Show the 2 records not added yet', '/records?needs=filing']);
+    expect([...recordsNeeding('check', { documents, labs, attention })].sort()).toEqual(['d1', 'd2']);
+    expect([...recordsNeeding('date', { documents, labs, attention })].sort()).toEqual(['d1', 'd2']);
+    // A record not in the list given (another profile's, or waiting for an owner) is never named.
+    expect([...recordsNeeding('check', { documents: documents.slice(1), labs, attention })]).toEqual(['d2']);
   });
 
   it('suggests the newest filed report per test from the last 12 months, not already chosen', () => {

@@ -2,7 +2,8 @@
 // the doctor may want to see: questions, what to discuss (unconfirmed medicines, unfinished
 // prescription reviews, possible duplicate ingredients), the medicines now and recent changes,
 // recent checked test results with their change, the reports to bring, and what is missing from
-// the record. It collects and lists; it does not interpret or advise.
+// the record, each with a link named for its task to the one record (or a list of only those) that
+// needs it. It collects and lists; it does not interpret or advise.
 import { ArrowLeft, Plus, Printer } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -19,7 +20,7 @@ import { CHANGE_LABEL, changeDates, changeText as recentChangeText, unresolvedTe
 import { owned } from '../lib/records';
 import { ageFrom, formatDate, formatLongDate, formatTime, formatWeekday } from '../lib/format';
 import { KIND_LABEL } from '../lib/labels';
-import { completenessChecks, suggestedReports } from './passport/completeness';
+import { completenessChecks, FROM_BRIEF, suggestedReports } from './passport/completeness';
 import { howTaken } from './passport/passportText';
 import { offeredRows } from './review/reviewText';
 import { buildSeries, changeText, formatResult, rangeLabel, recentSeries, waitingForCheck } from './results/resultsText';
@@ -201,7 +202,7 @@ export function VisitBriefScreen() {
               {missing.map((c) => (
                 <li key={c.id}>
                   <span className="font-semibold text-ink">{c.label}:</span> {c.detail}{' '}
-                  <Link to={c.to} aria-label={`Fix: ${c.label}`} data-print-hide className="font-semibold text-teal underline underline-offset-4 print:hidden">Fix</Link>
+                  <Link to={c.to} state={FROM_BRIEF} data-print-hide className="font-semibold text-teal underline underline-offset-4 print:hidden">{c.action}</Link>
                 </li>
               ))}
             </ul>

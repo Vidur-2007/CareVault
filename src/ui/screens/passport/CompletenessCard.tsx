@@ -1,5 +1,5 @@
 // "Record completeness" on the Passport: what has been recorded, as plain yes/no checks with a
-// link to fix each gap. It measures the record, never the patient's health.
+// link named for the task that fixes each gap. It measures the record, never the patient's health.
 import { Check, CircleAlert } from 'lucide-react';
 import { Link } from 'react-router';
 import { completenessSummary, type CompletenessCheck } from './completeness';
@@ -22,7 +22,7 @@ export function CompletenessCard({ checks }: { checks: CompletenessCheck[] }) {
               {!c.done && (
                 <span className="block text-secondary text-ink-2">
                   {c.detail}{' '}
-                  <Link to={c.to} aria-label={`Fix: ${c.label}`} className="inline-flex min-h-11 min-w-11 items-center justify-center font-semibold text-teal underline underline-offset-4">Fix</Link>
+                  <Link to={c.to} className="inline-flex min-h-11 min-w-11 items-center font-semibold text-teal underline underline-offset-4">{c.action}</Link>
                 </span>
               )}
             </span>

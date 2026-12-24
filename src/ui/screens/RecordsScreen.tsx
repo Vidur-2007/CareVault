@@ -1,9 +1,10 @@
 // Records, UI spec 4.3: one search field with filters, "Matched:" labels, Grid and Timeline views
-// (undated records in a final "Date not known" group), and the way to add a record.
+// (undated records in a final "Date not known" group), and the way to add a record. "?needs=check",
+// "?needs=date" or "?needs=filing" (from the Visit brief) shows only the records that need it.
 import { BookOpen, FolderOpen, Grid2x2, List, Plus, Search, SlidersHorizontal, Star } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import type { RecordHit } from '../../contract/types';
 import { Button } from '../components/Button';
 import { DocumentCard } from '../components/DocumentCard';
@@ -22,6 +23,7 @@ import { useServiceQuery } from '../hooks/useServiceQuery';
 import { cx } from '../lib/cx';
 import { formatDate, formatShortDate } from '../lib/format';
 import { KIND_LABEL, KIND_PLURAL, sourceLabel, sourceShort } from '../lib/labels';
+import { cameFromBrief, isRecordNeed, RECORD_NEED_TEXT, recordsNeeding } from './passport/completeness';
 import {
   facilitiesOf, filtersActive, groupByMonth, kindCounts, matchedText, NO_FILTERS, toQuery, UNDATED_KEY,
 } from './records/recordsText';
@@ -66,6 +68,12 @@ function Chip({ pressed, onClick, children, tone = 'teal' }: { pressed: boolean;
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+const without = (params: URLSearchParams, key: string) => {
+  const next = new URLSearchParams(params);
+  next.delete(key);
+  return next;
+};
+
 export function RecordsScreen() {
   useDocumentTitle('Records');
   const { profile, prescribers } = useProfile();
@@ -76,8 +84,12 @@ export function RecordsScreen() {
   const [params, setParams] = useSearchParams();
   const [text, setText] = useState(() => params.get('q') ?? '');
   useEffect(() => {
-    if (params.has('q')) setParams({}, { replace: true });
+    if (params.has('q')) setParams((p) => without(p, 'q'), { replace: true });
   }, [params, setParams]);
+  // "?needs=" names an action only, never a medical detail, so it can stay in the address.
+  const need = params.get('needs');
+  const needing = isRecordNeed(need) ? need : null;
+  const { state } = useLocation();
   const [filters, setFilters] = useState<Filters>(() => ({ ...NO_FILTERS, text }));
   const [view, setView] = useState<View>(readView);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -92,13 +104,19 @@ export function RecordsScreen() {
   const query = useMemo(() => toQuery(filters), [filters]);
   const all = useServiceQuery((s) => s.documents.list(pid), [pid]);
   const found = useServiceQuery((s) => s.records.search(pid, query), [pid, query]);
+  const attention = useServiceQuery((s) => s.attention.list(pid), [pid], { enabled: needing === 'check' });
+  const labs = useServiceQuery((s) => s.labs.list(pid), [pid], { enabled: needing === 'check' });
   const star = useServiceAction((s, id: string, on: boolean) => s.documents.update(id, { starred: on }));
   const [starring, setStarring] = useState<string | null>(null);
 
   const docs = useMemo(() => all.data ?? [], [all.data]);
   const counts = useMemo(() => kindCounts(docs), [docs]);
   const facilities = useMemo(() => facilitiesOf(docs), [docs]);
-  const hits = found.data ?? [];
+  // Only the records, of this profile and not waiting for an owner, that need the action.
+  const needIds = needing ? recordsNeeding(needing, { documents: docs.filter((d) => !d.ownerPending), attention: attention.data ?? [], labs: labs.data ?? [] }) : null;
+  const hits = (found.data ?? []).filter((h) => !needIds || needIds.has(h.document.id));
+  const needLoading = needing === 'check' && (attention.loading || labs.loading);
+  const needError = needing === 'check' ? attention.error ?? labs.error : null;
   const unowned = docs.filter((d) => d.ownerPending);
   const active = filtersActive({ ...filters, text });
   const moreCount = [filters.kind, filters.starredOnly, filters.prescriberId, filters.facility, filters.from, filters.to].filter(Boolean).length;
@@ -287,15 +305,31 @@ export function RecordsScreen() {
         {(filters.from || filters.to) && <p className="text-secondary text-ink-3">Records with no date are hidden while a date range is set.</p>}
       </div>
 
+      {needing && (
+        <section aria-labelledby="needs-title" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-panel border border-line bg-surface px-4 py-3">
+          <h2 id="needs-title" className="font-sans text-body font-semibold text-ink">{`Only the records that need ${RECORD_NEED_TEXT[needing]}`}</h2>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            {cameFromBrief(state) && <Link to="/passport/visit-brief" className="inline-flex min-h-11 items-center font-semibold text-teal underline underline-offset-4">Back to the visit brief</Link>}
+            <Button variant="secondary" size="sm" onClick={() => setParams((p) => without(p, 'needs'))}>Show all records</Button>
+          </div>
+        </section>
+      )}
+
       <p aria-live="polite" className="sr-only">
         {found.loading ? 'Searching' : `${plural(hits.length, 'record', 'records')} shown`}
       </p>
 
       <div className="mt-4">
-        {found.loading ? (
+        {found.loading || needLoading ? (
           <Skeleton className="h-40 w-full rounded-card" />
         ) : found.error ? (
           <ErrorPanel title="The search could not be run" message={found.error.message} onRetry={found.reload} />
+        ) : needError ? (
+          <ErrorPanel title="The records to check could not be found" message={needError.message} onRetry={() => { attention.reload(); labs.reload(); }} />
+        ) : hits.length === 0 && needing && !active ? (
+          <EmptyState icon={<Search />} title={`No record needs ${RECORD_NEED_TEXT[needing]} now`}>
+            Show all records to see the rest.
+          </EmptyState>
         ) : hits.length === 0 ? (
           <EmptyState
             icon={<Search />}

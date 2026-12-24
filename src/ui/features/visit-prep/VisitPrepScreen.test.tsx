@@ -78,7 +78,8 @@ describe('Get ready for the visit', () => {
     expect(within(list).getByRole('link', { name: 'Open the report: Lipid profile, 12 Nov 2026' })).toHaveAttribute('href', `/records/${D.lipidProfile}`);
     expect(within(list).getByRole('link', { name: /^Review changes: / })).toHaveAttribute('href', `/records/${D.raoLatest}/review`);
     expect(within(list).getByRole('link', { name: 'Check the values: HbA1c report: 1 value read automatically' })).toHaveAttribute('href', `/records/${D.hba1c}#results`);
-    expect(within(list).getByRole('link', { name: 'Fix: 1 record has no date' })).toHaveAttribute('href', '/records');
+    expect(within(list).getByRole('link', { name: 'Add the date to HbA1c report: 1 record has no date' })).toHaveAttribute('href', `/records/${D.hba1c}#date`);
+    expect(within(list).getByRole('link', { name: 'Add HbA1c report to the records: 1 record is not added yet' })).toHaveAttribute('href', `/records/${D.hba1c}#filing`);
 
     // Each step: its status, what it found, and when it ran.
     expect(stepRow('Medicine list')).toHaveTextContent(/Done · [\d.]+ ms9 medicines on the list, 6 taken now/);

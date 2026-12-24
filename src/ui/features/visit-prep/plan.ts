@@ -181,7 +181,7 @@ export function completenessItems(checks: CompletenessCheck[], attention: Attent
       // A fixed short line where there is one; otherwise the check's own sentence ("1 record has no date").
       text: FILL_IN[c.id] ? capital(FILL_IN[c.id]!) : c.id === 'frequency' ? c.label : c.detail.replace(/\.$/, ''),
       detail: FILL_IN[c.id] || c.id === 'frequency' ? c.detail : undefined,
-      to: c.to, linkLabel: 'Fix', from: 'completeness', rank: checks.indexOf(c),
+      to: c.to, linkLabel: c.action, from: 'completeness', rank: checks.indexOf(c),
     }));
   const unverified = attention.filter((a) => a.kind === 'unverified_fields').map((a): ChecklistItem => ({
     id: `verify:${a.id}`, action: 'check', text: a.title, detail: a.body || undefined, to: a.documentId ? `/records/${a.documentId}/verify` : '/records',
