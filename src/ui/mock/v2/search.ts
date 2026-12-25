@@ -39,6 +39,8 @@ export function searchRecords(ctx: MockCtx, profileId: T.ID, query: T.RecordQuer
       ['hospital or lab', d.facility ? [d.facility] : []],
       ['doctor', p ? [p.name] : []],
       ['specialty', p?.specialty ? [p.specialty] : []],
+      // The medicines on a prescription, by product and ingredient name.
+      ['medicine', state.lines.filter((l) => l.documentId === d.id).flatMap((l) => [l.productName, ...l.ingredients.map((i) => i.name)])],
     ];
     const phrase = fields.filter(([, values]) => values.some((v) => includesCI(v, text))).map(([name]) => name);
     if (phrase.length) return phrase;

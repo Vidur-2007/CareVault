@@ -80,6 +80,16 @@ describe('search', () => {
     expect(ids(await services.records.search(IDS.ramesh, s.cardiologyPrescriptions.query))).toEqual(s.cardiologyPrescriptions.ids);
   });
 
+  it('finds medicines on prescriptions, by product or ingredient name', async () => {
+    const search = (text: string) => services.records.search(IDS.ramesh, { text });
+    expect((await search('atorvastatin')).map((h) => [h.document.id, h.matchedOn])).toEqual([[D.raoPrevious, ['medicine']]]);
+    expect(ids(await search('Amlodipine'))).toEqual([D.raoLatest, D.raoPrevious]);
+    expect(ids(await search('metformin 500'))).toEqual([D.menon]);
+    expect(ids(await search('rosuva'))).toEqual([D.raoLatest]);
+    // Another person's prescriptions are never found.
+    expect(await services.records.search(IDS.lakshmi, { text: 'amlodipine' })).toEqual([]);
+  });
+
   it('newest first by default, undated after dated; oldest first keeps undated last', async () => {
     expect(ids(await services.records.search(IDS.ramesh, {}))).toEqual(expected.ramesh.documentIdsNewestFirst);
     expect(ids(await services.records.search(IDS.ramesh, { sort: 'oldest' }))).toEqual([D.menon, D.raoPrevious, D.ecg, D.raoLatest, D.lipidProfile, D.hba1c]);
