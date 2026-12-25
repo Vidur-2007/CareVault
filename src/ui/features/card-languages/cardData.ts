@@ -2,6 +2,7 @@
 // a fixed label (translated) and either what was recorded (never translated) or a fixed sentence
 // such as "No known allergies" (translated).
 import { COMPOSITION_UNKNOWN } from '../../../contract/review';
+import { allergyFindings, passportFindings } from '../../../contract/safetyFindings';
 import type { Passport, Prescriber, Profile } from '../../../contract/types';
 import type { CardStringKey } from './strings';
 
@@ -39,9 +40,17 @@ export function cardRows(profile: Profile, passport: Passport, prescribers: read
     { label: 'age', value: age !== null ? recorded(String(age)) : fixed('notRecorded') },
     { label: 'bloodGroup', value: blood ? recorded(blood) : fixed('notRecorded') },
     { label: 'allergies', value: allergies, alert: true },
+  ];
+  // As on the emergency card: an allergy conflict in full (the shared rules' words, as written), the
+  // other findings counted. They are on the passport.
+  const findings = passportFindings(passport);
+  const conflicts = allergyFindings(findings);
+  if (conflicts.length) rows.push({ label: 'allergyConflict', value: recorded(...conflicts.map((f) => `${f.title}. ${f.body}`)), alert: true });
+  if (findings.length > conflicts.length) rows.push({ label: 'otherFindings', value: recorded(String(findings.length - conflicts.length)) });
+  rows.push(
     { label: 'emergencyContact', value: contact ? recorded(contact) : fixed('notAdded') },
     { label: 'medicinesNow', value: listOr(passport.currentMedicines.map(medicineText), 'noneRecorded') },
-  ];
+  );
   if (passport.unconfirmed.length) rows.push({ label: 'notConfirmed', value: recorded(...passport.unconfirmed.map((u) => u.productName)) });
   rows.push(
     { label: 'conditions', value: listOr(passport.conditions, 'noneRecorded') },
