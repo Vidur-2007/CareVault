@@ -42,6 +42,8 @@ export interface ParsedLine {
   doseRaw: string | null;
   /** The schedule is not a plain number a day, so its wording is kept and checked. */
   scheduleUnclear: boolean;
+  /** A dose pattern is printed but could not be read ('1-?-1'): doseRaw keeps it, and it is asked about. */
+  doseUnread?: boolean;
   /** When it is taken, as the cloud reader wrote it. Absent: worked out from the instruction. */
   schedule?: MedicineSchedule | null;
   warnings: string[];
@@ -77,6 +79,7 @@ export const WARNING_FROM_REFERENCE = (product: string) =>
 export const WARNING_PRINTED_DIFFERS = (product: string, strength: string) =>
   `What is printed is not what the drug reference lists for ${product} (${strength}), so the strength is kept as printed and marked unclear. Please check it against the paper.`;
 export const WARNING_NO_FREQUENCY = 'How often it is taken was not found.';
+export const WARNING_DOSE_UNREAD = (raw: string) => `The dose pattern “${raw}” could not be read. Check how often it is taken against the paper.`;
 export const WARNING_SCHEDULE = 'This schedule is kept in its own words. It is not a plain number a day.';
 export const WARNING_COMPOSITION = 'The active ingredient is not known, so overlap with other medicines could not be checked.';
 
@@ -90,6 +93,17 @@ const STRENGTH = /(?<![\w?])(\d[\d?]*(?:\.\d+)?|\?+\d[\d?]*|\?+)\s?(mcg|µg|μg|
 const PREFIX = /^\s*(?:\d+[.)]\s*)?(?:tab|cap|syp|syr|inj)\b\.?\s*/i;
 const SLOT = '(?:\\d\\/\\d|\\d?[½¼¾]|\\d(?:\\.\\d+)?)';
 const DOSE_START = new RegExp(`(?<![\\d/.])${SLOT}\\s?-\\s?${SLOT}\\s?-\\s?${SLOT}|\\b(?:od|bd|tds|tid|qid|hs|sos|once|twice|thrice|every|alternate|weekly)\\b`, 'i');
+
+// A morning-noon-night pattern with a slot that is not a readable amount: '1-?-1', 'l-0-1', '1-0-',
+// '1--1'. A readable one ('1-0-1') is findDose's; this only finds what it could not read.
+const ODD_SLOT = '[0-9?lIOox½¼¾]{0,2}';
+const DOSE_UNREAD = new RegExp(`(?<![\\w/.?-])(${ODD_SLOT}\\s?-\\s?${ODD_SLOT}\\s?-\\s?${ODD_SLOT})(?![\\w?-])`);
+
+/** The text of a dose pattern that is printed but could not be read, or null. */
+export function unreadDose(text: string): string | null {
+  const raw = text.match(DOSE_UNREAD)?.[1].trim() ?? '';
+  return raw.replace(/[\s-]/g, '') ? raw : null;
+}
 
 interface RawStrength {
   start: number;
@@ -284,7 +298,10 @@ function prescriptionLine(page: number, raw: string): ParsedLine | null {
   }
 
   const dose = findDose(text);
+  // Printed but not readable: said and kept, never dropped.
+  const unread = dose.raw === null && dose.dosesPerDay === null ? unreadDose(rest) : null;
   if (dose.unclear) warnings.push(WARNING_SCHEDULE);
+  else if (unread) warnings.push(WARNING_DOSE_UNREAD(unread));
   else if (dose.dosesPerDay === null) warnings.push(WARNING_NO_FREQUENCY);
   // The contract has no injection form, so an injection is 'other'.
   const form = findForm(text) ?? product?.entry.form ?? (/^\s*(?:\d+[.)]\s*)?inj\b/i.test(text) ? 'other' : 'tablet');
@@ -297,8 +314,9 @@ function prescriptionLine(page: number, raw: string): ParsedLine | null {
     form,
     dosesPerDay: dose.dosesPerDay,
     instruction: dose.unclear ? dose.when : instructionFor(form, dose.when),
-    doseRaw: dose.raw,
+    doseRaw: dose.raw ?? unread,
     scheduleUnclear: dose.unclear,
+    ...(unread ? { doseUnread: true } : {}),
     warnings,
     reference: product?.entry ?? null,
     ...(referenceDiffers ? { referenceDiffers } : {}),

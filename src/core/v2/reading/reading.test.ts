@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ExtractionCandidate } from '../../../contract/types';
 import type { PdfLoader } from '../../reading/pdfText';
 import { linesFromPaddle, linesFromTesseract, type OcrEngineV2, type OcrPage } from './ocr';
-import { findIngredients, findStrengths, parsePages, recognisedSomething, titleCase, WARNING_COMPOSITION, WARNING_FROM_REFERENCE, WARNING_NO_FREQUENCY } from './parse';
+import { findIngredients, findStrengths, parsePages, recognisedSomething, titleCase, WARNING_COMPOSITION, WARNING_DOSE_UNREAD, WARNING_FROM_REFERENCE, WARNING_NO_FREQUENCY } from './parse';
 import { readPdfPages, textItemsToLines } from './pdf';
 import { MAX_OCR_PAGES, needsCloud, parsedFromCloud, readFile, type ReadingDepsV2 } from './read';
 
@@ -339,6 +339,16 @@ describe('readFile', () => {
     expect(needsCloud(parsePages([{ page: 1, text: 'Some long text that names no medicine at all here' }]), 0.95)).toBe(true);
     expect(needsCloud(parsePages([{ page: 1, text: LAB }]), 0.95)).toBe(false);
     expect(needsCloud(parsePages([{ page: 1, text: PACK }]), 0.95)).toBe(false);
+  });
+
+  it('a cloud line whose instruction has no number a day keeps that text as the dose, asked about', () => {
+    const line = { ...cloudAnswer.lines[0], dosesPerDay: null, instruction: '1-?-1 after food' };
+    const parsed = parsedFromCloud({ ...cloudAnswer, lines: [line] } as never);
+    expect(parsed.lines[0]).toMatchObject({ doseRaw: '1-?-1 after food', doseUnread: true });
+    expect(parsed.lines[0].warnings).toContain(WARNING_DOSE_UNREAD('1-?-1 after food'));
+    // Nothing written at all is not a pattern, and "when needed" has no number a day.
+    expect(parsedFromCloud(cloudAnswer as never).lines[0]).toMatchObject({ doseRaw: null });
+    expect(parsedFromCloud({ ...cloudAnswer, lines: [{ ...line, instruction: '1 tablet when needed for pain' }] } as never).lines[0].doseRaw).toBeNull();
   });
 
   it('cloud answers of each document type', () => {

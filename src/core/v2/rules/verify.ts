@@ -36,6 +36,7 @@ export const REASONS = {
   partialName: 'This name is not enough to tell whose record it is.',
   futureDate: 'This date is in the future.',
   schedule: 'This schedule is kept in its own words. Please compare them with the original.',
+  doseUnread: 'The dose pattern could not be read. Check how often it is taken against the paper.',
   readAgain: 'You checked an earlier reading of this line. Please check it again.',
   differsFromReference: (product: string, strength: string) =>
     `Different from the drug reference for ${product} (${strength}).`,
@@ -242,7 +243,8 @@ export function buildEvidence(input: EvidenceInput, ctx: EvidenceContext): Field
 
     if (line.dosesPerDay !== null || line.doseRaw !== null) {
       const value = line.dosesPerDay === null ? null : String(line.dosesPerDay);
-      push('frequency', lineIndex, null, line.page, line.doseRaw, value, line.scheduleUnclear ? [REASONS.schedule] : [], locate(ocr, line.doseRaw), true);
+      const reasons = line.doseUnread ? [REASONS.doseUnread] : line.scheduleUnclear ? [REASONS.schedule] : [];
+      push('frequency', lineIndex, null, line.page, line.doseRaw, value, reasons, locate(ocr, line.doseRaw), true);
     }
     if (line.instruction) {
       push('instruction', lineIndex, null, line.page, line.doseRaw ?? line.instruction, line.instruction, [], locate(ocr, line.doseRaw), false);

@@ -11,7 +11,7 @@ import { readAsBrand } from '../rules/composition';
 import { enhanceImageBlob } from './enhance';
 import { parsedFromHandwriting } from './handwriting';
 import { createTesseractEngineV2, type OcrEngineV2, type OcrPage } from './ocr';
-import { findStrengths, parsePages, recognisedSomething, type ParsedDocument, type ParsedLine } from './parse';
+import { findStrengths, parsePages, recognisedSomething, WARNING_DOSE_UNREAD, type ParsedDocument, type ParsedLine } from './parse';
 import { readPdfPages, renderPdfPage, type PdfPages } from './pdf';
 
 export const MAX_OCR_PAGES = 4;
@@ -100,7 +100,12 @@ function printedIn(productName: string, ingredients: readonly { name: string }[]
 /** The cloud reader's answer, as parsed lines. Every value from it is checked by the user. */
 export function parsedFromCloud(candidate: CloudCandidate): ParsedDocument {
   if (candidate.handwriting) return parsedFromHandwriting(candidate.handwriting, candidate.rawText);
-  const lines: ParsedLine[] = candidate.lines.map((line) => ({
+  const lines: ParsedLine[] = candidate.lines.map((line) => {
+    // An instruction with no number a day and no schedule is a dose that was not read: kept, said,
+    // and asked about. "When needed" has no number a day and is not that.
+    const asNeeded = /\b(?:sos|prn|as needed|when needed|if needed|as required)\b/i.test(line.instruction);
+    const unread = line.dosesPerDay === null && !line.schedule && !asNeeded && line.instruction.trim() ? line.instruction.trim() : null;
+    return {
     page: 1,
     sourceText: line.productName,
     productName: line.productName,
@@ -119,11 +124,13 @@ export function parsedFromCloud(candidate: CloudCandidate): ParsedDocument {
     instruction: line.instruction,
     schedule: line.schedule ?? null,
     printedStrength: printedIn(line.productName, line.ingredients),
-    doseRaw: null,
+    doseRaw: unread,
     scheduleUnclear: false,
-    warnings: line.warnings,
+    ...(unread ? { doseUnread: true } : {}),
+    warnings: unread ? [...line.warnings, WARNING_DOSE_UNREAD(unread)] : line.warnings,
     reference: lookupProduct(line.productName)?.entry ?? null,
-  }));
+    };
+  });
   return {
     kind: candidate.documentType === 'prescription' || candidate.documentType === 'lab_report' || candidate.documentType === 'test' || candidate.documentType === 'discharge_summary' ? candidate.documentType : 'other',
     clinicalDate: candidate.documentDate,

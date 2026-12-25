@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { FieldDecision, FieldEvidence } from '../../../contract/types';
 import { decideFields } from '../../../contract/review';
 import { lookupProduct } from '../../drugref/lookup';
-import { parsePages, type ParsedDocument, type ParsedLine } from '../reading/parse';
+import { parsePages, WARNING_DOSE_UNREAD, WARNING_NO_FREQUENCY, type ParsedDocument, type ParsedLine } from '../reading/parse';
 import { classify, findFacility } from './classify';
 import { compareNames, matchPatient, readPatientName } from './patient';
 import {
@@ -200,6 +200,25 @@ describe('buildEvidence: every flag reason', () => {
     expect(xr.productName).toBe('Telma 40 XR');
     expect(xr.ingredients[0]).toMatchObject({ name: 'telmisartan', strength: null, unclear: true });
     expect(find(ev, 'strength', 3, 0).reasons).toContain(REASONS.printedDiffers('Telma 40', '40 mg'));
+  });
+
+  it('a dose pattern that could not be read is said, kept as printed and asked about: never dropped', () => {
+    const lines = ['Tab. Amlodipine 5 mg 1-?-1', 'Tab. Amlodipine 5 mg l-0-1', 'Tab. Amlodipine 5 mg 1-0-', 'Tab. Metformin 500 mg 1--1  30 days', 'Tab. Amlodipine 5 mg ?-0-1'];
+    const parsed = parsePages([{ page: 1, text: `Rx\n${lines.join('\n')}` }]);
+    expect(parsed.lines).toHaveLength(lines.length);
+    const ev = buildEvidence(input(parsed), ctx);
+    const raws = ['1-?-1', 'l-0-1', '1-0-', '1--1', '?-0-1'];
+    parsed.lines.forEach((line, i) => {
+      expect(line.doseRaw, lines[i]).toBe(raws[i]);
+      expect(line.dosesPerDay).toBeNull();
+      expect(line.warnings).toContain(WARNING_DOSE_UNREAD(raws[i]));
+      expect(line.warnings).not.toContain(WARNING_NO_FREQUENCY);
+      expect(find(ev, 'frequency', i)).toMatchObject({ raw: raws[i], value: null, status: 'needs_verification', reasons: [REASONS.doseUnread] });
+    });
+    // A line with no dose printed at all still says only that.
+    const none = parsePages([{ page: 1, text: 'Rx\nTab. Amlodipine 5 mg' }]).lines[0];
+    expect(none.warnings).toContain(WARNING_NO_FREQUENCY);
+    expect(none.doseRaw).toBeNull();
   });
 
   it('a manufacturer-level reference that disagrees flags the strength; a weaker one only warns', () => {
