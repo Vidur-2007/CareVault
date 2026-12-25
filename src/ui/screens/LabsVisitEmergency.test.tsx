@@ -48,6 +48,18 @@ describe('Test results', () => {
     expect(screen.getByRole('article', { name: 'HbA1c' })).not.toHaveTextContent('7.1');
   });
 
+  it('shows checked results without a date in their own group, with a link to add the date', async () => {
+    const services = make();
+    await services.documents.update(D.lipidProfile, { clinicalDate: null });
+    renderAt('/passport/results', services);
+    const undated = await screen.findByRole('region', { name: 'Checked results without a date' });
+    expect(undated).toHaveTextContent('LDL cholesterol');
+    expect(undated).toHaveTextContent('112 mg/dL');
+    expect(within(undated).getByRole('link', { name: 'Add the date of Lipid profile' })).toHaveAttribute('href', `/records/${D.lipidProfile}#date`);
+    // Not drawn on a chart without a date: the LDL card keeps only the dated paper result.
+    expect(screen.getByRole('article', { name: 'LDL cholesterol' })).not.toHaveTextContent('112');
+  });
+
   it('adds a result from a paper report, which needs its date', async () => {
     const s = make();
     renderAt('/passport/results', s);

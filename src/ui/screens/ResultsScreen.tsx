@@ -1,7 +1,8 @@
 // Test results over time (/passport/results): one card per test, from results the user has
 // checked or corrected, with a small chart, the values with their source, the change since the
 // previous result, and the range as printed on the report. Results read automatically and not yet
-// checked are counted and linked to their report; they are never drawn.
+// checked are counted and linked to their report; they are never drawn. Checked results whose
+// report has no date are listed in their own group, with a link to add the date.
 import { ArrowLeft, FileText, Plus, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -16,7 +17,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useServiceQuery } from '../hooks/useServiceQuery';
 import { formatDate } from '../lib/format';
 import { AddResultDialog } from './results/AddResultDialog';
-import { againstPrintedRange, buildSeries, changeText, formatResult, hasLimits, lastMeasured, RESULTS_NOTE, waitingForCheck, type Series } from './results/resultsText';
+import { againstPrintedRange, buildSeries, changeText, formatResult, hasLimits, lastMeasured, RESULTS_NOTE, undatedChecked, waitingForCheck, type Series } from './results/resultsText';
 import { TrendChart } from './results/TrendChart';
 import { baselineText } from './results/baseline';
 
@@ -31,6 +32,7 @@ export function ResultsScreen() {
   const all = labs.data ?? [];
   const series = buildSeries(all);
   const waiting = waitingForCheck(all);
+  const undated = undatedChecked(all);
   const titleOf = (id: string | null) => (id ? documents.data?.find((d) => d.id === id)?.title ?? 'the report' : null);
   const waitingDocs = [...new Set(waiting.map((r) => r.documentId).filter((d): d is string => d !== null))];
 
@@ -68,7 +70,7 @@ export function ResultsScreen() {
           <SkeletonList count={3} label="Loading test results" />
         ) : labs.error ? (
           <ErrorPanel title="The results could not be loaded" message={labs.error.message} onRetry={labs.reload} />
-        ) : series.length === 0 ? (
+        ) : series.length === 0 && undated.length === 0 ? (
           <EmptyState level={2} icon={<FileText aria-hidden />} title="No checked results yet" action={<Button onClick={() => setAdding(true)}>Add a result</Button>}>
             Open a lab report in Records and read its values, or add a result from a paper report.
           </EmptyState>
@@ -78,6 +80,28 @@ export function ResultsScreen() {
           </ul>
         )}
       </div>
+
+      {!labs.loading && !labs.error && undated.length > 0 && (
+        <Card as="section" className="mt-8" aria-labelledby="undated-title">
+          <h2 id="undated-title" className="font-sans text-card-sm font-semibold">Checked results without a date</h2>
+          <p className="mt-1 text-ink-2">They are not drawn over time until the report has its date.</p>
+          <ul className="mt-3 flex flex-col gap-4">
+            {undated.map((g) => (
+              <li key={g.documentId ?? 'typed'}>
+                <p className="font-semibold text-ink">{titleOf(g.documentId) ?? 'Typed in, no report'}</p>
+                <ul className="mt-1 flex flex-col gap-0.5 text-ink-2">
+                  {g.results.map((r) => <li key={r.id}>{r.analyte}: {formatResult(r)} {r.unit}</li>)}
+                </ul>
+                {g.documentId && (
+                  <Link to={`/records/${g.documentId}#date`} className="mt-1 inline-flex min-h-11 items-center font-semibold text-teal hover:text-teal-ink">
+                    Add the date of {titleOf(g.documentId)}
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <AddResultDialog open={adding} onClose={() => setAdding(false)} profileId={pid} documentId={null} today={today} />
     </div>

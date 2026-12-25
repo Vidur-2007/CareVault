@@ -70,6 +70,21 @@ export function buildSeries(results: readonly LabResult[]): Series[] {
     .sort((a, b) => a.analyte.localeCompare(b.analyte) || a.unit.localeCompare(b.unit));
 }
 
+/**
+ * Checked results whose report has no date: not drawn (a chart needs a date), but listed by report
+ * so the date can be added. Reports in the order of their first result; results by test name.
+ */
+export function undatedChecked(results: readonly LabResult[]): { documentId: string | null; results: LabResult[] }[] {
+  const groups = new Map<string | null, LabResult[]>();
+  for (const r of results) {
+    if (!checked(r) || r.takenOn !== null) continue;
+    groups.set(r.documentId, [...(groups.get(r.documentId) ?? []), r]);
+  }
+  return [...groups.entries()].map(([documentId, rows]) => ({
+    documentId, results: [...rows].sort((a, b) => a.analyte.localeCompare(b.analyte) || a.id.localeCompare(b.id)),
+  }));
+}
+
 /** Results read automatically that still wait for the user's check. */
 export const waitingForCheck = (results: readonly LabResult[]) => results.filter((r) => r.status === 'read');
 
