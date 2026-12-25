@@ -8,10 +8,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type {
-  DocumentRecord, DuplicateInfo, ExtractedLine, ExtractionCandidate, FieldEvidence, MedicineSchedule, ProposalRow, RoutineProposal,
+  AttentionItem, DocumentRecord, DuplicateInfo, ExtractedLine, ExtractionCandidate, FieldEvidence, MedicineSchedule, ProposalRow, RoutineProposal,
 } from '../../contract/types';
 import { ALLERGY_ADVICE, allergyMatches, allergyWarning, recordedAllergies } from '../../contract/allergy';
 import { holdsMedicines } from '../../contract/documentKinds';
+import { ageOn, interactionsOnAdding } from '../../contract/medicineSafety';
 import { toPassportFindings } from '../../contract/safetyFindings';
 import { describeSchedule, proposeSchedule } from '../../contract/schedule';
 import { Button } from '../components/Button';
@@ -19,6 +20,7 @@ import { Card } from '../components/Card';
 import { CloudConsentPanel } from '../components/CloudConsentPanel';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Field } from '../components/Field';
+import { InteractionWarnings } from '../components/InteractionWarnings';
 import { FindingsList } from '../components/FindingsList';
 import { Pill } from '../components/Pill';
 import { ScheduleEditor } from '../components/ScheduleEditor';
@@ -32,7 +34,7 @@ import { keepRecords } from '../lib/device';
 import { formatDate } from '../lib/format';
 import { pronounsFor, verb } from '../lib/pronouns';
 import { ENGLISH_READER } from '../lib/readerText';
-import { isSampleProfile } from '../lib/today';
+import { deviceToday, isSampleProfile } from '../lib/today';
 import {
   carryDecisions, checkCounts, isPack, lineChecks, linesWithChecks, needsCheck, UNKNOWN_TEXT, type LineCheck,
 } from './records/checkText';
@@ -102,6 +104,11 @@ export function AddRecordScreen() {
   const checkLines = step.name === 'prescription' ? step.lines : null;
   const safety = useServiceQuery((s) => s.attention.check(pid, checkLines ?? []), [pid, checkLines], { enabled: !!checkLines });
   const cloudOn = settings.data?.cloudReadingAvailable !== false;
+  // A pack's serious interactions with the list (the same fixed pairs as the passport's), said
+  // before it can be added.
+  const atPack = step.name === 'pack';
+  const routine = useServiceQuery((s) => s.routine.list(pid), [pid, atPack], { enabled: atPack });
+  const labs = useServiceQuery((s) => s.labs.list(pid), [pid, atPack], { enabled: atPack });
 
   // Opening the consent step wakes a reader that sleeps when unused, so it is ready by the time the
   // photo is prepared. Nothing is sent with it.
@@ -496,6 +503,11 @@ export function AddRecordScreen() {
         <PackEnding
           line={step.line}
           allergyWarnings={allergyMatches(step.line, recordedAllergies(health.data ?? [])).map((m) => allergyWarning(step.line.productName, m))}
+          interactions={interactionsOnAdding(step.line, {
+            routine: (routine.data ?? []).filter((m) => m.status === 'taking'),
+            age: ageOn(profile!.birthYear, deviceToday()),
+            labs: labs.data ?? [],
+          })}
           busy={busy}
           takesLabel={self ? 'I take it' : `${they.subject[0].toUpperCase()}${they.subject.slice(1)} ${verb(they, 'take')} it`}
           onChoose={async (choice, input) => {
@@ -722,10 +734,12 @@ function PrescriptionEnding({ discharge = false, lines, checks, visit, busy, onS
   );
 }
 
-function PackEnding({ line, allergyWarnings = [], busy, takesLabel, onChoose }: {
+function PackEnding({ line, allergyWarnings = [], interactions = [], busy, takesLabel, onChoose }: {
   line: ExtractedLine;
   /** The pack falls under a recorded allergy: said before it can be added. */
   allergyWarnings?: string[];
+  /** Serious interactions it would make with the list: said before it can be added. */
+  interactions?: AttentionItem[];
   busy: boolean;
   takesLabel: string;
   onChoose: (choice: 'taking' | 'uncertain' | 'keep', input: Omit<ExtractedLine, 'lineIndex' | 'warnings'>) => void;
@@ -770,11 +784,21 @@ function PackEnding({ line, allergyWarnings = [], busy, takesLabel, onChoose }: 
           <ScheduleEditor value={times} onChange={setTimes} error={timesError} legend="When is it taken? (optional)" />
         </div>
       </div>
-      {allergyWarnings.length > 0 && (
+      {(allergyWarnings.length > 0 || interactions.length > 0) && (
         <div role="alert" className="mt-5 rounded-panel border border-red-ink/40 bg-surface-muted p-4">
-          <p className="font-semibold text-red-ink">This medicine may not be safe with a recorded allergy</p>
-          <ul className="mt-1 flex flex-col gap-1">{allergyWarnings.map((w) => <li key={w}>{w}</li>)}</ul>
-          <p className="mt-1 text-ink-2">{ALLERGY_ADVICE}</p>
+          {allergyWarnings.length > 0 && (
+            <>
+              <p className="font-semibold text-red-ink">This medicine matches a recorded allergy</p>
+              <ul className="mt-1 flex flex-col gap-1">{allergyWarnings.map((w) => <li key={w}>{w}</li>)}</ul>
+              <p className="mt-1 text-ink-2">{ALLERGY_ADVICE}</p>
+            </>
+          )}
+          {interactions.length > 0 && (
+            <>
+              <p className={`font-semibold text-red-ink${allergyWarnings.length > 0 ? ' mt-4' : ''}`}>A serious interaction with a medicine on the list</p>
+              <InteractionWarnings className="mt-2" items={interactions} />
+            </>
+          )}
         </div>
       )}
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">

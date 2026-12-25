@@ -2,7 +2,7 @@
 // Synthetic data only.
 import { describe, expect, it } from 'vitest';
 import type { DoseUnit, LabResult, RoutineMedicine } from './types';
-import { ageOn, KIDNEY_RULES, OLDER_ADULT_RULES, PAIRS, PHARMACIST_ADVICE, safetyItems, SAME_CLASS } from './medicineSafety';
+import { ageOn, interactionsOnAdding, KIDNEY_RULES, OLDER_ADULT_RULES, PAIRS, PHARMACIST_ADVICE, safetyItems, SAME_CLASS } from './medicineSafety';
 
 let n = 0;
 const med = (productName: string, parts: [string, number, DoseUnit?][], over: Partial<RoutineMedicine> = {}): RoutineMedicine => ({
@@ -144,5 +144,31 @@ describe('every rule', () => {
   it('age from the birth year', () => {
     expect(ageOn(1955, '2026-12-22')).toBe(71);
     expect(ageOn(null, '2026-12-22')).toBeNull();
+  });
+});
+
+describe('before a medicine is saved', () => {
+  const warfarin = med('Warf 5', [['warfarin', 5]]);
+  const candidate = (productName: string, parts: [string, number][]) => ({ productName, ingredients: parts.map(([name, strength]) => ({ name, strength, unit: 'mg' as DoseUnit })), dosesPerDay: 2 });
+
+  it('names the serious interaction the new medicine would make with the list: warfarin with ibuprofen', () => {
+    const items = interactionsOnAdding(candidate('Brufen 400', [['ibuprofen', 400]]), { routine: [warfarin], age: 50, labs: [] });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ kind: 'medicine_caution', caution: 'interaction', medicineIds: [warfarin.id] });
+    expect(items[0].title).toMatch(/Brufen 400|Warf 5/);
+    expect(items[0].body).toContain('raise the risk of bleeding');
+    expect(items[0].body).toContain(PHARMACIST_ADVICE);
+    expect(items[0].source?.name).toBe('US FDA label for warfarin (section 7.3)');
+  });
+
+  it('only the pairs the new medicine makes: not those already on the list, and not with a stopped medicine', () => {
+    const aspirin = med('Ecosprin 75', [['aspirin', 75]]);
+    // Warfarin with aspirin is already on the list; adding paracetamol makes no pair.
+    expect(interactionsOnAdding(candidate('Dolo 650', [['paracetamol', 650]]), { routine: [warfarin, aspirin], age: 50, labs: [] })).toEqual([]);
+    expect(interactionsOnAdding(candidate('Brufen 400', [['ibuprofen', 400]]), { routine: [{ ...warfarin, status: 'stopped' }], age: 50, labs: [] })).toEqual([]);
+    // Two pairs at once: warfarin with both the antiplatelet and the NSAID on the list.
+    const both = interactionsOnAdding(candidate('Warfarin 5 mg', [['warfarin', 5]]), { routine: [aspirin, med('Brufen 400', [['ibuprofen', 400]])], age: 50, labs: [] });
+    expect(both).toHaveLength(2);
+    expect(both.map((i) => i.body).join(' ')).toMatch(/antiplatelet[\s\S]*NSAID|NSAID[\s\S]*antiplatelet/);
   });
 });

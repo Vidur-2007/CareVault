@@ -393,6 +393,29 @@ describe('add a record: pack photos and retaking', () => {
     expect(added.map((m) => [m.source, m.status, m.dosesPerDay])).toEqual([['from_pack', 'taking', 3], ['from_pack', 'taking', 3]]);
   });
 
+  it('a pack that makes a serious interaction with the list says so, with its source, before it is added', async () => {
+    const services = createMockServicesV2({ delayMs: 0, fail: () => null });
+    await services.routine.add(IDS.ramesh, {
+      productName: 'Warfarin 2 mg', ingredients: [{ name: 'warfarin', strength: 2, unit: 'mg' }], form: 'tablet', dosesPerDay: 1, instruction: '',
+    }, { status: 'taking', source: 'caregiver_reported', documentId: null });
+    renderAdd({ services });
+    await choose(photo('brufen-pack.jpg'));
+    expect(await h1('The details')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await h1('Check the values')).toBeInTheDocument();
+    await userEvent.click(within(card('Brufen 400')).getByRole('button', { name: 'This line matches the paper' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save the checks and continue' }));
+    expect(await h1('Add it to the medicine list?')).toBeInTheDocument();
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText('A serious interaction with a medicine on the list')).toBeInTheDocument();
+    const list = within(alert).getByRole('list', { name: 'Serious interactions' });
+    expect(list.textContent).toMatch(/warfarin/i);
+    expect(list.textContent).toMatch(/Brufen 400|ibuprofen/i);
+    expect(within(alert).getByRole('link', { name: /US FDA label for warfarin/ })).toBeInTheDocument();
+    // Still the person's choice: the buttons stay.
+    expect(screen.getByRole('button', { name: 'He takes it' })).toBeEnabled();
+  });
+
   it('the gate sends an unchecked pack back to Check the values', async () => {
     await packAtCheck();
     await userEvent.click(screen.getByRole('button', { name: 'Save the checks and continue' }));

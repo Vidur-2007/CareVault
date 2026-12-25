@@ -4,11 +4,13 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { ALLERGY_ADVICE, allergyMatches, allergyWarning } from '../../../contract/allergy';
 import type { AttentionItem, Profile, RoutineMedicine, RoutineMedicineInput } from '../../../contract/types';
-import { INTERACTIONS_NOT_CHECKED } from '../../../contract/medicineSafety';
+import { ageOn, interactionsOnAdding, INTERACTIONS_NOT_CHECKED } from '../../../contract/medicineSafety';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
 import { Dialog } from '../../components/Dialog';
+import { InteractionWarnings } from '../../components/InteractionWarnings';
 import { useServiceAction } from '../../hooks/useServiceAction';
+import { useServiceQuery } from '../../hooks/useServiceQuery';
 import { cx } from '../../lib/cx';
 import { medicinesOn } from '../../lib/medicinesOn';
 import { deviceToday } from '../../lib/today';
@@ -29,8 +31,11 @@ export interface MedicinesSectionProps {
 
 export function MedicinesSection({ profile, current, findings, allergies = [] }: MedicinesSectionProps) {
   const [adding, setAdding] = useState(false);
-  // A medicine that matches a recorded allergy waits here until the user says to add it anyway.
-  const [held, setHeld] = useState<{ input: RoutineMedicineInput; warnings: string[] } | null>(null);
+  // A medicine that matches a recorded allergy, or makes a serious interaction with the list, waits
+  // here until the user says to add it anyway.
+  const [held, setHeld] = useState<{ input: RoutineMedicineInput; warnings: string[]; interactions: AttentionItem[] } | null>(null);
+  // Kidney results, for the pairs that depend on them.
+  const labs = useServiceQuery((s) => s.labs.list(profile.id), [profile.id]);
   const close = () => { setAdding(false); setHeld(null); };
   const today = deviceToday();
   const [selected, setSelected] = useState(today);
@@ -95,9 +100,11 @@ export function MedicinesSection({ profile, current, findings, allergies = [] }:
           <div role="alert" aria-labelledby="allergy-held-title" className="flex flex-col gap-4">
             <h3 id="allergy-held-title" className="flex items-center gap-2 font-sans text-card-sm font-semibold text-red-ink">
               <TriangleAlert aria-hidden className="size-5" />
-              This medicine may not be safe with a recorded allergy
+              {held.warnings.length > 0 ? 'This medicine matches a recorded allergy' : 'A serious interaction with a medicine on the list'}
             </h3>
-            <ul className="flex flex-col gap-2">{held.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+            {held.warnings.length > 0 && <ul className="flex flex-col gap-2">{held.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
+            {held.warnings.length > 0 && held.interactions.length > 0 && <h4 className="font-sans font-semibold text-red-ink">A serious interaction with a medicine on the list</h4>}
+            <InteractionWarnings items={held.interactions} />
             <p className="text-ink-2">{ALLERGY_ADVICE} It is not on the schedule yet.</p>
             <div className="flex flex-wrap gap-3">
               <Button variant="secondary" onClick={() => setHeld(null)}>Go back</Button>
@@ -117,8 +124,9 @@ export function MedicinesSection({ profile, current, findings, allergies = [] }:
               onCancel={close}
               onSubmit={async (input) => {
                 const warnings = allergyMatches(input, allergies).map((m) => allergyWarning(input.productName, m));
-                if (warnings.length > 0) {
-                  setHeld({ input, warnings });
+                const interactions = interactionsOnAdding(input, { routine: current, age: ageOn(profile.birthYear, today), labs: labs.data ?? [] });
+                if (warnings.length > 0 || interactions.length > 0) {
+                  setHeld({ input, warnings, interactions });
                   return;
                 }
                 if (await add.run(input)) close();

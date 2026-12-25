@@ -241,7 +241,7 @@ describe('Passport: the reported routine', () => {
     await userEvent.type(dialog.getByLabelText('Medicine name'), 'Sulfamethoxazole 400');
     await userEvent.click(dialog.getByRole('button', { name: 'Add the medicine' }));
     const alert = await dialog.findByRole('alert');
-    expect(alert).toHaveTextContent('This medicine may not be safe with a recorded allergy');
+    expect(alert).toHaveTextContent('This medicine matches a recorded allergy');
     expect(alert).toHaveTextContent('Recorded allergy: Sulfa drugs: rash.');
     expect(alert).toHaveTextContent('It is not on the schedule yet.');
     expect((await services.routine.list(IDS.ramesh)).some((m) => m.productName === 'Sulfamethoxazole 400')).toBe(false);
@@ -253,6 +253,27 @@ describe('Passport: the reported routine', () => {
     await screen.findByText('Sulfamethoxazole 400 added');
     expect((await services.routine.list(IDS.ramesh)).some((m) => m.productName === 'Sulfamethoxazole 400')).toBe(true);
     expect((await services.attention.list(IDS.ramesh)).find((i) => i.kind === 'allergy_match')?.title).toBe('Sulfamethoxazole 400 and a recorded allergy');
+  });
+
+  it('shows a serious interaction before the medicine is saved: warfarin with the ibuprofen on the list', async () => {
+    const mock = createMockServicesV2({ delayMs: 0, fail: () => null });
+    await mock.routine.add(IDS.ramesh, { productName: 'Brufen 400', ingredients: [{ name: 'ibuprofen', strength: 400, unit: 'mg' }], form: 'tablet', dosesPerDay: 2, instruction: '1 tablet, twice a day' },
+      { status: 'taking', source: 'caregiver_reported', documentId: null });
+    const { services } = renderPassport(mock);
+    await userEvent.click(within(await ready()).getByRole('button', { name: 'Add a medicine' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.type(dialog.getByRole('combobox', { name: 'Medicine name' }), 'Warfarin 2');
+    await userEvent.click(dialog.getByRole('option', { name: /Warfarin 2 mg/ }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Add the medicine' }));
+    const alert = await dialog.findByRole('alert');
+    expect(alert).toHaveTextContent('A serious interaction with a medicine on the list');
+    expect(within(alert).getByRole('list', { name: 'Serious interactions' })).toHaveTextContent(/Warfarin 2 mg with Brufen 400|Brufen 400 with Warfarin 2 mg/);
+    expect(alert).toHaveTextContent('Taken together they raise the risk of bleeding.');
+    expect(within(alert).getByRole('link', { name: 'US FDA label for warfarin (section 7.3)' })).toHaveAttribute('href', expect.stringContaining('dailymed'));
+    expect(alert).toHaveTextContent('It is not on the schedule yet.');
+    expect((await services.routine.list(IDS.ramesh)).some((m) => m.productName === 'Warfarin 2 mg')).toBe(false);
+    await userEvent.click(dialog.getByRole('button', { name: 'Add it anyway' }));
+    await screen.findByText('Warfarin 2 mg added');
   });
 
   it('allows name-only entry without carrying over any ingredients from a previous selection', async () => {

@@ -3,6 +3,7 @@
 // - 'rx-rao-2026-11-13' or 'demo-prescription': the demo prescription, Aspirin strength read as "7? mg";
 // - any image: a pack photo of Dolo 650 (OCR: strength and unit need a look; frequency not on the pack);
 //   'blurry' in the name: nothing readable on the device (needsCloud), readable by the cloud reader;
+//   'brufen' in the name: a pack of Brufen 400 (ibuprofen) instead, for the interaction warnings;
 //   'handwritten' in the name: a handwritten prescription the device cannot read, read by the
 //   handwriting reader with one unsure strength, one unreadable strength and one name not in the list;
 // - 'lipid', 'hba1c', 'thyroid', 'ecg', 'kidney', 'cbc', 'x-ray': reports, dated from the file name;
@@ -103,19 +104,25 @@ function demoPrescription(patient: string): Scenario {
   };
 }
 
-function packPhoto(source: 'ocr' | 'cloud'): Scenario {
+const PACKS = {
+  dolo: { product: 'Dolo 650', printed: 'DOLO 650', ingredient: 'paracetamol', raw: 'Paracetamol', strength: 650 },
+  brufen: { product: 'Brufen 400', printed: 'BRUFEN 400', ingredient: 'ibuprofen', raw: 'Ibuprofen', strength: 400 },
+};
+
+function packPhoto(source: 'ocr' | 'cloud', which: keyof typeof PACKS = 'dolo'): Scenario {
+  const p = PACKS[which];
   const l: T.ExtractedLine = {
-    lineIndex: 0, productName: 'Dolo 650', ingredients: mg('paracetamol', 650), form: 'tablet', dosesPerDay: null,
+    lineIndex: 0, productName: p.product, ingredients: mg(p.ingredient, p.strength), form: 'tablet', dosesPerDay: null,
     instruction: '', warnings: ['How often it is taken is not printed on the pack'],
   };
   const base = { lineIndex: 0, status: 'extracted' as const, reasons: [] as string[], source };
   return {
-    kind: 'medicine_pack', title: 'Dolo 650 pack', clinicalDate: null, prescriberName: null, facility: null, patientNameRead: null,
+    kind: 'medicine_pack', title: `${p.product} pack`, clinicalDate: null, prescriberName: null, facility: null, patientNameRead: null,
     tags: [], testNames: [], lines: [l],
     fields: [
-      { ...base, field: 'medicine_name', ingredientIndex: null, raw: 'DOLO 650', value: 'Dolo 650', confidence: 0.93 },
-      { ...base, field: 'ingredient', ingredientIndex: 0, raw: 'Paracetamol', value: 'paracetamol', confidence: 0.9 },
-      { ...base, field: 'strength', ingredientIndex: 0, raw: '650 mg', value: '650', confidence: 0.88, status: 'needs_verification', reasons: [COMPARE_REASONS.fromPhoto] },
+      { ...base, field: 'medicine_name', ingredientIndex: null, raw: p.printed, value: p.product, confidence: 0.93 },
+      { ...base, field: 'ingredient', ingredientIndex: 0, raw: p.raw, value: p.ingredient, confidence: 0.9 },
+      { ...base, field: 'strength', ingredientIndex: 0, raw: `${p.strength} mg`, value: String(p.strength), confidence: 0.88, status: 'needs_verification', reasons: [COMPARE_REASONS.fromPhoto] },
       { ...base, field: 'unit', ingredientIndex: 0, raw: 'mg', value: 'mg', confidence: 0.88, status: 'needs_verification', reasons: [COMPARE_REASONS.fromPhoto] },
     ],
     engine: source === 'cloud' ? 'cloud' : 'on_device', pageCount: 1, pagesRead: 1, needsCloud: false,
@@ -179,7 +186,7 @@ function scenarioFor(ctx: MockCtx, doc: T.DocumentRecord, profileName: string, a
         tags: [], testNames: [], lines: [], fields: [], engine: 'on_device', pageCount: 1, pagesRead: 1, needsCloud: true,
       };
     }
-    return packPhoto(name.includes('blurry') ? 'cloud' : 'ocr');
+    return packPhoto(name.includes('blurry') ? 'cloud' : 'ocr', name.includes('brufen') ? 'brufen' : 'dolo');
   }
 
   const date = isoFromName(name);
