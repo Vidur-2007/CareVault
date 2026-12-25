@@ -39,6 +39,8 @@ export const REASONS = {
   readAgain: 'You checked an earlier reading of this line. Please check it again.',
   differsFromReference: (product: string, strength: string) =>
     `Different from the drug reference for ${product} (${strength}).`,
+  printedDiffers: (product: string, strength: string) =>
+    `Printed differently from the drug reference for ${product} (${strength}). Kept as printed: check it against the paper.`,
 } as const;
 
 export interface OcrWordInfo {
@@ -214,7 +216,11 @@ export function buildEvidence(input: EvidenceInput, ctx: EvidenceContext): Field
       const nameReasons = [...ref, ...(ingredient.name ? [] : [REASONS.missingIngredient])];
       push('ingredient', lineIndex, ingredientIndex, line.page, ingredient.nameRaw, ingredient.name || null, nameReasons, locate(ocr, ingredient.nameRaw), false);
 
-      const strengthReasons: string[] = [...ref];
+      // A strength printed on the line is not "taken from the reference", even when the name is.
+      const strengthRef = ingredient.fromReference && !ingredient.strengthPrinted && !line.referenceDiffers ? [REASONS.fromReference] : [];
+      const differs = line.referenceDiffers && line.reference
+        ? [REASONS.printedDiffers(line.reference.productName, describeStrength(line.reference.ingredients))] : [];
+      const strengthReasons: string[] = [...strengthRef, ...differs];
       if (ingredient.strengthRaw?.includes('?')) strengthReasons.push(REASONS.unclearDigit);
       if (ingredient.strength === null && ingredient.strengthRaw === null) strengthReasons.push(REASONS.missingStrength);
       if (ingredient.unit === null && ingredient.strengthRaw !== null) strengthReasons.push(REASONS.missingUnit);
@@ -222,7 +228,7 @@ export function buildEvidence(input: EvidenceInput, ctx: EvidenceContext): Field
       const strengthValue = ingredient.strength === null ? null : String(ingredient.strength);
       push('strength', lineIndex, ingredientIndex, line.page, ingredient.strengthRaw, strengthValue, strengthReasons, locate(ocr, ingredient.strengthRaw), true);
 
-      const unitReasons = [...ref, ...(ingredient.unit === null ? [REASONS.missingUnit] : [])];
+      const unitReasons = [...strengthRef, ...differs, ...(ingredient.unit === null && !differs.length ? [REASONS.missingUnit] : [])];
       push('unit', lineIndex, ingredientIndex, line.page, unitText(ingredient.strengthRaw), ingredient.unit, unitReasons, locate(ocr, ingredient.strengthRaw), true);
     });
 

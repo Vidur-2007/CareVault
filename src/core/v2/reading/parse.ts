@@ -7,7 +7,7 @@
 import type { DoseUnit, MedicineForm, MedicineSchedule } from '../../../contract/types';
 import { findProductsInText, isKnownIngredient, type DrugEntry } from '../../drugref/lookup';
 import { cleanOcrText, findDate, findDocumentType, findDose, findForm, findPrescriber } from '../../reading/parse';
-import { normalizeIngredientName } from '../../rules/normalize';
+import { describeStrength, normalizeIngredientName } from '../../rules/normalize';
 
 export interface ParsedIngredient {
   /** Normalized: 'paracetamol'. Empty when the name could not be read. */
@@ -22,6 +22,8 @@ export interface ParsedIngredient {
   unclear: boolean;
   /** True when the composition was not printed and comes from the drug reference. */
   fromReference: boolean;
+  /** The ingredient's name is the reference's, but its strength is the one printed on the line. */
+  strengthPrinted?: boolean;
 }
 
 export interface ParsedLine {
@@ -44,6 +46,11 @@ export interface ParsedLine {
   schedule?: MedicineSchedule | null;
   warnings: string[];
   reference: DrugEntry | null;
+  /**
+   * The line prints a strength or a suffix (DS, SR, XR, Forte…) that the reference entry does not
+   * have. The reference's strength is then not used: what is printed stays, marked unclear.
+   */
+  referenceDiffers?: boolean;
   /** Read by the handwriting reader: each field as written, with its own unsure mark (handwriting.ts). */
   handwriting?: import('./handwriting').HandwritingFacts;
 }
@@ -67,6 +74,8 @@ export interface ParsedDocument {
 
 export const WARNING_FROM_REFERENCE = (product: string) =>
   `The ingredients were not printed. They were filled in from the drug reference for ${product}. Please check.`;
+export const WARNING_PRINTED_DIFFERS = (product: string, strength: string) =>
+  `What is printed is not what the drug reference lists for ${product} (${strength}), so the strength is kept as printed and marked unclear. Please check it against the paper.`;
 export const WARNING_NO_FREQUENCY = 'How often it is taken was not found.';
 export const WARNING_SCHEDULE = 'This schedule is kept in its own words. It is not a plain number a day.';
 export const WARNING_COMPOSITION = 'The active ingredient is not known, so overlap with other medicines could not be checked.';
@@ -150,7 +159,10 @@ export function findIngredients(text: string): ParsedIngredient[] {
   return found;
 }
 
-const KEEP_CASE: Record<string, string> = { mg: 'mg', mcg: 'mcg', ml: 'ml', g: 'g', gm: 'g', iu: 'IU', ip: 'IP', bp: 'BP', usp: 'USP' };
+const KEEP_CASE: Record<string, string> = {
+  mg: 'mg', mcg: 'mcg', ml: 'ml', g: 'g', gm: 'g', iu: 'IU', ip: 'IP', bp: 'BP', usp: 'USP',
+  ds: 'DS', sr: 'SR', xr: 'XR', er: 'ER', cr: 'CR', mr: 'MR', xl: 'XL',
+};
 
 /** 'ZYLORIC 100' → 'Zyloric 100'; units and pharmacopoeia marks keep their usual case. */
 export function titleCase(text: string): string {
@@ -175,6 +187,43 @@ function fromReference(entry: DrugEntry): ParsedIngredient[] {
   }));
 }
 
+/** A strength or release suffix that makes a different product: Septran DS, Glycomet SR, Dolo Forte. */
+const SUFFIX = /\b(DS|SR|XR|ER|CR|MR|XL|Forte)\b/gi;
+/** '800/160 mg': one strength for each of two ingredients. */
+const PAIR = /(?<![\w.?/])(\d+(?:\.\d+)?)\s?\/\s?(\d+(?:\.\d+)?)\s?(mcg|µg|μg|ug|mg|gm|g|ml|i\.u\.?|iu)(?![a-z/])/i;
+
+/**
+ * The composition of a known product whose ingredients are not printed. The reference fills in
+ * the names, but never a strength in place of one that is printed, and never for a suffix (DS, SR,
+ * XR, Forte…) its entry does not have: then the printed strength stays (or none), marked unclear.
+ */
+function referenceComposition(entry: DrugEntry, text: string): { ingredients: ParsedIngredient[]; differs: boolean } {
+  const names = [entry.productName, ...entry.aliases].join(' ').toLowerCase();
+  const suffixDiffers = [...text.matchAll(SUFFIX)].some((m) => !new RegExp(`\\b${m[1].toLowerCase()}\\b`).test(names));
+  const pair = text.match(PAIR);
+  const strengths = findStrengths(text);
+  const printed: { raw: string; values: (number | null)[]; units: (DoseUnit | null)[] } | null = pair
+    ? { raw: pair[0], values: [Number(pair[1]), Number(pair[2])], units: [UNIT_WORDS[pair[3].toLowerCase()], UNIT_WORDS[pair[3].toLowerCase()]] }
+    : strengths.length ? { raw: strengths.map((x) => x.raw).join(' + '), values: strengths.map((x) => x.value), units: strengths.map((x) => x.unit) } : null;
+  const sameCount = printed !== null && printed.values.length === entry.ingredients.length;
+  const strengthDiffers = printed !== null && (!sameCount
+    || entry.ingredients.some((i, k) => printed.values[k] !== i.strength || printed.units[k] !== i.unit));
+  if (!printed && !suffixDiffers) return { ingredients: fromReference(entry), differs: false };
+  const differs = suffixDiffers || strengthDiffers;
+  return {
+    differs,
+    ingredients: entry.ingredients.map((i, k) => ({
+      name: i.name, nameRaw: i.name,
+      strength: sameCount ? printed.values[k] : null,
+      unit: sameCount ? printed.units[k] : null,
+      strengthRaw: printed?.raw ?? null,
+      unclear: differs,
+      fromReference: true,
+      strengthPrinted: printed !== null,
+    })),
+  };
+}
+
 /** One medicine per line of a prescription: a known product or ingredient, or 'Tab.' and a name. */
 function prescriptionLine(page: number, raw: string): ParsedLine | null {
   const text = raw.trim();
@@ -192,15 +241,24 @@ function prescriptionLine(page: number, raw: string): ParsedLine | null {
   let ingredients: ParsedIngredient[];
   let productName: string;
   let printedStrength: ParsedLine['printedStrength'] = null;
+  let referenceDiffers = false;
 
   if (printed.length > 0) {
     ingredients = printed;
     // A printed ingredient was found next to a strength, so the line has at least one.
     productName = product?.entry.productName ?? titleCase(rest.slice(0, findStrengths(rest).at(-1)!.end));
   } else if (product) {
-    ingredients = fromReference(product.entry);
-    productName = product.entry.productName;
-    warnings.push(WARNING_FROM_REFERENCE(product.entry.productName));
+    const composition = referenceComposition(product.entry, rest.split(DOSE_START)[0]);
+    ingredients = composition.ingredients;
+    referenceDiffers = composition.differs;
+    if (composition.differs) {
+      // The name as printed, with its suffix and strength: 'Septran DS 800/160 mg'.
+      productName = titleCase(rest.split(DOSE_START)[0]);
+      warnings.push(WARNING_PRINTED_DIFFERS(product.entry.productName, describeStrength(product.entry.ingredients)));
+    } else {
+      productName = product.entry.productName;
+      if (!ingredients.some((i) => i.strengthPrinted)) warnings.push(WARNING_FROM_REFERENCE(product.entry.productName));
+    }
   } else {
     // 'Tab. Something …' with no known product: keep what is printed.
     const strengths = findStrengths(rest);
@@ -243,6 +301,7 @@ function prescriptionLine(page: number, raw: string): ParsedLine | null {
     scheduleUnclear: dose.unclear,
     warnings,
     reference: product?.entry ?? null,
+    ...(referenceDiffers ? { referenceDiffers } : {}),
   };
 }
 
@@ -257,9 +316,16 @@ function packLine(pages: ParsedPage[]): ParsedLine | null {
 
   const warnings: string[] = [];
   let ingredients = printed;
+  let referenceDiffers = false;
   if (printed.length === 0 && product) {
-    ingredients = fromReference(product.entry);
-    warnings.push(WARNING_FROM_REFERENCE(product.entry.productName));
+    // Only the product's own line: a pack's other lines hold batch numbers, weights and prices.
+    const own = text.split(/\r?\n/).find((l) => findProductsInText(l).length > 0) ?? '';
+    const composition = referenceComposition(product.entry, own);
+    ingredients = composition.ingredients;
+    referenceDiffers = composition.differs;
+    warnings.push(composition.differs
+      ? WARNING_PRINTED_DIFFERS(product.entry.productName, describeStrength(product.entry.ingredients))
+      : WARNING_FROM_REFERENCE(product.entry.productName));
   }
   const lines = text.split(/\r?\n/).map((l) => l.trim());
   // A product or a printed ingredient was found, so a line with letters exists, and the
@@ -273,7 +339,7 @@ function packLine(pages: ParsedPage[]): ParsedLine | null {
   return {
     page,
     sourceText,
-    productName: product?.entry.productName ?? titleCase(firstLine).slice(0, 60),
+    productName: product && !referenceDiffers ? product.entry.productName : titleCase(product ? sourceText : firstLine).slice(0, 60),
     ingredients,
     printedStrength: null,
     form,
@@ -283,6 +349,7 @@ function packLine(pages: ParsedPage[]): ParsedLine | null {
     scheduleUnclear: dose.unclear,
     warnings,
     reference: product?.entry ?? null,
+    ...(referenceDiffers ? { referenceDiffers } : {}),
   };
 }
 
