@@ -36,6 +36,42 @@ afterEach(async () => {
 const ids = (hits: { document: { id: string } }[]) => hits.map((h) => h.document.id);
 const pdf = (text: string) => new Blob([`%PDF-1.4 ${text}`], { type: 'application/pdf' });
 
+describe('Ask without AI: allergies, blood group, next visit and stopped medicines', () => {
+  const ask = (q: string, profile: string = IDS.ramesh) => services.records.ask(profile, q);
+
+  it('says which medicines were stopped, not the current ones', async () => {
+    for (const q of ['Which medicines were stopped?', 'What medicines has he stopped?', 'stopped medicines', 'Which tablets were discontinued?']) {
+      const a = await ask(q);
+      expect(a, q).toMatchObject({ understood: true, kind: 'facts' });
+      expect(a.medicines.map((m) => m.productName).sort(), q).toEqual(['Amlodipine 5 mg', 'Pantoprazole 40 mg']);
+      expect(a.medicines.every((m) => m.status === 'stopped')).toBe(true);
+      expect(a.text).toMatch(/^Recorded as stopped in CareVault: /);
+      expect(a.text).toContain('Pantoprazole 40 mg (stopped 5 Aug 2026)');
+      expect(a.text).not.toMatch(/Amlodipine 10 mg|Dolo|Crocin/);
+    }
+    expect((await ask('When was pantoprazole stopped?')).medicines.map((m) => m.productName)).toEqual(['Pantoprazole 40 mg']);
+    expect((await ask('Which medicines were stopped?', IDS.lakshmi)).text).toBe('No medicine is recorded as stopped in CareVault.');
+  });
+
+  it('answers allergies, blood group and the next visit from the profile', async () => {
+    expect(await ask('Is he allergic to anything?')).toMatchObject({ kind: 'facts', understood: true, text: 'Allergies recorded in CareVault: Sulfa drugs: rash.' });
+    expect(await ask('What are his allergies?')).toMatchObject({ kind: 'facts', text: 'Allergies recorded in CareVault: Sulfa drugs: rash.' });
+    expect(await ask('What is his blood group?')).toMatchObject({ kind: 'facts', text: 'Blood group recorded in CareVault: B+.' });
+    expect(await ask('blood type')).toMatchObject({ kind: 'facts', text: 'Blood group recorded in CareVault: B+.' });
+    expect(await ask('When is the next visit?')).toMatchObject({ kind: 'facts', text: 'Next visit saved in CareVault: 18 Nov 2026 at 10:30, with Dr. Kavita Rao.' });
+    expect(await ask('next appointment')).toMatchObject({ kind: 'facts', text: 'Next visit saved in CareVault: 18 Nov 2026 at 10:30, with Dr. Kavita Rao.' });
+    // The saved questions are still the questions.
+    expect((await ask('What questions did I save for the next visit?')).kind).toBe('questions');
+    // A report about allergies is still a record search.
+    expect((await ask('allergy test report')).kind).toBe('documents');
+  });
+
+  it('says plainly when nothing is recorded', async () => {
+    expect((await ask('What is her blood group?', IDS.lakshmi)).text).toMatch(/^(Blood group recorded in CareVault: .+\.|No blood group is recorded in CareVault\.)$/);
+    expect((await ask('Is she allergic to anything?', IDS.lakshmi)).text).toMatch(/^(Allergies recorded in CareVault: .+\.|Recorded in CareVault: no known allergies\.|No allergy is recorded in CareVault\.)$/);
+  });
+});
+
 describe('search', () => {
   it('the sample case searches', async () => {
     const s = expected.ramesh.search;

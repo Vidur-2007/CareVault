@@ -1,4 +1,5 @@
 // Records search and the deterministic Ask parser for the v2 mock (overview 9.8). No language model.
+import { factAnswer } from '../../../contract/askFacts';
 import type * as T from '../../../contract/types';
 import { clarifyQuestion, withSearchWords } from '../../../contract/askClarify';
 import { namedMedicinesAnswer } from '../../../contract/assistant';
@@ -141,6 +142,13 @@ export function ask(ctx: MockCtx, profileId: T.ID, question: string): T.AskAnswe
       text: clarification.text, choices: clarification.choices, ...(clarification.otherProfile ? { otherProfile: clarification.otherProfile } : {}),
     };
   }
+  // Allergies, blood group, the next visit and the stopped medicines, as the real services answer them.
+  const fact = factAnswer(question, {
+    bloodGroup: profile?.bloodGroup, health: state.health.filter((h) => h.profileId === profileId), nextVisit: nextVisit(ctx, profileId),
+    prescribers: state.prescribers.filter((p) => p.profileId === profileId),
+    routine: state.routine.filter((m) => m.profileId === profileId), events: state.events.filter((e) => e.profileId === profileId),
+  });
+  if (fact) return fact;
   const q = ` ${norm(withSearchWords(question)).replace(/[?!.,]/g, ' ').replace(/\s+/g, ' ')} `;
   if (!q.trim()) return notUnderstood();
   const today = ctx.today(profileId);

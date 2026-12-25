@@ -623,7 +623,8 @@ export interface AskAnswer {
   understood: boolean;
   /** 'clarify': the question is asked back with choices (contract/askClarify.ts), nothing is searched. */
   /** 'library': a general question answered from the bundled library (contract/askLibrary.ts); no record is read. */
-  kind: 'documents' | 'questions' | 'routine' | 'not_understood' | 'clarify' | 'library';
+  /** 'facts': allergies, blood group, the next visit or the stopped medicines (contract/askFacts.ts). */
+  kind: 'documents' | 'questions' | 'routine' | 'not_understood' | 'clarify' | 'library' | 'facts';
   interpretedAs: string;            // 'Latest lab report with test "Lipid profile"'
   query: RecordQuery | null;
   documents: RecordHit[];

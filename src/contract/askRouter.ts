@@ -126,6 +126,8 @@ function foundInRecords(local: AskAnswer): boolean {
   if (local.kind === 'documents') return local.documents.length > 0;
   if (local.kind === 'routine') return local.medicines.length > 0;
   if (local.kind === 'questions') return local.questions.length > 0;
+  // Allergies, blood group, the next visit, the stopped medicines: about this person, recorded or not.
+  if (local.kind === 'facts') return true;
   return false;
 }
 

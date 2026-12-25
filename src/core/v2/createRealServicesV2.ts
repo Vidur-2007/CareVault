@@ -60,6 +60,7 @@ import { documentsText, normalizeQuestion, parseQuestion, questionsAnswer, recor
 import { keptQuestions, planDecisions, rebuildWith } from './rules/decide';
 import { buildPassport, planSnapshot } from './rules/passport';
 import { ACTIVITY_KEY, activityEntry, addActivity, readActivity, type ActivityInput } from '../../contract/activity';
+import { factAnswer } from '../../contract/askFacts';
 import { answerOnDevice, assembleAnswer, buildChunks, generalAnswerFrom, isRecordLookup, MAX_CHUNKS, namedMedicinesAnswer, pickChunks } from '../../contract/assistant';
 import { generalPayload, PREVIEW_STALE, recordsPayload, samePayload } from '../../contract/askCloud';
 import { historyFor, maskedOnDevice } from '../../contract/askHistory';
@@ -1342,6 +1343,12 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           firstName: profile.name.split(' ')[0],
           medicineNames: [...routine, ...lines].map((m) => m.productName),
         };
+        // Allergies, blood group, the next visit and the stopped medicines, from the profile.
+        const fact = factAnswer(asked, {
+          bloodGroup: profile.bloodGroup, health: await repos.healthEntries.byProfile(profileId), nextVisit: await nextVisit(repos, profileId),
+          prescribers, routine, events: await repos.routineEvents.byProfile(profileId),
+        });
+        if (fact) return tagged(fact);
         const general = onRecords.length > 0 ? null : generalAnswer(asGeneralQuestion(asked), libraryCtx);
         if (general) return general;
         const parsed = parseQuestion(withSearchWords(asked), { today: libraryCtx.today, prescribers, facilities, medicineNames });

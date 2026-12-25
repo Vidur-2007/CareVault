@@ -156,6 +156,22 @@ describe('Ask', () => {
     expect(router.state.location.search).toBe('');
   });
 
+  it('without AI, answers allergies, blood group, the next visit and the stopped medicines (not the current ones)', async () => {
+    await renderAsk(make());
+    await screen.findByRole('heading', { level: 1, name: 'Ask' });
+    await askHere('Which medicines were stopped?');
+    const stopped = await within(answer()).findByRole('list', { name: 'Medicines stopped' });
+    expect(within(stopped).getAllByRole('link').map((l) => l.textContent)).toEqual(['Amlodipine 5 mg', 'Pantoprazole 40 mg']);
+    expect(answer()).toHaveTextContent(/Recorded as stopped in CareVault: Amlodipine 5 mg, Pantoprazole 40 mg \(stopped /);
+    expect(answer()).not.toHaveTextContent(/Dolo|Crocin|Amlodipine 10 mg/);
+    await askHere('Is he allergic to anything?');
+    await waitFor(() => expect(answer()).toHaveTextContent('Allergies recorded in CareVault: Sulfa drugs: rash.'));
+    await askHere('What is his blood group?');
+    await waitFor(() => expect(answer()).toHaveTextContent('Blood group recorded in CareVault: B+.'));
+    await askHere('When is the next visit?');
+    await waitFor(() => expect(answer()).toHaveTextContent(/Next visit saved in CareVault: \d{1,2} \w{3} \d{4} at \d{2}:\d{2}, with Dr\. Kavita Rao\./));
+  });
+
   it('results open the right record, medicine and passport section', async () => {
     const s = make();
     const router = await renderAsk(s);

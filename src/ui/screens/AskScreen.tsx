@@ -639,6 +639,30 @@ function Answer({ answer: a, prescribers, chips, onAsk }: { answer: AskAnswer; p
         </>
       )}
 
+      {a.kind === 'facts' && (
+        <>
+          {a.medicines.length > 0 && (
+            <ul aria-label="Medicines stopped" className="flex flex-col gap-2">
+              {a.medicines.map((m) => (
+                <li key={m.id}>
+                  <Link to={`/passport/medicines/${m.id}`} className={resultLink}>
+                    <span className="flex min-w-0 items-start gap-3">
+                      <PillIcon aria-hidden className="mt-0.5 size-5 shrink-0 text-ink-3" />
+                      <span className="block min-w-0 font-semibold text-ink">{m.productName}</span>
+                    </span>
+                    <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Link to="/passport" className={resultLink}>
+            <span className="font-semibold text-teal-ink">Open the passport</span>
+            <ChevronRight aria-hidden className="size-5 shrink-0 text-ink-3" />
+          </Link>
+        </>
+      )}
+
       {a.kind === 'routine' && (
         <>
           {a.medicines.length > 0 && (
