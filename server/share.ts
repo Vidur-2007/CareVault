@@ -38,6 +38,11 @@ export interface ShareStore {
   get(id: string): Promise<ShareRow | null>;
   /** Deletes the link: its passport and its row. */
   revoke(id: string): Promise<void>;
+  /**
+   * Whether the server may delete rows (server/schema.sql grants it to the service role). Without
+   * it a link turned off is emptied instead, and expired rows stay. Absent: it may.
+   */
+  canDelete?(): Promise<boolean>;
   /** Whether the table has the once and opened_at columns (server/schema.sql). Absent: it has not. */
   openTracking?(): Promise<boolean>;
   /**
@@ -65,12 +70,28 @@ export const FORGOTTEN = { ciphertext: '', iv: '' } as const;
 const missingColumn = (error: { code?: string; message?: string }) =>
   error.code === '42703' || /column .* does not exist/i.test(error.message ?? '');
 
+/** Postgres's insufficient_privilege: the role lost a right on the table. */
+const refusedRight = (error: { code?: string }) => error.code === '42501';
+
+/** Only a database error's code is ever logged, and only one that looks like a code: never a message, which may quote a value. */
+export const errorCode = (error: unknown): string => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && /^(?:[0-9A-Z]{5}|PGRST\d{3})$/.test(code) ? code : 'no code';
+};
+
+/** An error from the store that carries the database's code. */
+const storeError = (message: string, error: { code?: string }) => Object.assign(new Error(message), { code: errorCode(error) });
+
+/** No row has this id: gen_random_uuid() makes version 4 ids only. Deleting it asks only whether deleting is allowed. */
+const NO_ROW = '00000000-0000-0000-0000-000000000000';
+
 /** How long "the table has no open tracking yet" is believed, so the update is noticed without a restart. */
 const RECHECK_TRACKING_MS = 10 * 60 * 1000;
 
 export function createSupabaseShareStore(client: SupabaseLike, clock: () => number = Date.now): ShareStore {
   const columns = 'id, ciphertext, iv, expires_at, revoke_token_hash, revoked';
   let tracking: { value: boolean; at: number } | null = null;
+  let deleting: { value: boolean; at: number } | null = null;
   let sweptAt = Number.NEGATIVE_INFINITY;
   const prune = async (before: string) => {
     const { error } = await client.from('shares').delete().lt('expires_at', before);
@@ -109,7 +130,22 @@ export function createSupabaseShareStore(client: SupabaseLike, clock: () => numb
     },
     async revoke(id) {
       const { error } = await client.from('shares').delete().eq('id', id);
-      if (error) throw new Error('The share could not be revoked.');
+      if (!error) return;
+      if (!refusedRight(error)) throw storeError('The share could not be revoked.', error);
+      // The table lost the delete right (the live site's 500). The link still stops opening at once:
+      // its passport is emptied and it is marked revoked, in one update. The row itself stays.
+      const emptied = await client.from('shares').update({ revoked: true, ...FORGOTTEN }).eq('id', id);
+      if (emptied.error) throw storeError('The share could not be revoked.', emptied.error);
+      deleting = { value: false, at: clock() };
+      console.error(`Share store: a link could not be deleted (${errorCode(error)}); it was emptied instead.`);
+    },
+    async canDelete() {
+      if (deleting && (deleting.value || clock() - deleting.at < RECHECK_TRACKING_MS)) return deleting.value;
+      const { error } = await client.from('shares').delete().eq('id', NO_ROW);
+      // Only a refused right is believed; the database being down says nothing about the rights.
+      if (error && !refusedRight(error)) return false;
+      deleting = { value: !error, at: clock() };
+      return deleting.value;
     },
     prune,
     async ping() {
@@ -202,6 +238,9 @@ function waitText(seconds: number): string {
   const hours = Math.ceil(minutes / 60);
   return `in ${hours} hour${hours === 1 ? '' : 's'}`;
 }
+
+/** Whether this store may delete links: a store with no such check (the local one) may. */
+export const deletesLinks = async (store: ShareStore) => (store.canDelete ? await store.canDelete().catch(() => false) : true);
 
 /** Whether this store records openings, and so can make open-once links. */
 export const tracksOpening = async (store: ShareStore) => Boolean(store.openTracking && store.markOpened && (await store.openTracking().catch(() => false)));
@@ -355,7 +394,14 @@ export function shareRoutes({
     if (!token || !sameHash(hashToken(token), row.revoke_token_hash)) {
       return c.json({ error: 'This link cannot be revoked from here.' }, 403);
     }
-    if (!row.revoked) await store!.revoke(id);
+    if (!row.revoked) {
+      try {
+        await store!.revoke(id);
+      } catch (error) {
+        console.error(`Share store: a link could not be turned off (${errorCode(error)}).`);
+        return c.json({ error: 'The share store refused to turn this link off.', reason: 'store_refused' }, 500);
+      }
+    }
     return c.body(null, 204);
   });
 

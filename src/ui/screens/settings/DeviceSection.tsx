@@ -33,6 +33,8 @@ export function DeviceSection() {
 
   const [target, setTarget] = useState<Target | null>(null);
   const [linksLeft, setLinksLeft] = useState(false); // the links could not be turned off
+  // What went wrong, as the services said it: the connection only when nothing answered.
+  const [linksWhy, setLinksWhy] = useState('');
   const [deleting, setDeleting] = useState(false);
 
   const ask = (t: Target) => {
@@ -64,7 +66,7 @@ export function DeviceSection() {
       else if (person.id === profile?.id) void navigate('/profiles');
     } catch (err) {
       const e = toServiceError(err);
-      if (e.code === 'network' && !linksLeft) setLinksLeft(true);
+      if (e.code === 'network' && !linksLeft) { setLinksWhy(e.message); setLinksLeft(true); }
       else {
         setTarget(null);
         toast.show({ message: `Nothing was deleted. ${e.message}`, tone: 'error' });
@@ -143,7 +145,7 @@ export function DeviceSection() {
         title={linksLeft ? 'The share links are still on' : name ? `Delete ${name}?` : 'Delete everything on this device?'}
         message={
           linksLeft
-            ? 'CareVault could not reach the server to turn the share links off, so nothing was deleted. Connect to the internet and try again, or delete now: a link then keeps working until it expires.'
+            ? `${linksWhy} Try again, or delete now: a link then keeps working until it expires.`
             : `${name ? `Every record, medicine and saved passport of ${name}` : 'Every person, record, medicine and saved passport'} will be deleted from this device. This cannot be undone. If you may need them again, save a backup first.`
         }
         confirmLabel={linksLeft ? 'Delete and leave the links' : name ? `Delete ${name}` : 'Delete everything'}

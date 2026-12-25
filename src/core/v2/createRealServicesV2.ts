@@ -65,7 +65,7 @@ import { generalPayload, PREVIEW_STALE, recordsPayload, samePayload } from '../.
 import { historyFor, maskedOnDevice } from '../../contract/askHistory';
 import { askGeneralInServer, askInServer } from './ask/client';
 import { deidentify, maskGeneralQuestion, otherPeople, type AskIdentity } from './ask/deidentify';
-import { callApi, errorFor } from './http';
+import { callApi, errorFor, isUnreachable } from './http';
 
 import { newestFirst, searchRecords } from './rules/search';
 import { downloadSnapshot, linkStatus, previewSnapshot, revokeLink, uploadShare } from './share/client';
@@ -491,7 +491,11 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         await revokeLink(link.id, link.revokeToken, fetcher);
       } catch (error) {
         if (error instanceof ServiceError && error.code === 'not_found') continue;
-        throw new ServiceError('network', 'A share link could not be turned off, so nothing was deleted. Connect to the internet and try again, or delete anyway: the link then works until it expires.');
+        // No answer at all: the connection is what to check. An answer with an error: the server is.
+        const noAnswer = isUnreachable(error);
+        throw new ServiceError('network', noAnswer
+          ? `A share link could not be turned off, so nothing was deleted. ${(error as Error).message}`
+          : `A share link could not be turned off, so nothing was deleted: the server answered with an error. ${(error as Error).message}`);
       }
       if (record) await repos.shares.put({ ...link, revoked: true });
     }

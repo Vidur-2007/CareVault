@@ -6,8 +6,10 @@ import { createApp, isPageAddress, limitsFromEnv, type AppOptions } from './inde
 import { createSupabaseShareStore, hashToken, MAX_CIPHERTEXT_CHARS, SHARES_PER_CALLER_PER_DAY, type ShareRow, type ShareStore, type SupabaseLike } from './share.ts';
 
 /** A stand-in for the Supabase client: just the query shapes share.ts uses, over an array. */
-function fakeSupabase(rows: ShareRow[] = [], { tracking = true } = {}) {
+function fakeSupabase(rows: ShareRow[] = [], { tracking = true, deletable = true } = {}) {
   let failing = false;
+  // A table whose rights were taken from the service role, as on the live site: Postgres's 42501.
+  const refused = () => (deletable ? null : { code: '42501', message: 'permission denied for table shares' });
   // A table made before open-once links has no once or opened_at column.
   const missing = (columns = '') => (!tracking && /\b(once|opened_at)\b/.test(columns) ? { code: '42703', message: 'column shares.once does not exist' } : null);
   let nextId = 0;
@@ -48,12 +50,14 @@ function fakeSupabase(rows: ShareRow[] = [], { tracking = true } = {}) {
           return {
             lt: async (column: string, before: string) => {
               expect(column).toBe('expires_at');
+              if (refused()) return { error: refused() };
               if (!failing) for (let i = rows.length - 1; i >= 0; i -= 1) if (rows[i].expires_at < before) rows.splice(i, 1);
               return { error: error() };
             },
             // Revoking deletes the row.
             eq: async (column: string, id: string) => {
               expect(column).toBe('id');
+              if (refused()) return { error: refused() };
               if (!failing) for (let i = rows.length - 1; i >= 0; i -= 1) if (rows[i].id === id) rows.splice(i, 1);
               return { error: error() };
             },
@@ -86,8 +90,8 @@ function fakeSupabase(rows: ShareRow[] = [], { tracking = true } = {}) {
 
 const CODE = 'a-long-test-code';
 
-function setup(over: Partial<AppOptions> = {}, tracking = true, wrap: (store: ShareStore) => ShareStore = (s) => s) {
-  const db = fakeSupabase([], { tracking });
+function setup(over: Partial<AppOptions> = {}, tracking = true, wrap: (store: ShareStore) => ShareStore = (s) => s, deletable = true) {
+  const db = fakeSupabase([], { tracking, deletable });
   let time = new Date('2026-11-14T10:00:00.000Z');
   const app = createApp({
     extractor: null,
@@ -218,6 +222,31 @@ describe('share routes', () => {
     const expired = await json('POST', `/api/share/${later.id}/open`);
     expect(expired.status).toBe(410);
     expect(await expired.json()).toMatchObject({ reason: 'expired' });
+  });
+
+  it('a table the server may not delete from (the live 500): turning a link off empties it instead, health says so, and only the code is logged', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { app, db, json } = setup({}, true, (s) => s, false);
+    expect(await (await app.request('/api/health')).json()).toMatchObject({ shareStore: true, shareRevoke: false });
+    const { id, revokeToken } = (await (await json('POST', '/api/share', share())).json()) as { id: string; revokeToken: string };
+    const off = await json('DELETE', `/api/share/${id}`, undefined, { 'x-revoke-token': revokeToken });
+    expect(off.status).toBe(204);
+    // The passport is gone and the link no longer opens, even though the row could not be deleted.
+    expect(db.rows[0]).toMatchObject({ id, ciphertext: '', iv: '', revoked: true });
+    expect((await json('GET', `/api/share/${id}`)).status).toBe(410);
+    expect(errors.mock.calls.map((c) => c.join(' '))).toEqual(['Share store: a link could not be deleted (42501); it was emptied instead.']);
+    errors.mockRestore();
+  });
+
+  it('a link the store can neither delete nor empty: the server says the store refused, not a generic failure', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { json } = setup({}, true, (s) => ({ ...s, revoke: async () => { throw Object.assign(new Error('x'), { code: '42501' }); } }));
+    const { id, revokeToken } = (await (await json('POST', '/api/share', share())).json()) as { id: string; revokeToken: string };
+    const off = await json('DELETE', `/api/share/${id}`, undefined, { 'x-revoke-token': revokeToken });
+    expect(off.status).toBe(500);
+    expect(await off.json()).toEqual({ error: 'The share store refused to turn this link off.', reason: 'store_refused' });
+    expect(errors.mock.calls.map((c) => c.join(' '))).toEqual(['Share store: a link could not be turned off (42501).']);
+    errors.mockRestore();
   });
 
   it('a table made before open-once links: ordinary links still work, open-once is refused and health says so', async () => {
@@ -543,13 +572,13 @@ describe('health, rate limit and unknown routes', () => {
     const { app, db } = setup();
     const response = await app.request('/api/health');
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true, shareStore: true, cloudReading: false, cloudReader: null, assistant: false, assistantModel: null, assistantBackup: false, general: false, aiSignIn: false, aiSignedIn: false, shareOpenOnce: true, push: false });
+    expect(await response.json()).toEqual({ ok: true, shareStore: true, cloudReading: false, cloudReader: null, assistant: false, assistantModel: null, assistantBackup: false, general: false, aiSignIn: false, aiSignedIn: false, shareOpenOnce: true, shareRevoke: true, push: false });
     db.fail(true);
     const down = await app.request('/api/health');
     expect(down.status).toBe(200);
     expect(await down.json()).toMatchObject({ ok: true, shareStore: false });
     const bare = createApp({ extractor: async () => ({}), shareStore: null, accessCode: CODE, staticRoot: null });
-    expect(await (await bare.request('/api/health')).json()).toEqual({ ok: true, shareStore: false, cloudReading: true, cloudReader: 'gemini', assistant: false, assistantModel: null, assistantBackup: false, general: false, aiSignIn: false, aiSignedIn: false, shareOpenOnce: false, push: false });
+    expect(await (await bare.request('/api/health')).json()).toEqual({ ok: true, shareStore: false, cloudReading: true, cloudReader: 'gemini', assistant: false, assistantModel: null, assistantBackup: false, general: false, aiSignIn: false, aiSignedIn: false, shareOpenOnce: false, shareRevoke: false, push: false });
     const noCode = createApp({ extractor: async () => ({}), shareStore: null, staticRoot: null });
     expect(await (await noCode.request('/api/health')).json()).toMatchObject({ cloudReading: false });
   });

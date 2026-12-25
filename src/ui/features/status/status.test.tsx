@@ -11,7 +11,7 @@ import { INSTEAD, localModelPart } from './parts';
 
 const ALL_ON = {
   ok: true, shareStore: true, cloudReading: true, cloudReader: 'modal', assistant: true, assistantModel: 'qwen', assistantBackup: true,
-  general: true, aiSignIn: false, aiSignedIn: false, shareOpenOnce: true, push: true,
+  general: true, aiSignIn: false, aiSignedIn: false, shareOpenOnce: true, shareRevoke: true, push: true,
   // Never sent by the server, but if it were, none of it may reach the screen.
   assistantUrl: 'https://primary-carevault.modal.run/v1', apiKey: 'sk-secret-123', token: 'Bearer abc.def',
 };
@@ -144,6 +144,13 @@ describe('System status', () => {
     expect(row('Cloud reading')).toHaveTextContent(/Off.*Photos and PDFs are read on this device\./);
   });
 
+  it('a share store that cannot delete links is a failure, with what to do', async () => {
+    serverReplies(json({ ...ALL_ON, shareRevoke: false }));
+    renderAt();
+    await settled();
+    expect(row('Share links')).toHaveTextContent(/Failing.*cannot delete links.*server\/schema\.sql/);
+  });
+
   it('offline: the server cannot be asked, and each part says what still works', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     serverReplies(new TypeError('Failed to fetch'));
@@ -175,9 +182,11 @@ describe('System status', () => {
 describe('status parts', () => {
   it('reads only the known yes-or-no fields from the health reply', () => {
     expect(readFeatures(ALL_ON)).toEqual({
-      shareStore: true, shareOpenOnce: true, cloudReading: true, cloudReader: 'modal', assistant: true, assistantModel: 'qwen',
+      shareStore: true, shareOpenOnce: true, shareRevoke: true, cloudReading: true, cloudReader: 'modal', assistant: true, assistantModel: 'qwen',
       assistantBackup: true, general: true, aiSignInNeeded: false, push: true,
     });
+    // A server from before this check is not reported as failing.
+    expect(readFeatures({ ...ALL_ON, shareRevoke: undefined })?.shareRevoke).toBe(true);
     expect(readFeatures({ ...ALL_ON, cloudReader: 'https://x.modal.run' })?.cloudReader).toBeNull();
     expect(readFeatures({ ...ALL_ON, cloudReading: false })?.cloudReader).toBeNull();
     expect(readFeatures({ ...ALL_ON, assistantModel: 'https://x.modal.run' })?.assistantModel).toBeNull();

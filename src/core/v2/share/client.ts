@@ -25,6 +25,7 @@ export const MESSAGES = {
   onceUnavailable: 'Links that open only once are not available on this server yet. Make an ordinary link instead.',
   wrongKey: 'This link could not be opened. The key in the link is missing or wrong.',
   notPassport: 'This link does not hold a readable passport.',
+  storeRefused: 'The server answered, but its share store refused to turn this link off. The link still opens until it expires. Try again later.',
 } as const;
 
 const call = (fetcher: Fetcher, path: string, init?: RequestInit) => callApi(fetcher, path, init);
@@ -258,5 +259,7 @@ export async function revokeLink(id: string, revokeToken: string, fetcher: Fetch
   // 404: the server no longer has it, so there is nothing left to revoke.
   if (response.ok || response.status === 404) return;
   if (response.status === 503) throw new ServiceError('not_configured', MESSAGES.notConfigured);
+  const body = (await response.json().catch(() => null)) as { reason?: unknown } | null;
+  if (body?.reason === 'store_refused') throw new ServiceError('network', MESSAGES.storeRefused);
   throw errorFor(response, 'sharing');
 }

@@ -180,6 +180,8 @@ function EraseDialog({ purpose, onClose }: { purpose: null | 'erase' | 'restore'
   const appLock = useAppLock();
   const navigate = useNavigate();
   const [linksLeft, setLinksLeft] = useState(false);
+  // What went wrong, as the services said it: the connection only when nothing answered.
+  const [linksWhy, setLinksWhy] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -199,7 +201,7 @@ function EraseDialog({ purpose, onClose }: { purpose: null | 'erase' | 'restore'
       void navigate('/welcome');
     } catch (err) {
       const e = toServiceError(err);
-      if (e.code === 'network' && !linksLeft) setLinksLeft(true);
+      if (e.code === 'network' && !linksLeft) { setLinksWhy(e.message); setLinksLeft(true); }
       else setError(`Nothing was erased. ${e.message}`);
     } finally {
       setPending(false);
@@ -212,7 +214,7 @@ function EraseDialog({ purpose, onClose }: { purpose: null | 'erase' | 'restore'
       title={linksLeft ? 'The share links are still on' : 'Erase everything on this device?'}
       message={
         linksLeft
-          ? 'CareVault could not reach the server to turn the share links off, so nothing was erased. Connect to the internet and try again, or erase now: a link then keeps working until it expires.'
+          ? `${linksWhy} Try again, or erase now: a link then keeps working until it expires.`
           : `Every person, record, medicine and saved passport on this device will be deleted, with the encryption key. This cannot be undone. Backups kept elsewhere are not touched${purpose === 'restore' ? ', and one can be restored next' : ''}.${error ? ` ${error}` : ''}`
       }
       confirmLabel={linksLeft ? 'Erase and leave the links' : 'Erase everything'}

@@ -9,6 +9,8 @@ export interface ServerFeatures {
   shareStore: boolean;
   /** Links that open only once. */
   shareOpenOnce: boolean;
+  /** The server may delete links it stores. A server from before this check is taken to. */
+  shareRevoke: boolean;
   /** A photo can be read by a cloud model, when the family turns it on. */
   cloudReading: boolean;
   /** Which cloud reader: Gemini, or the open handwriting reader on Modal. Null when it is off. */
@@ -36,6 +38,7 @@ export function readFeatures(body: unknown): ServerFeatures | null {
   return {
     shareStore: bool(b.shareStore),
     shareOpenOnce: bool(b.shareOpenOnce),
+    shareRevoke: b.shareRevoke !== false,
     cloudReading: bool(b.cloudReading),
     cloudReader: bool(b.cloudReading) && (b.cloudReader === 'gemini' || b.cloudReader === 'modal') ? b.cloudReader : null,
     assistant: bool(b.assistant),
