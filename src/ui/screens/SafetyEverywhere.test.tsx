@@ -106,6 +106,18 @@ describe('the same safety findings in every output', () => {
     expect(text).toMatch(/2 other safety findings/);
   });
 
+  it('the emergency card in other languages shows the allergy conflict in full and counts the other findings', async () => {
+    renderAt('/passport/emergency/languages', s);
+    const text = await pageText();
+    expect(text).toContain('Sulfamethoxazole 800 mg contains sulfamethoxazole, one of the sulfa medicines. Recorded allergy: Sulfa drugs: rash.');
+    const conflict = document.querySelector('[data-row="allergyConflict"]');
+    expect(conflict).toHaveTextContent('Medicines and a recorded allergy');
+    expect(document.querySelector('[data-row="otherFindings"] dd')).toHaveTextContent(/^2$/);
+    // Right under the allergies, before the contact and the medicines.
+    const rows = [...document.querySelectorAll('[data-row]')].map((r) => r.getAttribute('data-row'));
+    expect(rows.indexOf('allergyConflict')).toBe(rows.indexOf('allergies') + 1);
+  });
+
   it('the visit brief shows the allergies near the top', async () => {
     renderAt('/passport/visit-brief', s);
     const text = await pageText();

@@ -1,9 +1,9 @@
 {
   "command": "npx tsx scripts/eval.ts --set documents",
-  "date": "2026-12-24",
-  "commit": "ad39c2c",
+  "date": "2026-12-25",
+  "commit": "9fed606",
   "dirty": false,
-  "ms": 78,
+  "ms": 70,
   "promptContained": {
     "n": 30,
     "of": 30

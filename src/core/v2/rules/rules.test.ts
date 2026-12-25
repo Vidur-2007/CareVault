@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { FieldDecision, FieldEvidence } from '../../../contract/types';
 import { decideFields } from '../../../contract/review';
 import { lookupProduct } from '../../drugref/lookup';
-import { parsePages, type ParsedDocument, type ParsedLine } from '../reading/parse';
+import { parsePages, WARNING_DOSE_UNREAD, WARNING_NO_FREQUENCY, type ParsedDocument, type ParsedLine } from '../reading/parse';
 import { classify, findFacility } from './classify';
 import { compareNames, matchPatient, readPatientName } from './patient';
 import {
@@ -165,6 +165,60 @@ describe('buildEvidence: every flag reason', () => {
     expect(find(ev, 'strength', 1, 0)).toMatchObject({ raw: '75', value: null, reasons: [REASONS.missingUnit] });
     expect(find(ev, 'strength', 2, 0)).toMatchObject({ value: '40', reasons: [REASONS.fromReference] });
     expect(find(ev, 'ingredient', 2, 0).reasons).toEqual([REASONS.fromReference]);
+  });
+
+  it('a printed strength, or a DS, SR, XR or Forte, is never replaced by the reference: it is kept and marked unclear', () => {
+    const parsed = parsePages([{ page: 1, text: 'Rx\nTab. Septran DS 800/160 mg 1-0-1\nTab. Septran DS 1-0-1\nTab. Septran 400/80 mg 1-0-1\nTab. Telma 40 XR 1-0-0' }]);
+    const [ds, dsOnly, plain, xr] = parsed.lines;
+    const ev = buildEvidence(input(parsed), ctx);
+    const differs = REASONS.printedDiffers('Septran', '400 mg + 80 mg');
+
+    // What was printed stays: the name with its DS, and 800/160 mg. Nothing says "not printed".
+    expect(ds.productName).toBe('Septran DS 800/160 mg');
+    expect(ds.ingredients).toMatchObject([
+      { name: 'sulfamethoxazole', strength: 800, unit: 'mg', strengthRaw: '800/160 mg', unclear: true },
+      { name: 'trimethoprim', strength: 160, unit: 'mg', strengthRaw: '800/160 mg', unclear: true },
+    ]);
+    expect(find(ev, 'strength', 0, 0)).toMatchObject({ raw: '800/160 mg', value: '800', status: 'needs_verification' });
+    expect(find(ev, 'strength', 0, 0).reasons).toContain(differs);
+    expect(find(ev, 'strength', 0, 1)).toMatchObject({ value: '160', status: 'needs_verification' });
+    expect(ev.filter((e) => e.lineIndex === 0 && (e.field === 'strength' || e.field === 'unit')).flatMap((e) => e.reasons)).not.toContain(REASONS.fromReference);
+    expect(toExtractedLines(parsed)[0].ingredients.map((i) => i.strength)).toEqual([800, 160]);
+    expect(ds.warnings.join(' ')).not.toMatch(/not printed/);
+
+    // DS with no strength printed: the reference's 400/80 is not filled in.
+    expect(dsOnly.productName).toBe('Septran DS');
+    expect(dsOnly.ingredients.map((i) => [i.strength, i.unclear])).toEqual([[null, true], [null, true]]);
+    expect(find(ev, 'strength', 1, 0)).toMatchObject({ value: null, status: 'needs_verification' });
+    expect(find(ev, 'strength', 1, 0).reasons).toContain(differs);
+
+    // Printed and the same as the reference: kept as printed, and not called "not printed".
+    expect(plain.ingredients).toMatchObject([{ strength: 400, strengthRaw: '400/80 mg', unclear: false }, { strength: 80, unclear: false }]);
+    expect(find(ev, 'strength', 2, 0)).toMatchObject({ value: '400', status: 'extracted', reasons: [] });
+
+    // A suffix the reference entry does not have.
+    expect(xr.productName).toBe('Telma 40 XR');
+    expect(xr.ingredients[0]).toMatchObject({ name: 'telmisartan', strength: null, unclear: true });
+    expect(find(ev, 'strength', 3, 0).reasons).toContain(REASONS.printedDiffers('Telma 40', '40 mg'));
+  });
+
+  it('a dose pattern that could not be read is said, kept as printed and asked about: never dropped', () => {
+    const lines = ['Tab. Amlodipine 5 mg 1-?-1', 'Tab. Amlodipine 5 mg l-0-1', 'Tab. Amlodipine 5 mg 1-0-', 'Tab. Metformin 500 mg 1--1  30 days', 'Tab. Amlodipine 5 mg ?-0-1'];
+    const parsed = parsePages([{ page: 1, text: `Rx\n${lines.join('\n')}` }]);
+    expect(parsed.lines).toHaveLength(lines.length);
+    const ev = buildEvidence(input(parsed), ctx);
+    const raws = ['1-?-1', 'l-0-1', '1-0-', '1--1', '?-0-1'];
+    parsed.lines.forEach((line, i) => {
+      expect(line.doseRaw, lines[i]).toBe(raws[i]);
+      expect(line.dosesPerDay).toBeNull();
+      expect(line.warnings).toContain(WARNING_DOSE_UNREAD(raws[i]));
+      expect(line.warnings).not.toContain(WARNING_NO_FREQUENCY);
+      expect(find(ev, 'frequency', i)).toMatchObject({ raw: raws[i], value: null, status: 'needs_verification', reasons: [REASONS.doseUnread] });
+    });
+    // A line with no dose printed at all still says only that.
+    const none = parsePages([{ page: 1, text: 'Rx\nTab. Amlodipine 5 mg' }]).lines[0];
+    expect(none.warnings).toContain(WARNING_NO_FREQUENCY);
+    expect(none.doseRaw).toBeNull();
   });
 
   it('a manufacturer-level reference that disagrees flags the strength; a weaker one only warns', () => {

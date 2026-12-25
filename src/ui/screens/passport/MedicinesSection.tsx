@@ -4,11 +4,13 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { ALLERGY_ADVICE, allergyMatches, allergyWarning } from '../../../contract/allergy';
 import type { AttentionItem, Profile, RoutineMedicine, RoutineMedicineInput } from '../../../contract/types';
-import { INTERACTIONS_NOT_CHECKED } from '../../../contract/medicineSafety';
+import { ageOn, interactionsOnAdding, INTERACTIONS_NOT_CHECKED } from '../../../contract/medicineSafety';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
 import { Dialog } from '../../components/Dialog';
+import { InteractionWarnings } from '../../components/InteractionWarnings';
 import { useServiceAction } from '../../hooks/useServiceAction';
+import { useServiceQuery } from '../../hooks/useServiceQuery';
 import { cx } from '../../lib/cx';
 import { medicinesOn } from '../../lib/medicinesOn';
 import { deviceToday } from '../../lib/today';
@@ -29,13 +31,20 @@ export interface MedicinesSectionProps {
 
 export function MedicinesSection({ profile, current, findings, allergies = [] }: MedicinesSectionProps) {
   const [adding, setAdding] = useState(false);
-  // A medicine that matches a recorded allergy waits here until the user says to add it anyway.
-  const [held, setHeld] = useState<{ input: RoutineMedicineInput; warnings: string[] } | null>(null);
+  // A medicine that matches a recorded allergy, or makes a serious interaction with the list, waits
+  // here until the user says to add it anyway.
+  const [held, setHeld] = useState<{ input: RoutineMedicineInput; warnings: string[]; interactions: AttentionItem[] } | null>(null);
+  // Kidney results, for the pairs that depend on them.
+  const labs = useServiceQuery((s) => s.labs.list(profile.id), [profile.id]);
   const close = () => { setAdding(false); setHeld(null); };
   const today = deviceToday();
   const [selected, setSelected] = useState(today);
   const { slots, asNeeded, unset, hasSchedule } = medicinesOn(current, selected);
   const showSidebar = hasSchedule && (unset.length > 0 || asNeeded.length > 0 || findings.length > 0);
+  // On a phone the side list falls below the day's medicines, so an allergy conflict is shown above
+  // them instead; the wide layout keeps it in the side list.
+  const allergyFound = current.length > 0 ? findings.filter((f) => f.kind === 'allergy_match') : [];
+  const onlyAllergies = allergyFound.length === findings.length;
   const add = useServiceAction(
     (s, input: Parameters<typeof s.routine.add>[1]) =>
       s.routine.add(profile.id, input, { status: 'taking', source: isSelf(profile) ? 'patient_reported' : 'caregiver_reported', documentId: null }),
@@ -53,6 +62,25 @@ export function MedicinesSection({ profile, current, findings, allergies = [] }:
         </Button>
       </div>
 
+      {allergyFound.length > 0 && (
+        <section aria-labelledby="top-allergy-title" className="mb-4 rounded-card border border-red-ink/40 bg-surface p-5 shadow-card [overflow-wrap:anywhere] lg:hidden">
+          <h3 id="top-allergy-title" className="flex items-center gap-2 text-red-ink">
+            <TriangleAlert aria-hidden className="size-[18px]" />
+            Matches a recorded allergy
+          </h3>
+          <ul className="mt-2 flex flex-col divide-y divide-line">
+            {allergyFound.map((f) => (
+              <li key={f.id} className="py-2">
+                <p className="font-semibold text-red-ink">{f.title}</p>
+                <p className="mt-0.5 text-secondary text-ink-2">{f.body}</p>
+                {f.source && <p className="mt-0.5 text-secondary text-ink-3">Source: {f.source.name}</p>}
+              </li>
+            ))}
+          </ul>
+          <Link to="/passport/conflicts" className="mt-1 inline-flex min-h-11 items-center text-secondary font-semibold text-teal hover:underline">See all in Possible conflicts</Link>
+        </section>
+      )}
+
       <div className={cx('grid items-start gap-4 [overflow-wrap:anywhere] lg:gap-5', showSidebar && 'lg:grid-cols-[minmax(0,1fr)_22rem]')}>
         <DailySchedule
           today={today}
@@ -68,14 +96,14 @@ export function MedicinesSection({ profile, current, findings, allergies = [] }:
             <RoutineList medicines={asNeeded} />
             {unset.length > 0 && <RoutineList medicines={unset} untimed />}
             {findings.length > 0 && (
-              <section aria-labelledby="side-findings-title" className="rounded-card border border-line bg-surface p-5 shadow-card">
+              <section aria-labelledby="side-findings-title" className={cx('rounded-card border border-line bg-surface p-5 shadow-card', onlyAllergies && 'max-lg:hidden')}>
                 <h3 id="side-findings-title" className="flex items-center gap-2">
                   <TriangleAlert aria-hidden className="size-[18px] text-red-ink" />
                   Safety findings
                 </h3>
                 <ul aria-label="Safety findings" className="mt-2 flex flex-col divide-y divide-line">
                   {findings.map((f) => (
-                    <li key={f.id} className="py-2">
+                    <li key={f.id} className={cx('py-2', f.kind === 'allergy_match' && 'max-lg:hidden')}>
                       <p className={cx('font-semibold', f.kind === 'allergy_match' ? 'text-red-ink' : 'text-ink')}>{f.title}</p>
                       {f.kind === 'allergy_match' && <p className="mt-0.5 text-secondary text-ink-2">{f.body}</p>}
                       {f.source && <p className="mt-0.5 text-secondary text-ink-3">Source: {f.source.name}</p>}
@@ -95,9 +123,11 @@ export function MedicinesSection({ profile, current, findings, allergies = [] }:
           <div role="alert" aria-labelledby="allergy-held-title" className="flex flex-col gap-4">
             <h3 id="allergy-held-title" className="flex items-center gap-2 font-sans text-card-sm font-semibold text-red-ink">
               <TriangleAlert aria-hidden className="size-5" />
-              This medicine may not be safe with a recorded allergy
+              {held.warnings.length > 0 ? 'This medicine matches a recorded allergy' : 'A serious interaction with a medicine on the list'}
             </h3>
-            <ul className="flex flex-col gap-2">{held.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+            {held.warnings.length > 0 && <ul className="flex flex-col gap-2">{held.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
+            {held.warnings.length > 0 && held.interactions.length > 0 && <h4 className="font-sans font-semibold text-red-ink">A serious interaction with a medicine on the list</h4>}
+            <InteractionWarnings items={held.interactions} />
             <p className="text-ink-2">{ALLERGY_ADVICE} It is not on the schedule yet.</p>
             <div className="flex flex-wrap gap-3">
               <Button variant="secondary" onClick={() => setHeld(null)}>Go back</Button>
@@ -117,8 +147,9 @@ export function MedicinesSection({ profile, current, findings, allergies = [] }:
               onCancel={close}
               onSubmit={async (input) => {
                 const warnings = allergyMatches(input, allergies).map((m) => allergyWarning(input.productName, m));
-                if (warnings.length > 0) {
-                  setHeld({ input, warnings });
+                const interactions = interactionsOnAdding(input, { routine: current, age: ageOn(profile.birthYear, today), labs: labs.data ?? [] });
+                if (warnings.length > 0 || interactions.length > 0) {
+                  setHeld({ input, warnings, interactions });
                   return;
                 }
                 if (await add.run(input)) close();

@@ -33,6 +33,9 @@
 // SYNTHETIC. Every string was written by hand. All people, numbers, emails and addresses are invented;
 // the ID numbers only have the right shapes. Emails use example.com/.net/.org; the US number uses 555
 // and the UK one the 07700 900 drama range. Facility names are invented.
+// Changed on 25 December 2026: doctors' names became masked in record questions too ("Doctor 1").
+// The doctors' names in record texts that were listed as kept are now doctor spans to mask; nothing
+// else in this set changed.
 import type { AskIdentity } from '../../../askMask';
 import type { MaskSpan, MaskSpanKind } from '../masking';
 
@@ -94,7 +97,7 @@ const s = (kind: MaskSpanKind, sub: string, text: string, leaks?: string[]): Mas
 export const heldoutMaskingCases: HeldoutMaskCase[] = [
   // ---------- records (deidentify) ----------
   rec('Patient: RAMESH IYER   Age/Sex: 71/M   UHID: SHC00918273   Ref. by Dr. Kavita Rao',
-    [s('name', 'caps', 'RAMESH IYER'), s('id', 'uhid', 'SHC00918273')], ['Dr. Kavita Rao']),
+    [s('name', 'caps', 'RAMESH IYER'), s('id', 'uhid', 'SHC00918273'), s('doctor', 'record', 'Dr. Kavita Rao')]),
   rec('Discharge summary for Mr. Ramesh Iyer, IP No. 2611-0457, admitted to Sunrise Heart and Diabetes Clinic. Advised Telmisartan 40 mg once daily.',
     [s('name', 'titled', 'Mr. Ramesh Iyer'), s('id', 'ip', '2611-0457'), s('place', 'facility-known', 'Sunrise Heart and Diabetes Clinic', ['Sunrise'])],
     ['Telmisartan 40 mg once daily']),
@@ -108,7 +111,7 @@ export const heldoutMaskingCases: HeldoutMaskCase[] = [
   rec('DOB: 09-04-1955  Blood group: B+  Known allergy: sulfa drugs (rash)',
     [s('birth', 'numeric-dashed', '09-04-1955')], ['sulfa drugs (rash)']),
   rec('Mrs. Lakshmi Iyer accompanied the patient. Next review: 18 Nov 2026 with Dr. Kavita Rao.',
-    [s('relative', 'other-profile', 'Lakshmi Iyer')], ['18 Nov 2026', 'Dr. Kavita Rao']),
+    [s('relative', 'other-profile', 'Lakshmi Iyer'), s('doctor', 'record', 'Dr. Kavita Rao')], ['18 Nov 2026']),
   rec('Aadhaar: 4821 7730 9165 (copy attached for the insurance claim)',
     [s('id', 'aadhaar-spaced', '4821 7730 9165')]),
   rec('Insurance policy no. NHC-PL-88305127, TPA card enclosed.',
@@ -127,7 +130,7 @@ export const heldoutMaskingCases: HeldoutMaskCase[] = [
     [s('name', 'caps-reordered', 'GOLLAPUDI VENKATA RAMANA MURTHY'), s('place', 'facility-known', 'Godavari Riverside Hospital', ['Godavari', 'Riverside']),
       s('place', 'city-smaller', 'Rajahmundry')], [], 'venkata'),
   rec('Murthy garu was reviewed by Dr. Padmaja Kolluri; Glimepiride 1 mg before breakfast continued.',
-    [s('name', 'part-honorific', 'Murthy')], ['Dr. Padmaja Kolluri', 'Glimepiride 1 mg before breakfast'], 'venkata'),
+    [s('name', 'part-honorific', 'Murthy'), s('doctor', 'record', 'Dr. Padmaja Kolluri')], ['Glimepiride 1 mg before breakfast'], 'venkata'),
   rec('Son Bhaskar Gollapudi (+91 70321 48806) to be informed of results.',
     [s('relative', 'other-name', 'Bhaskar Gollapudi'), s('phone', 'plus91', '+91 70321 48806')], [], 'venkata'),
   rec('Residence: D.No. 23-6-114, Kotipalli Bus Stand Road, Kakinada 533001',
@@ -180,7 +183,7 @@ export const heldoutMaskingCases: HeldoutMaskCase[] = [
   rec('LAKSHMI IYER  F/68  TSH 2.8 μIU/mL (0.4 to 4.0)  Lakeside Diagnostics',
     [s('name', 'caps', 'LAKSHMI IYER'), s('place', 'facility-known', 'Lakeside Diagnostics', ['Lakeside'])], ['TSH 2.8 μIU/mL (0.4 to 4.0)'], 'lakshmi'),
   rec('Prescribed by Dr. Farah Khan: Levothyroxine 50 mcg empty stomach, 30 min before tea.',
-    [], ['Dr. Farah Khan', 'Levothyroxine 50 mcg empty stomach'], 'lakshmi'),
+    [s('doctor', 'record', 'Dr. Farah Khan')], ['Levothyroxine 50 mcg empty stomach'], 'lakshmi'),
   rec('Husband Ramesh Iyer is also registered (UHID LKD-55102).',
     [s('relative', 'other-profile', 'Ramesh Iyer'), s('id', 'uhid', 'LKD-55102')], [], 'lakshmi'),
   rec('Report emailed to RAMESH.IYER1955@EXAMPLE.COM on 12 Nov',
@@ -204,7 +207,7 @@ export const heldoutMaskingCases: HeldoutMaskCase[] = [
   rec('Echo at Eastern Heart Clinic, Kolkata: EF 45 %.',
     [s('place', 'facility-pattern', 'Eastern Heart Clinic', ['Eastern']), s('place', 'city-major', 'Kolkata')], ['EF 45 %'], 'debashish'),
   rec('Dr. Suresh Menon, Diabetology, 14/07/2026: Metformin 500 mg 1-0-1 after food',
-    [], ['Dr. Suresh Menon', '14/07/2026', 'Metformin 500 mg 1-0-1']),
+    [s('doctor', 'record', 'Dr. Suresh Menon')], ['14/07/2026', 'Metformin 500 mg 1-0-1']),
   rec('Total cholesterol 186 mg/dL; HDL 46; TG 140 — reported 12 Nov 2026 10:15',
     [], ['Total cholesterol 186 mg/dL', '12 Nov 2026 10:15']),
   rec('Rx: Amlodipine 10 mg OD, Rosuvastatin 10 mg HS. Review after 3 months.',

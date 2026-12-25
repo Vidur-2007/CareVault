@@ -61,14 +61,18 @@ export function daysBetween(from: ISODate | ISODateTime, to: ISODate | ISODateTi
   return Math.round((Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / 86_400_000);
 }
 
-/** '2026-11-18T10:30:00+05:30' -> '10:30 am' (the wall-clock time written in the value). */
+/** '2026-11-18T10:30:00+05:30' -> '10:30 am' (the time written); '2026-11-14T20:00:00Z' -> the device's time. */
 export function formatTime(iso: ISODateTime): string {
   const match = /T(\d{2}):(\d{2})/.exec(iso);
   if (!match) return '';
-  const h = Number(match[1]);
+  // As localDay: a UTC time ('Z', a moment logged by the device) is shown in the device's time; a
+  // time written with its own offset (a visit, a reading) keeps the time written.
+  const local = iso.endsWith('Z') ? new Date(iso) : null;
+  const h = local ? local.getHours() : Number(match[1]);
+  const min = local ? String(local.getMinutes()).padStart(2, '0') : match[2];
   const suffix = h < 12 ? 'am' : 'pm';
   const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:${match[2]} ${suffix}`;
+  return `${h12}:${min} ${suffix}`;
 }
 
 /** 3450 -> '3,450'. At most 3 decimals. */

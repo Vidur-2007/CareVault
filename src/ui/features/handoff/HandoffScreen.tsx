@@ -311,7 +311,7 @@ function NotesBlock({ name, notes, onNotes, notKept }: { name: Profile['name']; 
           label="Notes from me"
           value={notes}
           onChange={(e) => onNotes(e.currentTarget.value)}
-          hint={`Kept only in this browser, on this device, for ${name}. Not in the records, backups or links. Printed and copied with the note.`}
+          hint={`Kept in this browser, on this device, for ${name}. Saved in backups; not in the records or links. Printed and copied with the note.`}
         />
         {notKept && <p role="status" className="mt-2 text-amber-ink">This browser would not keep the notes. They last until the page is closed.</p>}
         {notes && <Button className="mt-2" size="sm" variant="quiet" onClick={() => onNotes('')}>Clear my notes</Button>}

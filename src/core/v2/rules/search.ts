@@ -39,8 +39,10 @@ export function oldestFirst(a: DocumentRecord, b: DocumentRecord): number {
  * Where free text matches. The whole phrase in one field counts first; otherwise every word
  * must be found somewhere. Null when it does not match.
  */
-export function matchText(text: string, doc: DocumentRecord, prescriber: Prescriber | undefined): string[] | null {
+export function matchText(text: string, doc: DocumentRecord, prescriber: Prescriber | undefined, medicines: readonly string[] = []): string[] | null {
   const fields: [string, string][] = [
+    // The medicines on a prescription, by product and ingredient name.
+    ...medicines.map((m): [string, string] => [MATCHED.medicine, m]),
     [MATCHED.title, doc.title],
     ...doc.tags.map((t): [string, string] => [MATCHED.tag, t]),
     ...doc.testNames.map((t): [string, string] => [MATCHED.testName, t]),
@@ -63,12 +65,21 @@ export function matchText(text: string, doc: DocumentRecord, prescriber: Prescri
   return labels.length > 0 ? [...new Set(labels)] : null;
 }
 
+/** For searchRecords: each document's medicines, by product and ingredient name. */
+export function medicinesByDocument(lines: readonly { documentId: ID; productName: string; ingredients: readonly { name: string }[] }[]): Map<ID, string[]> {
+  const out = new Map<ID, string[]>();
+  for (const l of lines) out.set(l.documentId, [...(out.get(l.documentId) ?? []), l.productName, ...l.ingredients.map((i) => i.name)]);
+  return out;
+}
+
 export function searchRecords(
   documents: readonly DocumentRecord[],
   prescribers: readonly Prescriber[],
   query: RecordQuery,
   /** Only for Ask: documents that mention the medicine asked about. */
   onlyIds?: ReadonlySet<ID>,
+  /** The medicines on each document (its prescription lines), by product and ingredient name. */
+  medicines?: ReadonlyMap<ID, readonly string[]>,
 ): RecordHit[] {
   const doctors = new Map(prescribers.map((p) => [p.id, p]));
   const hits: RecordHit[] = [];
@@ -111,7 +122,7 @@ export function searchRecords(
       matchedOn.push(MATCHED.starred);
     }
     if (query.text !== undefined && query.text.trim()) {
-      const where = matchText(query.text, doc, doc.prescriberId ? doctors.get(doc.prescriberId) : undefined);
+      const where = matchText(query.text, doc, doc.prescriberId ? doctors.get(doc.prescriberId) : undefined, medicines?.get(doc.id));
       if (where === null) continue;
       matchedOn.push(...where);
     }

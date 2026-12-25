@@ -70,6 +70,7 @@ export function askSteps(a: AskAnswer): TraceStep[] {
   }
   if (a.kind === 'documents') steps.push({ agent: 'records', title: 'Record search', detail: `${plural(a.documents.length, 'record')} matched.`, outcome: a.documents.length ? 'used' : 'skipped' });
   if (a.kind === 'routine') steps.push({ agent: 'medicines', title: 'Medicine list', detail: `${plural(a.medicines.length, 'medicine')} recorded as taken.`, outcome: a.medicines.length ? 'used' : 'skipped' });
+  if (a.kind === 'facts') steps.push({ agent: 'records', title: 'Profile on this device', detail: a.interpretedAs ? `${a.interpretedAs}.` : 'What is recorded.', outcome: 'used' });
   if (a.kind === 'questions') steps.push({ agent: 'visit', title: 'Visit questions', detail: `${plural(a.questions.length, 'question')} saved for the next visit.`, outcome: a.questions.length ? 'used' : 'skipped' });
   if (a.labs) {
     const shown = a.labs.results.length;

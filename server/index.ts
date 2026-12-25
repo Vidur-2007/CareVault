@@ -31,7 +31,7 @@ import { createLocalShareStore, DEFAULT_LOCAL_SHARE_PATH } from './localShareSto
 import { pushRoutes, senderRunning, type PushStore } from './push.ts';
 import { pushStoreFromEnv } from './pushRun.ts';
 import { validPublicKey } from './pushSend.ts';
-import { createSupabaseShareStore, envSetting, SHARES_PER_CALLER_PER_DAY, shareRoutes, supabaseClientFromEnv, tracksOpening, type ShareStore } from './share.ts';
+import { createSupabaseShareStore, deletesLinks, envSetting, SHARES_PER_CALLER_PER_DAY, shareRoutes, supabaseClientFromEnv, tracksOpening, type ShareStore } from './share.ts';
 import {
   createMemoryUsageStore, createSupabaseUsageStore, createUsage, DAY, HOUR, MINUTE, usageSecretFromEnv, type AiBudget, type Usage,
 } from './usage.ts';
@@ -293,6 +293,9 @@ export function createApp(options: AppOptions): Hono {
       aiSignedIn: signedIn(c, access),
       // Links that open only once, and the time a link was opened (server/schema.sql).
       shareOpenOnce: options.shareStore ? await tracksOpening(options.shareStore) : false,
+      // Whether the store may delete links (the service role's rights in server/schema.sql). Without
+      // it a link turned off is emptied instead, and /status shows a failure.
+      shareRevoke: shareStore ? await deletesLinks(options.shareStore!) : false,
       // Dose reminders by push, while the app is closed (/api/push).
       // Offered only while the sender on Modal is running: without it nothing would be sent.
       push: Boolean(options.pushStore && options.pushPublicKey) && await senderRunning(options.pushStore!, now()),

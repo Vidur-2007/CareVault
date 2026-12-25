@@ -18,6 +18,10 @@ export interface CardStrings {
   age: string;
   bloodGroup: string;
   allergies: string;
+  /** Above a medicine that matches a recorded allergy (the shared rules' finding, as written). */
+  allergyConflict: string;
+  /** Before the number of the other safety findings, which the passport lists. */
+  otherFindings: string;
   noKnownAllergies: string;
   notRecorded: string;
   conditions: string;
@@ -42,6 +46,8 @@ export const ENGLISH: CardStrings = {
   age: 'Age',
   bloodGroup: 'Blood group',
   allergies: 'Allergies',
+  allergyConflict: 'Medicines and a recorded allergy',
+  otherFindings: 'Other safety findings (listed on the passport)',
   noKnownAllergies: 'No known allergies',
   notRecorded: 'Not recorded',
   conditions: 'Conditions',
@@ -78,6 +84,8 @@ export const STRINGS: Record<LanguageCode, CardStrings> = {
     age: 'उम्र',
     bloodGroup: 'रक्त समूह',
     allergies: 'एलर्जी',
+    allergyConflict: 'दवाएँ और दर्ज एलर्जी',
+    otherFindings: 'अन्य सुरक्षा बातें (पासपोर्ट में सूचीबद्ध)',
     noKnownAllergies: 'कोई ज्ञात एलर्जी नहीं',
     notRecorded: 'दर्ज नहीं है',
     conditions: 'बीमारियाँ',
@@ -98,6 +106,8 @@ export const STRINGS: Record<LanguageCode, CardStrings> = {
     age: 'வயது',
     bloodGroup: 'இரத்த வகை',
     allergies: 'ஒவ்வாமைகள்',
+    allergyConflict: 'மருந்துகளும் பதிவான ஒவ்வாமையும்',
+    otherFindings: 'பிற பாதுகாப்புக் குறிப்புகள் (பாஸ்போர்ட்டில் உள்ளன)',
     noKnownAllergies: 'அறியப்பட்ட ஒவ்வாமை எதுவும் இல்லை',
     notRecorded: 'பதிவு செய்யப்படவில்லை',
     conditions: 'உடல்நலப் பிரச்சினைகள்',
@@ -118,6 +128,8 @@ export const STRINGS: Record<LanguageCode, CardStrings> = {
     age: 'వయస్సు',
     bloodGroup: 'రక్త వర్గం',
     allergies: 'అలెర్జీలు',
+    allergyConflict: 'మందులు మరియు నమోదైన అలెర్జీ',
+    otherFindings: 'ఇతర భద్రతా అంశాలు (పాస్‌పోర్ట్‌లో ఉన్నాయి)',
     noKnownAllergies: 'తెలిసిన అలెర్జీలు ఏవీ లేవు',
     notRecorded: 'నమోదు చేయలేదు',
     conditions: 'ఆరోగ్య సమస్యలు',
@@ -138,6 +150,8 @@ export const STRINGS: Record<LanguageCode, CardStrings> = {
     age: 'ವಯಸ್ಸು',
     bloodGroup: 'ರಕ್ತದ ಗುಂಪು',
     allergies: 'ಅಲರ್ಜಿಗಳು',
+    allergyConflict: 'ಔಷಧಗಳು ಮತ್ತು ದಾಖಲಾದ ಅಲರ್ಜಿ',
+    otherFindings: 'ಇತರ ಸುರಕ್ಷತಾ ಅಂಶಗಳು (ಪಾಸ್‌ಪೋರ್ಟ್‌ನಲ್ಲಿ ಪಟ್ಟಿ ಮಾಡಲಾಗಿದೆ)',
     noKnownAllergies: 'ತಿಳಿದಿರುವ ಯಾವುದೇ ಅಲರ್ಜಿ ಇಲ್ಲ',
     notRecorded: 'ದಾಖಲಿಸಿಲ್ಲ',
     conditions: 'ಆರೋಗ್ಯ ಸಮಸ್ಯೆಗಳು',
@@ -158,6 +172,8 @@ export const STRINGS: Record<LanguageCode, CardStrings> = {
     age: 'പ്രായം',
     bloodGroup: 'രക്തഗ്രൂപ്പ്',
     allergies: 'അലർജികൾ',
+    allergyConflict: 'മരുന്നുകളും രേഖപ്പെടുത്തിയ അലർജിയും',
+    otherFindings: 'മറ്റ് സുരക്ഷാ കണ്ടെത്തലുകൾ (പാസ്‌പോർട്ടിൽ ഉണ്ട്)',
     noKnownAllergies: 'അറിയപ്പെടുന്ന അലർജികളൊന്നുമില്ല',
     notRecorded: 'രേഖപ്പെടുത്തിയിട്ടില്ല',
     conditions: 'ആരോഗ്യപ്രശ്നങ്ങൾ',
@@ -178,6 +194,8 @@ export const STRINGS: Record<LanguageCode, CardStrings> = {
     age: 'বয়স',
     bloodGroup: 'রক্তের গ্রুপ',
     allergies: 'অ্যালার্জি',
+    allergyConflict: 'ওষুধ এবং নথিভুক্ত অ্যালার্জি',
+    otherFindings: 'অন্যান্য নিরাপত্তা বিষয় (পাসপোর্টে তালিকাভুক্ত)',
     noKnownAllergies: 'কোনো জানা অ্যালার্জি নেই',
     notRecorded: 'নথিভুক্ত করা হয়নি',
     conditions: 'স্বাস্থ্য সমস্যা',
@@ -198,6 +216,8 @@ export const STRINGS: Record<LanguageCode, CardStrings> = {
     age: 'वय',
     bloodGroup: 'रक्तगट',
     allergies: 'ॲलर्जी',
+    allergyConflict: 'औषधे आणि नोंदवलेली ॲलर्जी',
+    otherFindings: 'इतर सुरक्षा बाबी (पासपोर्टमध्ये नोंदवलेल्या)',
     noKnownAllergies: 'कोणतीही ज्ञात ॲलर्जी नाही',
     notRecorded: 'नोंद केलेली नाही',
     conditions: 'आजार',
@@ -218,6 +238,8 @@ export const STRINGS: Record<LanguageCode, CardStrings> = {
     age: 'ઉંમર',
     bloodGroup: 'રક્ત જૂથ',
     allergies: 'એલર્જી',
+    allergyConflict: 'દવાઓ અને નોંધાયેલી એલર્જી',
+    otherFindings: 'અન્ય સલામતી બાબતો (પાસપોર્ટમાં નોંધાયેલી)',
     noKnownAllergies: 'કોઈ જાણીતી એલર્જી નથી',
     notRecorded: 'નોંધાયેલું નથી',
     conditions: 'બીમારીઓ',

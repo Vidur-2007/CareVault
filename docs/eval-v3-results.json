@@ -1,9 +1,9 @@
 {
   "command": "npx tsx scripts/eval.ts --set v3",
-  "date": "2026-12-24",
-  "commit": "ad39c2c",
+  "date": "2026-12-25",
+  "commit": "9fed606",
   "dirty": false,
-  "ms": 1915,
+  "ms": 1787,
   "routing": {
     "total": 205,
     "accuracy": {
@@ -761,7 +761,7 @@
   },
   "masking": {
     "strings": 235,
-    "spans": 237,
+    "spans": 244,
     "recallByKind": {
       "address": {
         "n": 24,
@@ -774,8 +774,8 @@
         "pct": 88.9
       },
       "doctor": {
-        "n": 11,
-        "of": 11,
+        "n": 18,
+        "of": 18,
         "pct": 100
       },
       "email": {
@@ -948,6 +948,11 @@
       "doctor/on-device-upper": {
         "n": 1,
         "of": 1,
+        "pct": 100
+      },
+      "doctor/record": {
+        "n": 7,
+        "of": 7,
         "pct": 100
       },
       "email/obfuscated": {
@@ -1372,13 +1377,13 @@
       }
     },
     "recallInScope": {
-      "n": 219,
-      "of": 233,
-      "pct": 94
+      "n": 226,
+      "of": 240,
+      "pct": 94.2
     },
     "hardNegatives": {
-      "n": 127,
-      "of": 129,
+      "n": 120,
+      "of": 122,
       "pct": 98.4
     },
     "precision": 99.1,

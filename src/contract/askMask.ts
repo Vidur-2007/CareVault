@@ -3,7 +3,9 @@
 // layer between the app and the model that rewrites the request, and rewrites the answer back.
 //
 // - Names: the person's name becomes "Patient A", the caregiver's "Caregiver A", other people on
-//   this device "Family member 1", 2… Doctors keep their names: "prescriptions from Dr. Rao" needs them.
+//   this device "Family member 1", 2…, and doctors "Doctor 1", 2… (the saved ones, and any "Dr." name):
+//   the same doctor is the same placeholder in the question and every record, so "prescriptions
+//   from Dr. Rao" still finds them.
 //   Anyone else named with a title ("Mr. Sharma", "Smt. Radha") or in a name field ("Witness: …")
 //   becomes "Person 1", 2…. A name the device does not know, written with no title or field, stays.
 //   A name that is also a word ("Mark", "Rose") counts where it reads as one, also as someone says
@@ -26,8 +28,7 @@
 // usual. What was removed is never sent and never needed back.
 //
 // What was masked is counted by kind (names, places, ID numbers…), never with the values, so Ask
-// can say what it took out. A general question (no records, for Gemini) is masked the same way,
-// and there doctors' names are masked too ("Doctor 1"): a general answer never needs them.
+// can say what it took out. A general question (no records, for Gemini) is masked the same way.
 import type { AskChunk } from './assistant';
 import type { SentTurn } from './askHistory';
 import { INDIAN_PLACES, LOCALITIES, PLACE_IDIOMS, PLACE_TERM_AFTER, PLACES_ABROAD, PLACES_CAPITAL_ONLY, POSTPOSITIONS } from './askPlaces';
@@ -42,7 +43,7 @@ export interface AskIdentity {
   otherNames?: readonly string[];
   /** Places the records name (DocumentRecord.facility). */
   facilities?: readonly string[];
-  /** Doctors' names stay as written, even when they share a word with the person's name. */
+  /** Doctors' names: masked as doctors ("Doctor 1"), even when they share a word with the person's name. */
   prescribers?: readonly string[];
 }
 
@@ -63,7 +64,7 @@ export interface Deidentified {
 }
 
 export interface DeidentifyOptions {
-  /** Mask doctors' names too ("Doctor 1"): for a general question, which never needs them. */
+  /** Mask doctors' names ("Doctor 1"). On unless set to false: nothing CareVault sends keeps them. */
   maskDoctors?: boolean;
   /** Earlier turns of the conversation (askHistory.ts), masked with the same placeholders. */
   history?: readonly SentTurn[];
@@ -358,6 +359,7 @@ const PLACEHOLDER_RE = /\b(?:Patient A|Caregiver A|Contact A|Family member \d+|H
  * The same name or place gets the same placeholder in the question and in every record.
  */
 export function deidentify(question: string, records: readonly AskChunk[], who: AskIdentity, options: DeidentifyOptions = {}): Deidentified {
+  const maskDoctors = options.maskDoctors ?? true;
   const back = new Map<string, string>(); // placeholder -> what it replaced
   const facilities = new Map<string, string>(); // lowercased place -> placeholder
   const cities = new Map<string, string>();
@@ -408,9 +410,9 @@ export function deidentify(question: string, records: readonly AskChunk[], who: 
     const kept: string[] = [];
     // Set aside, as private-use characters, what later rules must not touch.
     const hold = (s: string) => `${String.fromCharCode(0xe100 + kept.push(s) - 1)}`;
-    // In a general question they are masked instead ("Doctor 1"), and put back the same way.
+    // Masked as doctors ("Doctor 1"), and put back the same way.
     const keep = (s: string) => {
-      const as = options.maskDoctors ? note('doctor', s, placeholder(doctorNames, 'Doctor', s)) : s;
+      const as = maskDoctors ? note('doctor', s, placeholder(doctorNames, 'Doctor', s)) : s;
       return hold(as);
     };
     const place = (pool: Map<string, string>, prefix: string) => (m: string) => {
@@ -419,9 +421,9 @@ export function deidentify(question: string, records: readonly AskChunk[], who: 
     };
     let t = readable(input);
     for (const d of doctors) t = t.replace(exact(d), keep);
-    // In a general question a doctor's name is masked in part too ("Rao told me", "S. Rao"), as
-    // the doctor's placeholder. Not a word of a name the device masks as a person, or a word.
-    if (options.maskDoctors) {
+    // A doctor's name is masked in part too ("Rao told me", "S. Rao"), as the doctor's
+    // placeholder. Not a word of a name the device masks as a person, or a word.
+    if (maskDoctors) {
       for (const d of doctors) {
         for (const part of nameParts(d).filter((w) => !WORDS.has(w.toLowerCase()) && !personWords.has(w.toLowerCase()))) {
           // With the title and initials before it: "Dr. Rao", "K. Rao".
@@ -553,8 +555,8 @@ export function deidentify(question: string, records: readonly AskChunk[], who: 
 }
 
 /**
- * A general health question as it goes to Gemini: masked like a record question, doctors' names
- * included, and never with a record. The function puts names back into the answer on the device.
+ * A general health question as it goes to Gemini: masked like a record question, and never with a
+ * record. The function puts names back into the answer on the device.
  */
 export function maskGeneralQuestion(question: string, who: AskIdentity, history?: readonly SentTurn[]): Omit<Deidentified, 'records'> {
   const { records: _none, ...rest } = deidentify(question, [], who, { maskDoctors: true, history });

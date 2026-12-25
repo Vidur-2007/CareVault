@@ -50,6 +50,9 @@
 // are invented; the ID numbers only have the right shapes. Emails use example.com/.net/.org; the US
 // number uses 555 and the UK one the 07700 900 drama range. Towns and cities are real places, used
 // as places only.
+// Changed on 25 December 2026: doctors' names became masked in record questions too ("Doctor 1").
+// The doctors' names in record texts that were listed as kept are now doctor spans to mask; nothing
+// else in this set changed.
 import type { AskIdentity } from '../../../askMask';
 import type { MaskSpan, MaskSpanKind } from '../masking';
 
@@ -154,10 +157,10 @@ export const v3MaskingCases: V3MaskCase[] = [
   // ---------- the person's name, in a record ----------
   R('kavya', 'Patient: Kavya Nair  Age/Sex: 76/F  Hb 10.9 g/dL', [s('name', 'field', 'Kavya Nair')], ['Hb 10.9 g/dL', '76/F']),
   R('subodh', 'Name - CHATTERJEE SUBODH K.  Sr. creatinine 1.42 mg/dL', [s('name', 'field-reversed', 'CHATTERJEE SUBODH K.', ['CHATTERJEE', 'SUBODH'])], ['1.42 mg/dL']),
-  R('vasantha', 'Mrs Vasantha R., seen by Dr. Senthil Kumaran; Tab. Calcium 500 mg OD', [s('name', 'honorific-initial', 'Mrs Vasantha R.', ['Vasantha'])], ['Dr. Senthil Kumaran', 'Tab. Calcium 500 mg OD']),
+  R('vasantha', 'Mrs Vasantha R., seen by Dr. Senthil Kumaran; Tab. Calcium 500 mg OD', [s('name', 'honorific-initial', 'Mrs Vasantha R.', ['Vasantha']), s('doctor', 'record', 'Dr. Senthil Kumaran')], ['Tab. Calcium 500 mg OD']),
   R('narasimha', 'Pt. N. Reddy, 77 yrs, PSA 6.2 ng/mL', [s('name', 'initial', 'Pt. N. Reddy', ['Reddy'])], ['PSA 6.2 ng/mL', '77 yrs']),
   R('shalini', 'shalini deshpande - vit D 14.6 ng/mL (low)', [s('name', 'full-lower', 'shalini deshpande')], ['vit D 14.6 ng/mL']),
-  R('asha', 'Smt. Asha Gowda, HbA1c 8.2 %, review in 3 months with Dr. Prakash Hegde', [s('name', 'honorific', 'Smt. Asha Gowda', ['Asha', 'Gowda'])], ['HbA1c 8.2 %', '3 months', 'Dr. Prakash Hegde']),
+  R('asha', 'Smt. Asha Gowda, HbA1c 8.2 %, review in 3 months with Dr. Prakash Hegde', [s('name', 'honorific', 'Smt. Asha Gowda', ['Asha', 'Gowda']), s('doctor', 'record', 'Dr. Prakash Hegde')], ['HbA1c 8.2 %', '3 months']),
   R('farid', 'QURESHI FARID / M / 73Y. Echo: EF 45%', [s('name', 'reversed-upper', 'QURESHI FARID')], ['EF 45%']),
   R('mary', 'Received from: Mary Fernandes. Thyronorm 75 mcg before breakfast.', [s('name', 'full', 'Mary Fernandes')], ['Thyronorm 75 mcg']),
   R('kavya', "Kavya's sodium was 131 mmol/L on the repeat test", [s('name', 'possessive', 'Kavya')], ['131 mmol/L']),
@@ -200,11 +203,11 @@ export const v3MaskingCases: V3MaskCase[] = [
   Q('subodh', 'what is a TMT test? Dr. Moumita Ghosh wants one done', [s('doctor', 'not-on-device', 'Dr. Moumita Ghosh')], [], ['ambiguous']),
 
   // ---------- doctors in records: kept ----------
-  R('kavya', 'Seen by Dr. Thomas Kurian at Periyar Valley Hospital on 04/12/2026.', [s('place', 'facility-known', 'Periyar Valley Hospital', ['Periyar Valley'])], ['Dr. Thomas Kurian', '04/12/2026']),
-  R('subodh', 'Referred by Dr. Anirban Sen to Ganga Pathcare Labs for a lipid profile.', [s('place', 'facility-known', 'Ganga Pathcare Labs', ['Ganga', 'Pathcare'])], ['Dr. Anirban Sen']),
-  R('farid', 'Reviewed by Dr. Harpreet Gill, cardiology; Ramipril 2.5 mg OD', [], ['Dr. Harpreet Gill', 'Ramipril 2.5 mg OD']),
-  R('mary', 'Dr. Sushma Naik advised a TSH after 6 weeks', [], ['Dr. Sushma Naik', '6 weeks']),
-  R('narasimha', 'Dr. Padmaja Kolli, Urology. Next review 19/01/2027.', [], ['Dr. Padmaja Kolli', '19/01/2027']),
+  R('kavya', 'Seen by Dr. Thomas Kurian at Periyar Valley Hospital on 04/12/2026.', [s('place', 'facility-known', 'Periyar Valley Hospital', ['Periyar Valley']), s('doctor', 'record', 'Dr. Thomas Kurian')], ['04/12/2026']),
+  R('subodh', 'Referred by Dr. Anirban Sen to Ganga Pathcare Labs for a lipid profile.', [s('place', 'facility-known', 'Ganga Pathcare Labs', ['Ganga', 'Pathcare']), s('doctor', 'record', 'Dr. Anirban Sen')]),
+  R('farid', 'Reviewed by Dr. Harpreet Gill, cardiology; Ramipril 2.5 mg OD', [s('doctor', 'record', 'Dr. Harpreet Gill')], ['Ramipril 2.5 mg OD']),
+  R('mary', 'Dr. Sushma Naik advised a TSH after 6 weeks', [s('doctor', 'record', 'Dr. Sushma Naik')], ['6 weeks']),
+  R('narasimha', 'Dr. Padmaja Kolli, Urology. Next review 19/01/2027.', [s('doctor', 'record', 'Dr. Padmaja Kolli')], ['19/01/2027']),
 
   // ---------- places: facilities, cities and small towns ----------
   Q('kavya', 'Is Periyar Valley Hospital good for knee replacement?', [s('place', 'facility-known', 'Periyar Valley Hospital', ['Periyar Valley'])]),

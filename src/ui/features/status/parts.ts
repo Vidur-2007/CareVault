@@ -122,7 +122,12 @@ function needing(check: ServerCheck | null, id: string, name: string, instead: s
 function sharePart(check: ServerCheck | null): Part {
   const id = 'share';
   const name = 'Share links';
-  return needing(check, id, name, INSTEAD.share, (f) => f.shareStore
+  return needing(check, id, name, INSTEAD.share, (f) => f.shareStore && !f.shareRevoke
+    ? {
+      id, name, state: 'Failing', tone: FAILING,
+      meaning: 'Links can be made and opened, but the server’s database cannot delete links. A link turned off is emptied and stops opening at once; it is removed only once the database allows it. Whoever runs the server needs to apply the grants in server/schema.sql.',
+    }
+    : f.shareStore
     ? {
       id, name, state: 'Working', tone: WORKING,
       meaning: `A link for a doctor can be made; it opens the passport for a set time.${f.shareOpenOnce ? ' Links that open only once can be made too.' : ''}`,

@@ -26,10 +26,10 @@ describe('identity is taken out before Ask sends anything', () => {
     expect(sent('Brought by Anjali Iyer. Mother Lakshmi Iyer also seen.')).toBe('Brought by Caregiver A. Mother Family member 1 also seen.');
   });
 
-  it('keeps doctors\' names, even one that shares a word with the person\'s name', () => {
+  it('masks doctors\' names as doctors, even one that shares a word with the person\'s name', () => {
     const who = { ...WHO, prescribers: ['Dr. Kavita Iyer'] };
-    expect(sent('Doctor: Dr. Kavita Iyer, Cardiology. Patient: Ramesh Iyer.', who)).toBe(`Doctor: Dr. Kavita Iyer, Cardiology. Patient: ${PATIENT}.`);
-    expect(sent('Seen by Dr Menon.')).toBe('Seen by Dr Menon.');
+    expect(sent('Doctor: Dr. Kavita Iyer, Cardiology. Patient: Ramesh Iyer.', who)).toBe(`Doctor: Doctor 1, Cardiology. Patient: ${PATIENT}.`);
+    expect(sent('Seen by Dr Menon.')).toBe('Seen by Doctor 1.');
   });
 
   it('removes dates of birth but keeps the dates of the records', () => {
@@ -166,10 +166,10 @@ describe('identifiers in their other shapes', () => {
     expect(sent(kept)).toBe(kept);
   });
 
-  it('takes a lab or clinic named after a doctor for a place, and keeps the doctor', () => {
+  it('takes a lab or clinic named after a doctor for a place, and the doctor for a doctor', () => {
     const out = deidentify('', [chunk('d1', 'Tested at Dr Batra Labs, seen by Dr Mehta')], WHO);
-    expect(out.records[0].text).toBe('Tested at Hospital 1, seen by Dr Mehta');
-    expect(out.restore('Hospital 1')).toBe('Dr Batra Labs');
+    expect(out.records[0].text).toBe('Tested at Hospital 1, seen by Doctor 1');
+    expect(out.restore('Hospital 1, Doctor 1')).toBe('Dr Batra Labs, Dr Mehta');
   });
 
   it('masks anyone else named with a title or in a field for a name, and puts them back', () => {

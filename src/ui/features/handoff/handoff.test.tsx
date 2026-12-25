@@ -98,7 +98,8 @@ describe('Hand over care', () => {
     renderAt('/passport/handoff', s);
     await page();
     const box = await screen.findByLabelText('Notes from me');
-    expect(box).toHaveAccessibleDescription(/Kept only in this browser/);
+    expect(box).toHaveAccessibleDescription(/Kept in this browser, on this device, .*Saved in backups; not in the records or links\./);
+    expect(box).not.toHaveAccessibleDescription(/Not in the records, backups/);
     await userEvent.type(box, 'Walks after lunch.');
     expect(localStorage.getItem(notesKey(IDS.ramesh))).toBe('Walks after lunch.');
     cleanup();

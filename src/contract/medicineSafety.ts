@@ -412,3 +412,27 @@ export function safetyItems(input: SafetyInput): AttentionItem[] {
   }
   return out;
 }
+
+/** The id a medicine not saved yet has while it is checked. */
+const NOT_SAVED = 'medicine-not-saved-yet';
+
+/**
+ * Before a medicine is saved: the high-risk pairs (PAIRS) it would make with the medicines that
+ * may be taken now, from the same fixed rules and sources as safetyItems. Only the pairs it adds;
+ * medicineIds name the medicines already on the list. An empty list says only that none of the
+ * short list of pairs applies (INTERACTIONS_NOT_CHECKED).
+ */
+export function interactionsOnAdding(
+  candidate: Pick<RoutineMedicine, 'productName' | 'ingredients'> & { dosesPerDay?: number | null },
+  input: SafetyInput,
+): AttentionItem[] {
+  const added: RoutineMedicine = {
+    id: NOT_SAVED, profileId: '', productName: candidate.productName, ingredients: candidate.ingredients, form: 'tablet',
+    dosesPerDay: candidate.dosesPerDay ?? null, instruction: '', status: 'taking', source: 'caregiver_reported', prescriberId: null,
+    sourceDocumentId: null, replacedByMedicineId: null, lastConfirmedAt: null, legacyStatus: null, legacyReviewPending: false,
+    createdAt: '', updatedAt: '',
+  };
+  return safetyItems({ ...input, routine: [...input.routine, added] })
+    .filter((i) => i.caution === 'interaction' && i.medicineIds.includes(NOT_SAVED))
+    .map((i) => ({ ...i, id: i.id.replace(NOT_SAVED, 'new'), medicineIds: i.medicineIds.filter((id) => id !== NOT_SAVED) }));
+}

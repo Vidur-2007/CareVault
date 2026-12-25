@@ -26,10 +26,18 @@ describe('what is masked, counted by kind', () => {
     expect(maskedText({ name: 2 })).toBe('2 names');
   });
 
-  it('keeps doctors’ names for record questions', () => {
-    const out = deidentify('Prescriptions from Dr. Kavita Rao', [], WHO);
-    expect(out.question).toBe('Prescriptions from Dr. Kavita Rao');
-    expect(out.masked.doctor).toBeUndefined();
+  it('masks doctors’ names for record questions too, the same in the question and the records, and puts them back', () => {
+    const out = deidentify('Prescriptions from Dr. Kavita Rao', [
+      { id: 'd1', text: 'Prescription "BP review", dated 2026-10-28. Doctor: Dr. Kavita Rao, Cardiology.', medicineId: null, documentId: null, always: false },
+      { id: 'd2', text: 'Discharge summary. Seen by Dr. Anil Kumar.', medicineId: null, documentId: null, always: false },
+    ], WHO);
+    expect(out.question).toBe('Prescriptions from Doctor 1');
+    expect(out.records[0].text).toBe('Prescription "BP review", dated 2026-10-28. Doctor: Doctor 1, Cardiology.');
+    // A doctor the device has not saved, named with the title, is masked too.
+    expect(out.records[1].text).toBe('Discharge summary. Seen by Doctor 2.');
+    expect(JSON.stringify(out)).not.toMatch(/Kavita|Rao|Anil|Kumar/);
+    expect(out.masked.doctor).toBe(2);
+    expect(out.restore('Doctor 1 wrote it; Doctor 2 saw him.')).toBe('Dr. Kavita Rao wrote it; Dr. Anil Kumar saw him.');
   });
 });
 
@@ -114,7 +122,8 @@ describe('numbers and names written in other forms', () => {
 
   it('a private-use character in the text cannot stand for something set aside', () => {
     const out = deidentify('\ue100 and Dr. Kavita Rao', [], WHO);
-    expect(out.question).toBe(' and Dr. Kavita Rao');
+    expect(out.question).toBe(' and Doctor 1');
+    expect(out.restore(out.question)).toBe(' and Dr. Kavita Rao');
   });
 });
 
@@ -127,9 +136,10 @@ describe('a doctor named in part, in a general question', () => {
     expect(out.restore('Doctor 1')).toBe('Dr. Kavita Rao');
   });
 
-  it('a word the doctor shares with the family stays the family’s, and record questions keep doctors’ names', () => {
+  it('a word the doctor shares with the family stays the family’s, and record questions mask doctors in part too', () => {
     const who = { ...WHO, prescribers: ['Dr. Suresh Iyer'] };
     expect(maskGeneralQuestion('Iyer family: what are statins?', who).question).toBe('Patient A family: what are statins?');
-    expect(deidentify('Rao told me', [], WHO).question).toBe('Rao told me');
+    expect(deidentify('Iyer family: what are statins?', [], who).question).toBe('Patient A family: what are statins?');
+    expect(deidentify('Rao told me', [], WHO).question).toBe('Doctor 1 told me');
   });
 });

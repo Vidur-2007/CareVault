@@ -150,6 +150,11 @@ describe('the Supabase table (server/schema.sql)', () => {
   it('the usage counts are closed to the public keys too, and keep no address', async () => {
     const { readFileSync } = await import('node:fs');
     const sql = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8').replace(/--.*$/gm, '').toLowerCase();
+    // The service role keeps the rights the server uses: without delete, turning a link off failed
+    // with a 500 on the live site (permission denied for table shares).
+    expect(sql).toMatch(/grant select, insert, update, delete on table shares to service_role;/);
+    expect(sql).toMatch(/grant select, insert, update, delete on table usage_counts to service_role;/);
+    expect(sql).toMatch(/grant select, insert, update, delete on table push_devices, push_marks, push_sender to service_role;/);
     expect(sql).toMatch(/alter table usage_counts enable row level security;/);
     expect(sql).toMatch(/revoke all on table usage_counts from anon, authenticated;/);
     expect(sql).toMatch(/revoke all on function usage_hit\(text, timestamptz\) from public, anon, authenticated;/);

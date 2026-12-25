@@ -36,9 +36,12 @@ export const REASONS = {
   partialName: 'This name is not enough to tell whose record it is.',
   futureDate: 'This date is in the future.',
   schedule: 'This schedule is kept in its own words. Please compare them with the original.',
+  doseUnread: 'The dose pattern could not be read. Check how often it is taken against the paper.',
   readAgain: 'You checked an earlier reading of this line. Please check it again.',
   differsFromReference: (product: string, strength: string) =>
     `Different from the drug reference for ${product} (${strength}).`,
+  printedDiffers: (product: string, strength: string) =>
+    `Printed differently from the drug reference for ${product} (${strength}). Kept as printed: check it against the paper.`,
 } as const;
 
 export interface OcrWordInfo {
@@ -214,7 +217,11 @@ export function buildEvidence(input: EvidenceInput, ctx: EvidenceContext): Field
       const nameReasons = [...ref, ...(ingredient.name ? [] : [REASONS.missingIngredient])];
       push('ingredient', lineIndex, ingredientIndex, line.page, ingredient.nameRaw, ingredient.name || null, nameReasons, locate(ocr, ingredient.nameRaw), false);
 
-      const strengthReasons: string[] = [...ref];
+      // A strength printed on the line is not "taken from the reference", even when the name is.
+      const strengthRef = ingredient.fromReference && !ingredient.strengthPrinted && !line.referenceDiffers ? [REASONS.fromReference] : [];
+      const differs = line.referenceDiffers && line.reference
+        ? [REASONS.printedDiffers(line.reference.productName, describeStrength(line.reference.ingredients))] : [];
+      const strengthReasons: string[] = [...strengthRef, ...differs];
       if (ingredient.strengthRaw?.includes('?')) strengthReasons.push(REASONS.unclearDigit);
       if (ingredient.strength === null && ingredient.strengthRaw === null) strengthReasons.push(REASONS.missingStrength);
       if (ingredient.unit === null && ingredient.strengthRaw !== null) strengthReasons.push(REASONS.missingUnit);
@@ -222,7 +229,7 @@ export function buildEvidence(input: EvidenceInput, ctx: EvidenceContext): Field
       const strengthValue = ingredient.strength === null ? null : String(ingredient.strength);
       push('strength', lineIndex, ingredientIndex, line.page, ingredient.strengthRaw, strengthValue, strengthReasons, locate(ocr, ingredient.strengthRaw), true);
 
-      const unitReasons = [...ref, ...(ingredient.unit === null ? [REASONS.missingUnit] : [])];
+      const unitReasons = [...strengthRef, ...differs, ...(ingredient.unit === null && !differs.length ? [REASONS.missingUnit] : [])];
       push('unit', lineIndex, ingredientIndex, line.page, unitText(ingredient.strengthRaw), ingredient.unit, unitReasons, locate(ocr, ingredient.strengthRaw), true);
     });
 
@@ -236,7 +243,8 @@ export function buildEvidence(input: EvidenceInput, ctx: EvidenceContext): Field
 
     if (line.dosesPerDay !== null || line.doseRaw !== null) {
       const value = line.dosesPerDay === null ? null : String(line.dosesPerDay);
-      push('frequency', lineIndex, null, line.page, line.doseRaw, value, line.scheduleUnclear ? [REASONS.schedule] : [], locate(ocr, line.doseRaw), true);
+      const reasons = line.doseUnread ? [REASONS.doseUnread] : line.scheduleUnclear ? [REASONS.schedule] : [];
+      push('frequency', lineIndex, null, line.page, line.doseRaw, value, reasons, locate(ocr, line.doseRaw), true);
     }
     if (line.instruction) {
       push('instruction', lineIndex, null, line.page, line.doseRaw ?? line.instruction, line.instruction, [], locate(ocr, line.doseRaw), false);

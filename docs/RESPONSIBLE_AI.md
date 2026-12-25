@@ -13,11 +13,11 @@ How the parts fit together is in [ARCHITECTURE.md](ARCHITECTURE.md).
 - the person's name, in full or in part, becomes Patient A; the caregiver Caregiver A; other people on the device Family member 1, 2…;
 - dates of birth, phone numbers, email addresses, street addresses, PIN codes and patient or record numbers (UHID, MRN, Aadhaar, ABHA and others) are removed;
 - hospitals, clinics and labs become Hospital 1, 2…, and common cities City 1, 2…;
-- doctors keep their names, because lookups such as "prescriptions from Dr. Rao" need them.
+- doctors become Doctor 1, 2…, the same in the question and every record, so lookups such as "prescriptions from Dr. Rao" still work.
 
 Names and places are put back into the answer on the device. What was removed is never sent. The rules are patterns, not a guarantee, which is why Ask still asks before sending. The tests are in [`src/core/v2/ask/deidentify.test.ts`](../src/core/v2/ask/deidentify.test.ts).
 
-**Only a few records are sent.** The device chooses them: the medicines that may be taken now and the allergies, then the records that share the most words with the question, at most 60 ([`src/contract/assistant.ts`](../src/contract/assistant.ts) `pickChunks`, `MAX_CHUNKS`). Never another profile's records (test `gives every record a short id and its own text, with nothing from another person` in [`src/contract/assistant.test.ts`](../src/contract/assistant.test.ts)).
+**Only the records the question needs are sent.** The device chooses them: the records that share the most words with the question, leaving out those that match far less than the best one, at most 60. The medicines that may be taken now and the allergies go only with a question about medicines or allergies. When nothing matches, at most the 6 newest records and changes go ([`src/contract/assistant.ts`](../src/contract/assistant.ts) `pickChunks`). Never another profile's records (test `gives every record a short id and its own text, with nothing from another person` in [`src/contract/assistant.test.ts`](../src/contract/assistant.test.ts)).
 
 ### What each provider sees
 

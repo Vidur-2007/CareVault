@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The safety findings of the review, as regressions: reading, ownership, ordering, recovery and
 // deletion, through the real services on a real (fake-indexeddb) database. Synthetic data only.
+import { unreachable } from './http';
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ExtractedLine, FieldEvidence, Profile } from '../../contract/types';
@@ -386,6 +387,20 @@ describe('N8 deleting, and N10 limits', () => {
     expect(await d.s.profiles.list()).toHaveLength(1);
     await d.s.profiles.remove(a.id, { leaveLinks: true });
     expect(await d.s.profiles.list()).toEqual([]);
+  });
+  it('a link the server answered about is not blamed on the connection', async () => {
+    const failed = (async () => new Response(JSON.stringify({ error: 'x' }), { status: 500, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+    const d = device([''], {}, failed);
+    const a = await d.s.profiles.create(person);
+    await d.db.shares.put({ id: 'link', profileId: a.id, snapshotId: 'x', url: 'u', createdAt: NOW.toISOString(), expiresAt: '2026-12-10T12:00:00Z', revoked: false, revokeToken: 't' });
+    const error = (await d.s.profiles.remove(a.id).catch((e: Error) => e)) as Error;
+    expect(error.message).toMatch(/server answered with an error/);
+    expect(error.message).not.toMatch(/internet|connection/i);
+    // With no answer at all, the connection is what to check.
+    const offline = device();
+    const b = await offline.s.profiles.create(person);
+    await offline.db.shares.put({ id: 'link', profileId: b.id, snapshotId: 'x', url: 'u', createdAt: NOW.toISOString(), expiresAt: '2026-12-10T12:00:00Z', revoked: false, revokeToken: 't' });
+    expect(((await offline.s.profiles.remove(b.id).catch((e: Error) => e)) as Error).message).toContain(unreachable().message);
   });
   it('erases the device', async () => {
     const d = device();

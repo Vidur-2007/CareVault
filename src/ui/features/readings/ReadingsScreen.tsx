@@ -143,7 +143,7 @@ function Readings({ profile: p }: { profile: Profile }) {
           </p>
         </div>
         <p id="readings-storage-note" className="max-w-2xl rounded-panel bg-amber-tint px-4 py-3 text-ink">
-          <span className="font-semibold">Kept in this browser; not in backups yet.</span> The readings stay on this device, for {first} only, and are not in share links. Save a copy now and then with &ldquo;Save a copy&rdquo; below.
+          <span className="font-semibold">Kept in this browser and saved in backups.</span> The readings stay on this device, for {first} only, and are not in share links. A backup from Settings includes them; &ldquo;Save a copy&rdquo; below makes a file for the doctor.
         </p>
         {notKept && <p role="status" className="max-w-2xl text-amber-ink">This browser would not keep the readings. They last until the page is closed; save a copy to keep them.</p>}
 

@@ -2,7 +2,7 @@ import '../test/configureTesting';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IDS } from '../../contract/fixtures/sampleCase';
 import type { CareVaultServices } from '../../contract/services';
 import { App } from '../app/App';
@@ -28,6 +28,26 @@ describe('privacy activity', () => {
     expect(await screen.findByRole('heading', { name: 'Nothing has left this device yet' })).toBeInTheDocument();
     expect(screen.getByText(/never a medical value, a question, the text of a record, a link key, a token or a code/)).toBeInTheDocument();
     expect(document.title).toBe('Privacy activity · CareVault');
+  });
+
+  it('shows each time and day in the local time of the device, not UTC', async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'Asia/Kolkata';
+    try {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-11-14T20:00:00.000Z')); // 1:30 am on 15 November in India
+      const s = make();
+      await s.settings.setAssistantAllowed(true);
+      await s.records.askAssistant(IDS.ramesh, 'What changed?');
+      vi.useRealTimers();
+      renderAt('/settings/activity', s);
+      await screen.findByRole('button', { name: 'Clear the log' });
+      expect(screen.getByRole('heading', { level: 2, name: '15 November 2026' })).toBeInTheDocument();
+      expect(within(screen.getByRole('main')).getAllByRole('listitem')[0]).toHaveTextContent(/^1:30 am · Ask/);
+    } finally {
+      vi.useRealTimers();
+      process.env.TZ = tz;
+    }
   });
 
   it('lists Ask, a share link made and opened, and a Gmail import, newest first, with whose records', async () => {

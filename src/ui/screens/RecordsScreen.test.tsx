@@ -54,6 +54,17 @@ describe('Records: search and filters', () => {
     expect(screen.getByText('Matched: title, test name')).toBeInTheDocument();
   });
 
+  it('searches the medicines on prescriptions, as the box says', async () => {
+    renderRecords();
+    await expectTitles(ALL_NEWEST);
+    await userEvent.type(screen.getByLabelText(SEARCH), 'atorvastatin');
+    await expectTitles(['Cardiology prescription']);
+    expect(screen.getByText('Matched: medicine')).toBeInTheDocument();
+    await userEvent.clear(screen.getByLabelText(SEARCH));
+    await userEvent.type(screen.getByLabelText(SEARCH), 'metformin');
+    await expectTitles(['Diabetes prescription']);
+  });
+
   it('filters by doctor', async () => {
     renderRecords();
     await expectTitles(ALL_NEWEST);

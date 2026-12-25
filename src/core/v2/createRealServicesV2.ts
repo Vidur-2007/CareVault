@@ -60,14 +60,15 @@ import { documentsText, normalizeQuestion, parseQuestion, questionsAnswer, recor
 import { keptQuestions, planDecisions, rebuildWith } from './rules/decide';
 import { buildPassport, planSnapshot } from './rules/passport';
 import { ACTIVITY_KEY, activityEntry, addActivity, readActivity, type ActivityInput } from '../../contract/activity';
+import { factAnswer } from '../../contract/askFacts';
 import { answerOnDevice, assembleAnswer, buildChunks, generalAnswerFrom, isRecordLookup, MAX_CHUNKS, namedMedicinesAnswer, pickChunks } from '../../contract/assistant';
 import { generalPayload, PREVIEW_STALE, recordsPayload, samePayload } from '../../contract/askCloud';
 import { historyFor, maskedOnDevice } from '../../contract/askHistory';
 import { askGeneralInServer, askInServer } from './ask/client';
 import { deidentify, maskGeneralQuestion, otherPeople, type AskIdentity } from './ask/deidentify';
-import { callApi, errorFor } from './http';
+import { callApi, errorFor, isUnreachable } from './http';
 
-import { newestFirst, searchRecords } from './rules/search';
+import { medicinesByDocument, newestFirst, searchRecords } from './rules/search';
 import { downloadSnapshot, linkStatus, previewSnapshot, revokeLink, uploadShare } from './share/client';
 import { buildSharedReports, MAX_SHARE_CHARS, sealedChars, SHARE_HOURS_MESSAGE, sharePayload, tooLargeMessage, validShareHours } from '../../contract/visitShare';
 import { createTokenSource, type TokenSource } from '../gmail/token';
@@ -491,7 +492,11 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
         await revokeLink(link.id, link.revokeToken, fetcher);
       } catch (error) {
         if (error instanceof ServiceError && error.code === 'not_found') continue;
-        throw new ServiceError('network', 'A share link could not be turned off, so nothing was deleted. Connect to the internet and try again, or delete anyway: the link then works until it expires.');
+        // No answer at all: the connection is what to check. An answer with an error: the server is.
+        const noAnswer = isUnreachable(error);
+        throw new ServiceError('network', noAnswer
+          ? `A share link could not be turned off, so nothing was deleted. ${(error as Error).message}`
+          : `A share link could not be turned off, so nothing was deleted: the server answered with an error. ${(error as Error).message}`);
       }
       if (record) await repos.shares.put({ ...link, revoked: true });
     }
@@ -1250,7 +1255,9 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
     records: {
       search: guarded(async (profileId, query) => {
         await need(repos.profiles.get(profileId), 'profile');
-        return searchRecords(await ownDocuments(repos, profileId), await repos.prescribers.byProfile(profileId), query ?? {});
+        const documents = await ownDocuments(repos, profileId);
+        const lines = await repos.prescriptionLines.byDocuments(documents.map((d) => d.id));
+        return searchRecords(documents, await repos.prescribers.byProfile(profileId), query ?? {}, undefined, medicinesByDocument(lines));
       }),
 
       // The language model: on this device (options.onDevice), or on the server only with the user's
@@ -1338,6 +1345,12 @@ export function createRealServicesV2(options: RealServicesV2Options = {}): CareV
           firstName: profile.name.split(' ')[0],
           medicineNames: [...routine, ...lines].map((m) => m.productName),
         };
+        // Allergies, blood group, the next visit and the stopped medicines, from the profile.
+        const fact = factAnswer(asked, {
+          bloodGroup: profile.bloodGroup, health: await repos.healthEntries.byProfile(profileId), nextVisit: await nextVisit(repos, profileId),
+          prescribers, routine, events: await repos.routineEvents.byProfile(profileId),
+        });
+        if (fact) return tagged(fact);
         const general = onRecords.length > 0 ? null : generalAnswer(asGeneralQuestion(asked), libraryCtx);
         if (general) return general;
         const parsed = parseQuestion(withSearchWords(asked), { today: libraryCtx.today, prescribers, facilities, medicineNames });

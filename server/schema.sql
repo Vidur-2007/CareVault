@@ -28,6 +28,10 @@ create index if not exists shares_expires_at_idx on shares (expires_at);
 -- mistake or row level security is turned off: the table rights are taken away too.
 alter table shares enable row level security;
 revoke all on table shares from anon, authenticated;
+-- The service role (the server's key) needs these four rights, and delete above all: without it,
+-- turning a link off fails (Postgres's 42501, "permission denied for table shares"; the server then
+-- empties the link instead and /status shows a failure). /api/health reports it as shareRevoke.
+grant select, insert, update, delete on table shares to service_role;
 
 -- Usage counts for the server's limits (AI calls, warming a model, share links), so they survive
 -- Render restarting or sleeping. Each row: a keyed hash of who is counted (never an address), the
@@ -55,6 +59,7 @@ $$;
 
 alter table usage_counts enable row level security;
 revoke all on table usage_counts from anon, authenticated;
+grant select, insert, update, delete on table usage_counts to service_role;
 revoke all on function usage_hit(text, timestamptz) from public, anon, authenticated;
 grant execute on function usage_hit(text, timestamptz) to service_role;
 
@@ -98,3 +103,4 @@ create table if not exists push_sender (
 );
 alter table push_sender enable row level security;
 revoke all on table push_sender from anon, authenticated;
+grant select, insert, update, delete on table push_devices, push_marks, push_sender to service_role;

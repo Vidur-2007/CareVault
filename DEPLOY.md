@@ -66,8 +66,9 @@ restarts or wakes. Supabase's free plan keeps them:
    key (**API Keys**, the `service_role` or `sb_secret_` key; never the public `anon` key).
 4. In the Render service's **Environment** tab, set `SUPABASE_URL` and
    `SUPABASE_SERVICE_ROLE_KEY` to those two values, and save. Render restarts the service.
-5. Check: `/api/health` shows `"shareStore":true`, and a share link still opens after
-   **Manual Deploy → Restart service**.
+5. Check: `/api/health` shows `"shareStore":true` and `"shareRevoke":true`, and a share link
+   still opens after **Manual Deploy → Restart service**. `"shareRevoke":false` means the key may
+   not delete rows: see [What each /api/health answer needs](#what-each-apihealth-answer-needs).
 
 **Open-once links and "opened at".** A table made before these existed needs two more columns.
 In the **SQL Editor**, run:
@@ -408,6 +409,27 @@ twice. When the sender stops (Modal's credit used up, a failed deploy), the serv
 push within ten minutes, and devices that have it on remind by themselves again while CareVault is
 open. Before each such reminder the app claims the time on the server, so a sender that starts
 again does not send it a second time.
+
+## What each /api/health answer needs
+
+`/api/health` answers with yes-or-no fields only. When one is `false`, this is what turns it on.
+"AI access" means one of: `AI_PUBLIC=true`, `AI_ACCESS_CODE` (at least 12 characters), or
+`EXTRACT_ACCESS_CODE` from a gateway; without one, every AI field is `false` on a public site.
+
+| Field | `true` when |
+| --- | --- |
+| `shareStore` | `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (the secret `sb_secret_` or `service_role` key) are set on Render and the `shares` table answers; or `SHARE_STORE=local` on your own machine. |
+| `shareRevoke` | The server's key may delete from `shares`. If `false`, run in Supabase's SQL Editor: `grant select, insert, update, delete on table shares to service_role;` Until then a link turned off is emptied and stops opening, but its row stays. Rechecked every ten minutes, no restart needed. |
+| `shareOpenOnce` | `shares` has the `once` and `opened_at` columns: `alter table shares add column if not exists once boolean not null default false;` and `alter table shares add column if not exists opened_at timestamptz;` Seen within ten minutes, no restart needed. |
+| `cloudReading`, `cloudReader` | AI access, and either `CLOUD_READING=modal` with `READ_MODEL_URL` (https, printed by `deploy/modal/deploy.sh read`) and `READ_MODEL_KEY` (part 5), or `CLOUD_READING=gemini` with `GEMINI_API_KEY` and `GEMINI_MODEL`. With `ASK_PROVIDER=qwen` and no `CLOUD_READING`, it stays off on purpose. |
+| `assistant`, `assistantModel` | AI access, and `ASK_PROVIDER=qwen` with `ASK_MODEL_URL`, `ASK_MODEL_KEY` and `ASK_MODEL_NAME` (part 2); or `GEMINI_API_KEY` and `GEMINI_MODEL`. |
+| `assistantBackup` | The assistant, plus `ASK_MODEL_BACKUP_URL` (https) and `ASK_MODEL_BACKUP_KEY` (part 3). |
+| `general` | AI access, and `GEMINI_API_KEY` with `GEMINI_GENERAL_MODEL` or `GEMINI_MODEL` (part 4). |
+| `aiSignIn`, `aiSignedIn` | `AI_ACCESS_CODE` is set; `aiSignedIn` is this browser having typed it. |
+| `push` | All of: the three `push_` tables of `server/schema.sql` in Supabase; `VAPID_PUBLIC_KEY` on Render (from `scripts/push-keys.ts`); and the sender on Modal (`deploy/modal/deploy.sh push`, secret `carevault-push`) having run in the last ten minutes (part 6). |
+
+Every table in `server/schema.sql` grants the service role select, insert, update and delete. Running
+the whole file again is safe: each statement is `if not exists` or a grant.
 
 ## What protects the records
 

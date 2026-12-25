@@ -18,12 +18,19 @@ const NAME: Record<ApiService, string> = {
 
 const DEV = typeof import.meta !== 'undefined' && import.meta.env?.DEV === true;
 
+const noAnswer = new WeakSet<Error>();
+
 /** The API server could not be reached. In development the fix is to start it. */
 export function unreachable(dev: boolean = DEV): ServiceError {
-  return new ServiceError('network', dev
+  const error = new ServiceError('network', dev
     ? 'The API server is not running. Start it in a terminal with: npm run dev:server, then try again.'
     : 'CareVault could not reach its server. Check the internet connection and try again.');
+  noAnswer.add(error);
+  return error;
 }
+
+/** Whether this error means nothing answered (and not that the server answered with an error). */
+export const isUnreachable = (error: unknown) => error instanceof Error && noAnswer.has(error);
 
 export const tooMany = (service: ApiService) =>
   new ServiceError('network', `${NAME[service]} has had too many requests just now. Wait a minute and try again.`);

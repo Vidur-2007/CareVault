@@ -464,6 +464,9 @@ describe('Settings', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Delete everything' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete everything' }));
     const dialog = await screen.findByRole('dialog', { name: 'The share links are still on' });
+    // What actually went wrong is said: the connection is blamed only when nothing answered.
+    expect(dialog).toHaveTextContent('The server could not be reached. Check the connection and try again.');
+    expect(dialog).not.toHaveTextContent('CareVault could not reach the server to turn the share links off');
     expect(await s.profiles.list()).toHaveLength(2);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete and leave the links' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/welcome'));

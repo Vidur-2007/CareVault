@@ -66,6 +66,12 @@ describe('revoke', () => {
     expect(await fail(revokeLink('i', 't', reply(503)))).toEqual(['not_configured', MESSAGES.notConfigured]);
     expect(await fail(revokeLink('i', 't', reply(403)))).toEqual(['network', failedOnServer('sharing').message]);
   });
+
+  it('the share store refusing is said as such: the server answered, so it is not the connection', async () => {
+    const refused = (async () => new Response(JSON.stringify({ error: 'x', reason: 'store_refused' }), { status: 500, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+    expect(await fail(revokeLink('i', 't', refused))).toEqual(['network', MESSAGES.storeRefused]);
+    expect(MESSAGES.storeRefused).not.toMatch(/internet|connection/i);
+  });
 });
 
 describe('what went wrong', () => {
