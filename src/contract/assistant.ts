@@ -109,9 +109,18 @@ export function buildChunks(data: AskData): AskChunk[] {
 }
 
 
+/** A question about medicines or allergies: the medicines that may be taken now and the allergies go with it. */
+const ABOUT_MEDICINES = /\b(?:medicines?|medications?|meds|tablets?|pills?|capsules?|syrups?|drugs?|doses?|dosage|tak(?:e|es|ing|en)|prescri\w*|allerg\w*|interact\w*|together|mg|mcg|stop(?:s|ped)?|start(?:s|ed)?|side[- ]effects?)\b/i;
+/** A record is sent only when it matches at least this share of the best match's score. */
+const RELEVANT = 0.34;
+/** Nothing matched: at most this many of the newest records and changes. */
+const FALLBACK = 6;
+
 /**
- * The records to send with a question: the medicines that may be taken now and the allergies,
- * then the records that share the most words with the question (rarer words count more).
+ * The records to send with a question, and only those it needs: the records that share the most
+ * words with the question (rarer words count more), dropping those that match far less than the
+ * best. A question about medicines or allergies also gets the medicines that may be taken now and
+ * the allergies, first. When nothing matches, a few of the newest records and changes.
  */
 export function pickChunks(question: string, chunks: readonly AskChunk[], max = MAX_CHUNKS): AskChunk[] {
   const terms = [...new Set(words(question))];
@@ -119,14 +128,16 @@ export function pickChunks(question: string, chunks: readonly AskChunk[], max = 
   const idf = new Map(terms.map((t) => [t, Math.log(1 + chunks.length / (1 + tokens.filter((s) => s.has(t) || [...s].some((w) => w.startsWith(t))).length))]));
   const score = (i: number) => terms.reduce((sum, t) => sum + (tokens[i].has(t) ? idf.get(t)! : [...tokens[i]].some((w) => w.startsWith(t)) ? idf.get(t)! / 2 : 0), 0);
 
-  const always = chunks.filter((c) => c.always).slice(0, max);
-  const ranked = chunks
-    .map((c, i) => ({ c, s: score(i), i }))
-    .filter(({ c, s }) => !c.always && s > 0)
+  const scored = chunks.map((c, i) => ({ c, s: score(i), i }));
+  const aboutMedicines = ABOUT_MEDICINES.test(question) || scored.some(({ c, s }) => c.always && s > 0);
+  const always = aboutMedicines ? chunks.filter((c) => c.always).slice(0, max) : [];
+  const rest = scored.filter(({ c }) => !c.always);
+  const best = Math.max(0, ...rest.map(({ s }) => s));
+  const ranked = rest
+    .filter(({ s }) => s > 0 && s >= best * RELEVANT)
     .sort((a, b) => b.s - a.s || a.i - b.i)
     .map(({ c }) => c);
-  // Nothing matched: the newest records and changes, which most questions are about.
-  const fallback = ranked.length > 0 ? [] : chunks.filter((c) => !c.always && (c.id.startsWith('d') || c.id.startsWith('h'))).slice(0, 12);
+  const fallback = ranked.length > 0 || always.length > 0 ? [] : rest.map(({ c }) => c).filter((c) => c.id.startsWith('d') || c.id.startsWith('h')).slice(0, FALLBACK);
   return [...always, ...ranked, ...fallback].slice(0, max);
 }
 

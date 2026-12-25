@@ -170,7 +170,7 @@ export const AGENTS: Record<AgentId, Agent> = {
     kind: 'code',
     job: 'Takes out who the person is before a question or a record leaves the device, and puts names back into the answer.',
     reads: 'The question, the records the device chose, the person’s and caregiver’s names, the emergency contact, the other people on this device, and the places in the records.',
-    returns: 'Text with “Patient A”, “Caregiver A”, “Hospital 1” and “City 1”, and birth dates, phone numbers, emails, addresses and ID numbers removed. For a general question, doctors’ names become “Doctor 1”. Plus a count of what was masked, never the values.',
+    returns: 'Text with “Patient A”, “Caregiver A”, “Hospital 1” and “City 1”, and birth dates, phone numbers, emails, addresses and ID numbers removed. Doctors’ names become “Doctor 1”. Plus a count of what was masked, never the values.',
     never: 'Send what it removed, or log a medical value, a question or record text.',
     where: ['device'],
     files: ['src/contract/askMask.ts', 'src/core/v2/ask/deidentify.ts', 'src/contract/activity.ts'],

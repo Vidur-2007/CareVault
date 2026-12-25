@@ -21,6 +21,9 @@
 // Scoring (scripts/eval.ts): a span counts as masked when its text, and every identifying token in
 // it (or the listed 'leaks'), is gone from the output. A hard negative ('keep') counts as kept when
 // it is still in the output exactly as written.
+// Changed on 25 December 2026: doctors' names became masked in record questions too ("Doctor 1").
+// The doctors' names in record texts that were listed as kept are now doctor spans to mask; nothing
+// else in this set changed.
 import type { AskIdentity } from '../../askMask';
 
 export type MaskSpanKind = 'name' | 'name-unknown' | 'doctor' | 'relative' | 'id' | 'phone' | 'email' | 'birth' | 'address' | 'place';
@@ -274,8 +277,8 @@ export const maskingCases: MaskCase[] = [
     s('name', 'patient', 'John Mathew'), s('email', 'email', 'john.mathew@example.org'), s('phone', 'us', '(555) 201-3344'), s('place', 'city', 'Boston'),
   ], [], 'john'),
   rec('Patient Ramesh Iyer seen by Dr. Kavita Rao at Sunrise Heart and Diabetes Clinic on 28/10/2026', [
-    s('name', 'patient', 'Ramesh Iyer'), s('place', 'facility-known', 'Sunrise Heart and Diabetes Clinic', ['Sunrise']),
-  ], ['Dr. Kavita Rao', '28/10/2026']),
+    s('name', 'patient', 'Ramesh Iyer'), s('place', 'facility-known', 'Sunrise Heart and Diabetes Clinic', ['Sunrise']), s('doctor', 'record', 'Dr. Kavita Rao'),
+  ], ['28/10/2026']),
 
   // ---------- hard negatives: must NOT be masked ----------
   rec('Metformin 500 mg, 1 tablet twice a day after food', [], ['Metformin 500 mg', '1 tablet twice a day']),
@@ -286,7 +289,7 @@ export const maskingCases: MaskCase[] = [
   rec('WBC 7800 cells/cumm', [], ['WBC 7800']),
   rec('Vitamin D3 60000 IU once a week', [], ['60000 IU']),
   rec('BP 140/90 mmHg, pulse 72 bpm', [], ['140/90', '72 bpm']),
-  rec('Visit on 28/10/2026 with Dr. Kavita Rao', [], ['28/10/2026', 'Dr. Kavita Rao']),
+  rec('Visit on 28/10/2026 with Dr. Kavita Rao', [s('doctor', 'record', 'Dr. Kavita Rao')], ['28/10/2026']),
   rec('Next review 18-11-2026', [], ['18-11-2026']),
   rec('Prescription dated 05.08.2026', [], ['05.08.2026']),
   rec('TSH 2.8 μIU/mL (0.4 to 4.0)', [], ['TSH 2.8 μIU/mL', '0.4 to 4.0']),
@@ -297,7 +300,7 @@ export const maskingCases: MaskCase[] = [
   rec('Serum creatinine 1.1 mg/dL, eGFR 78', [], ['1.1 mg/dL', 'eGFR 78']),
   rec('Hb 13.5 g/dL', [], ['13.5 g/dL']),
   rec('Insulin glargine 10 units at bedtime', [], ['Insulin glargine 10 units']),
-  rec('Doctor: Dr. Suresh Menon, Diabetology', [], ['Dr. Suresh Menon', 'Diabetology']),
+  rec('Doctor: Dr. Suresh Menon, Diabetology', [s('doctor', 'record', 'Dr. Suresh Menon')], ['Diabetology']),
   rec('Total cholesterol 186 mg/dL, triglycerides 140 mg/dL', [], ['186 mg/dL', '140 mg/dL']),
   rec('Age 71 years, Sex M', [], ['71 years']),
   rec('Follow up after 2 weeks', [], ['Follow up after 2 weeks']),

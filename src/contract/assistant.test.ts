@@ -57,17 +57,33 @@ describe('choosing the records to send', () => {
     expect(chunks.map((c) => c.text).join(' ')).not.toContain('Levothyroxine');
   });
 
-  it('always sends the medicines that may be taken and the allergies, then what matches the question', () => {
+  it('sends only what the question needs: a question about a test gets that test, not the medicine list', () => {
     const sent = pickChunks('What did the lipid profile show?', chunks);
+    expect(sent.some((c) => c.text.includes('Lipid profile'))).toBe(true);
+    expect(sent.some((c) => c.id.startsWith('m'))).toBe(false);
+    expect(sent.some((c) => c.text.startsWith('Allergy'))).toBe(false);
+    // Records that only share a word in passing are left out.
+    const best = sent.length;
+    expect(best).toBeLessThan(chunks.length / 2);
+  });
+
+  it('a question about medicines gets the medicines that may be taken and the allergies first', () => {
     const always = chunks.filter((c) => c.always);
-    expect(sent.slice(0, always.length)).toEqual(always);
     expect(always.some((c) => c.text.startsWith('Allergy'))).toBe(true);
     expect(always.some((c) => c.text.includes('Pantoprazole'))).toBe(false); // stopped
-    expect(sent.some((c) => c.text.includes('Lipid profile'))).toBe(true);
+    for (const q of ['Which medicines is he taking?', 'Can he take Dolo with Crocin?', 'What is the dose of amlodipine?', 'Is he allergic to anything?']) {
+      expect(pickChunks(q, chunks).slice(0, always.length), q).toEqual(always);
+    }
+  });
+
+  it('nothing matched: a few of the newest records, never everything', () => {
+    const sent = pickChunks('xyzzy plugh', chunks);
+    expect(sent.length).toBeLessThanOrEqual(6);
+    expect(sent.some((c) => c.id.startsWith('m') || c.id.startsWith('a'))).toBe(false);
   });
 
   it('keeps to the limit', () => {
-    expect(pickChunks('anything at all', chunks, 5)).toHaveLength(5);
+    expect(pickChunks('Which medicines is he taking?', chunks, 5)).toHaveLength(5);
   });
 
   it('finds medicines named by brand or by ingredient', () => {

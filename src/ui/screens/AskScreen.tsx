@@ -461,7 +461,7 @@ function AssistantOffer({ offerRef, kind, model, signIn, onDecline }: {
       <p className="mt-2 leading-relaxed text-ink-2">
         {kind === 'general'
           ? 'This is a general health question. Google Gemini will receive only the question, with names and numbers masked, and no records.'
-          : `${MODEL_NAME[model ?? 'gemini']} will receive your question, medicines, allergies and details from this profile’s records, with names and numbers masked.`}
+          : `${MODEL_NAME[model ?? 'gemini']} will receive your question and only the records it needs from this profile (the medicines and allergies when it is about medicines), with names, doctors and numbers masked.`}
       </p>
       <p className="mt-2 text-ink-2">You will see exactly what is sent before it goes. Your choice applies to all profiles on this device. Turn off AI here anytime.</p>
       <form noValidate onSubmit={submit} className="mt-4 flex flex-col gap-3">

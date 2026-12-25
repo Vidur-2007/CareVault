@@ -154,16 +154,16 @@ describe('the assistant', () => {
     await services.settings.setAssistantAllowed(true);
     reply.body = (records: Sent) => {
       const place = records.map((r) => r.text.match(/Place: (Hospital \d+)/)?.[1]).find(Boolean);
-      return { answer: `Patient A's last visit was at ${place}.`, usedRecordIds: records.filter((r) => r.text.includes(`Place: ${place}`) && r.text.includes('Kavita Rao')).map((r) => r.id) };
+      return { answer: `Patient A's last visit with Doctor 1 was at ${place}.`, usedRecordIds: records.filter((r) => r.text.includes(`Place: ${place}`) && r.text.includes('Doctor 1')).map((r) => r.id) };
     };
     const answer = await services.records.askAssistant(IDS.ramesh, 'When did Ramesh Iyer last see Dr. Kavita Rao?');
 
     const [, init] = fetcher.mock.calls.find(([url]) => url === '/api/ask')!;
     const body = String(init.body);
-    expect(JSON.parse(body).question).toBe('When did Patient A last see Dr. Kavita Rao?');
-    expect(body).not.toMatch(/Ramesh|Iyer|Lakshmi|Anjali|90000|Sunrise|Lakeside/);
-    expect(body).toContain('Dr. Kavita Rao');
-    expect(answer.text).toMatch(/^Ramesh Iyer's last visit was at (Sunrise Heart and Diabetes Clinic|Lakeside Diagnostics)\.$/);
+    expect(JSON.parse(body).question).toBe('When did Patient A last see Doctor 1?');
+    // No name of the person, the family, a doctor, a clinic or a city.
+    expect(body).not.toMatch(/Ramesh|Iyer|Lakshmi|Anjali|90000|Sunrise|Lakeside|Kavita|Rao|Menon/);
+    expect(answer.text).toMatch(/^Ramesh Iyer's last visit with Dr\. Kavita Rao was at (Sunrise Heart and Diabetes Clinic|Lakeside Diagnostics)\.$/);
   });
 
   it('sends only matching document metadata for specialty lookups and skips empty matches', async () => {
@@ -171,7 +171,8 @@ describe('the assistant', () => {
     reply.body = (records: Sent) => {
       expect(records).toHaveLength(2);
       for (const record of records) {
-        expect(record.text).toContain('Dr. Kavita Rao');
+        expect(record.text).toContain('Doctor 1');
+        expect(record.text).not.toContain('Kavita Rao');
         expect(record.text).toContain('Cardiology');
         expect(record.text).not.toContain('Medicines on it');
       }
