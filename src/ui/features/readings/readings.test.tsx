@@ -55,7 +55,8 @@ describe('Home readings', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/passport/readings'));
     expect(await page()).toBeInTheDocument();
     expect(document.title).toBe('Home readings · CareVault');
-    expect(screen.getByText(/Kept in this browser; not in backups yet\./)).toBeInTheDocument();
+    expect(screen.getByText(/Kept in this browser and saved in backups\./)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/not in backups/);
   });
 
   it('adds, changes and deletes a reading, listed under its day', async () => {
