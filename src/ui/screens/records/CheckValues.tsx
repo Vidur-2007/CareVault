@@ -150,19 +150,21 @@ export function CheckValues({ documentId, onSaved, onRetake, onSkip, saveLabel =
           </details>
         )}
 
-        {/* Sticky only where there is room: at high zoom it would cover the next medicine. */}
-        <div className="z-10 flex flex-col gap-3 rounded-panel border border-line bg-surface p-4 shadow-card [@media(min-height:700px)]:md:sticky [@media(min-height:700px)]:md:bottom-4">
+        {/* Small, and sticky only where there is room: at high zoom it would cover the next medicine. */}
+        <section aria-label="Save the checks" className="z-10 flex flex-col gap-2 rounded-panel border border-line bg-surface p-3 shadow-card [@media(min-height:700px)]:md:sticky [@media(min-height:700px)]:md:bottom-4">
+          {total > 1 && <CheckCounts counts={counts} />}
           <p aria-live="polite" className="text-secondary text-ink-2">
-            {total > 1 && <CheckCounts counts={counts} className="mb-2" />}
             {left === 0 ? (given ? 'Every value has an answer. Save them to go on.' : 'Nothing waits for a check.')
-              : 'You can save now and check the rest later: a medicine that is not checked is kept, but cannot be added to the list of medicines.'}
-            {unknownLeft && ' A medicine with a value kept as unknown is not checked: it is kept, but stays off the medicine list and the calendar until someone reads it.'}
+              : 'Save now and check the rest later. A medicine not checked is kept, off the medicine list.'}
+            {unknownLeft && ' A medicine with a value kept as unknown stays off the medicine list and the calendar until someone reads it.'}
+            {onSkip && left > 0 && given > 0 && ` ${onSkip.label} keeps your answers.`}
           </p>
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             {left > 0 && given > 0 && (
-              <Button variant="secondary" icon={<ArrowDown aria-hidden className="size-4" />} onClick={showNext}>Go to the next one to check</Button>
+              <Button size="sm" variant="secondary" icon={<ArrowDown aria-hidden className="size-4" />} onClick={showNext}>Go to the next one to check</Button>
             )}
             <Button
+              size="sm"
               loading={save.pending}
               disabled={given === 0 && left > 0}
               onClick={async () => {
@@ -174,6 +176,7 @@ export function CheckValues({ documentId, onSaved, onRetake, onSkip, saveLabel =
             </Button>
             {onSkip && (
               <Button
+                size="sm"
                 variant="secondary"
                 disabled={save.pending}
                 onClick={async () => {
@@ -184,8 +187,7 @@ export function CheckValues({ documentId, onSaved, onRetake, onSkip, saveLabel =
               </Button>
             )}
           </div>
-          {onSkip && left > 0 && <p className="text-secondary text-ink-3">{onSkip.label} keeps the answers you have given{given > 0 ? ` (${given === 1 ? '1 value' : `${given} values`} so far)` : ''}.</p>}
-        </div>
+        </section>
       </div>
     </div>
   );

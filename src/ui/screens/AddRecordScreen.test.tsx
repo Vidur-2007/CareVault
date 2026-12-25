@@ -393,6 +393,16 @@ describe('add a record: pack photos and retaking', () => {
     expect(added.map((m) => [m.source, m.status, m.dosesPerDay])).toEqual([['from_pack', 'taking', 3], ['from_pack', 'taking', 3]]);
   });
 
+  it('the save panel on Check the values is small: one short line and the buttons', async () => {
+    await packAtCheck();
+    const panel = screen.getByRole('region', { name: 'Save the checks' });
+    const note = within(panel).getByText(/check the rest later/);
+    expect(note.textContent!.length).toBeLessThanOrEqual(110);
+    expect(within(panel).getAllByRole('paragraph')).toHaveLength(1);
+    expect(panel).toHaveClass('p-3');
+    for (const b of within(panel).getAllByRole('button')) expect(b).toHaveClass('min-h-11', 'px-4');
+  });
+
   it('a pack that makes a serious interaction with the list says so, with its source, before it is added', async () => {
     const services = createMockServicesV2({ delayMs: 0, fail: () => null });
     await services.routine.add(IDS.ramesh, {

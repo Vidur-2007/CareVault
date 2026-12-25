@@ -41,6 +41,10 @@ export function MedicinesSection({ profile, current, findings, allergies = [] }:
   const [selected, setSelected] = useState(today);
   const { slots, asNeeded, unset, hasSchedule } = medicinesOn(current, selected);
   const showSidebar = hasSchedule && (unset.length > 0 || asNeeded.length > 0 || findings.length > 0);
+  // On a phone the side list falls below the day's medicines, so an allergy conflict is shown above
+  // them instead; the wide layout keeps it in the side list.
+  const allergyFound = current.length > 0 ? findings.filter((f) => f.kind === 'allergy_match') : [];
+  const onlyAllergies = allergyFound.length === findings.length;
   const add = useServiceAction(
     (s, input: Parameters<typeof s.routine.add>[1]) =>
       s.routine.add(profile.id, input, { status: 'taking', source: isSelf(profile) ? 'patient_reported' : 'caregiver_reported', documentId: null }),
@@ -58,6 +62,25 @@ export function MedicinesSection({ profile, current, findings, allergies = [] }:
         </Button>
       </div>
 
+      {allergyFound.length > 0 && (
+        <section aria-labelledby="top-allergy-title" className="mb-4 rounded-card border border-red-ink/40 bg-surface p-5 shadow-card [overflow-wrap:anywhere] lg:hidden">
+          <h3 id="top-allergy-title" className="flex items-center gap-2 text-red-ink">
+            <TriangleAlert aria-hidden className="size-[18px]" />
+            Matches a recorded allergy
+          </h3>
+          <ul className="mt-2 flex flex-col divide-y divide-line">
+            {allergyFound.map((f) => (
+              <li key={f.id} className="py-2">
+                <p className="font-semibold text-red-ink">{f.title}</p>
+                <p className="mt-0.5 text-secondary text-ink-2">{f.body}</p>
+                {f.source && <p className="mt-0.5 text-secondary text-ink-3">Source: {f.source.name}</p>}
+              </li>
+            ))}
+          </ul>
+          <Link to="/passport/conflicts" className="mt-1 inline-flex min-h-11 items-center text-secondary font-semibold text-teal hover:underline">See all in Possible conflicts</Link>
+        </section>
+      )}
+
       <div className={cx('grid items-start gap-4 [overflow-wrap:anywhere] lg:gap-5', showSidebar && 'lg:grid-cols-[minmax(0,1fr)_22rem]')}>
         <DailySchedule
           today={today}
@@ -73,14 +96,14 @@ export function MedicinesSection({ profile, current, findings, allergies = [] }:
             <RoutineList medicines={asNeeded} />
             {unset.length > 0 && <RoutineList medicines={unset} untimed />}
             {findings.length > 0 && (
-              <section aria-labelledby="side-findings-title" className="rounded-card border border-line bg-surface p-5 shadow-card">
+              <section aria-labelledby="side-findings-title" className={cx('rounded-card border border-line bg-surface p-5 shadow-card', onlyAllergies && 'max-lg:hidden')}>
                 <h3 id="side-findings-title" className="flex items-center gap-2">
                   <TriangleAlert aria-hidden className="size-[18px] text-red-ink" />
                   Safety findings
                 </h3>
                 <ul aria-label="Safety findings" className="mt-2 flex flex-col divide-y divide-line">
                   {findings.map((f) => (
-                    <li key={f.id} className="py-2">
+                    <li key={f.id} className={cx('py-2', f.kind === 'allergy_match' && 'max-lg:hidden')}>
                       <p className={cx('font-semibold', f.kind === 'allergy_match' ? 'text-red-ink' : 'text-ink')}>{f.title}</p>
                       {f.kind === 'allergy_match' && <p className="mt-0.5 text-secondary text-ink-2">{f.body}</p>}
                       {f.source && <p className="mt-0.5 text-secondary text-ink-3">Source: {f.source.name}</p>}

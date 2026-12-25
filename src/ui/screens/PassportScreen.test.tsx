@@ -234,6 +234,25 @@ describe('Passport: the reported routine', () => {
     });
   });
 
+  it('on a phone, an allergy conflict shows above the medicines of the day, and only once', async () => {
+    const services = createMockServicesV2({ delayMs: 0, fail: () => null });
+    await services.routine.add(IDS.ramesh, { productName: 'Sulfamethoxazole 400', ingredients: [{ name: 'sulfamethoxazole', strength: 400, unit: 'mg' }], form: 'tablet', dosesPerDay: 2, instruction: '' },
+      { status: 'taking', source: 'caregiver_reported', documentId: null });
+    renderPassport(services);
+    const section = await ready();
+    const top = await within(section).findByRole('region', { name: 'Matches a recorded allergy' });
+    expect(top).toHaveTextContent('Sulfamethoxazole 400 and a recorded allergy');
+    expect(within(top).getByRole('link', { name: 'See all in Possible conflicts' })).toHaveAttribute('href', '/passport/conflicts');
+    // Before the date strip of the day's medicines in the page order, and shown only below the wide layout.
+    const dates = within(section).getByRole('group', { name: 'Choose a date' });
+    expect(top.compareDocumentPosition(dates) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(top).toHaveClass('lg:hidden');
+    // The side list keeps it for the wide layout only, so a phone does not show it twice.
+    const side = within(section).getByRole('list', { name: 'Safety findings' });
+    const inSide = within(side).getByText('Sulfamethoxazole 400 and a recorded allergy').closest('li')!;
+    expect(inSide).toHaveClass('max-lg:hidden');
+  });
+
   it('holds a medicine that falls under a recorded allergy until the user says to add it anyway', async () => {
     const { services } = renderPassport();
     await userEvent.click(within(await ready()).getByRole('button', { name: 'Add a medicine' }));
